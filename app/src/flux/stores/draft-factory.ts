@@ -229,7 +229,10 @@ class DraftFactory {
     if (existingDraft) {
       return this.updateDraftForReply(existingDraft, { message, type });
     }
-    return this.createDraftForReply({ message, thread, type }, format);
+    const reply = { message, thread, type };
+    return format === undefined
+      ? this.createDraftForReply(reply)
+      : this.createDraftForReply(reply, format);
   }
 
   async createDraftForReply(
