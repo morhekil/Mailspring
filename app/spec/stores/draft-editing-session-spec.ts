@@ -395,6 +395,19 @@ describe('Markdown draft recovery', () => {
     expect(reopen()).toBe(replacement);
   });
 
+  it('removes the temporary source when atomic replacement fails', async () => {
+    const rename = spyOn(fs, 'renameSync').andCallFake(() => {
+      throw new Error('rename failed');
+    });
+    session.setMarkdownSource(source, body);
+    await session.changes.commit();
+    rename.andCallThrough();
+    expect(rename.callCount).toBe(1);
+    expect(fs.readdirSync(path.join(profile, 'markdown-drafts'))).toEqual([]);
+    expect(saved.body).toBe(body);
+    expect(reopen()).toBe(null);
+  });
+
   it('sends the current HTML unchanged when a signature or quote has changed outside the session', async () => {
     session.setMarkdownSource(source, body);
     await session.changes.commit();
@@ -504,13 +517,24 @@ describe('Markdown draft recovery', () => {
     expect(reopen()).toBe(null);
   });
 
-  it('removes the local record on explicit discard even without a mounted editor', async () => {
+  it('cleans only this draft and its interrupted writes on discard and delivery', async () => {
     spyOn(AppEnv, 'isComposerWindow').andReturn(false);
     session.setMarkdownSource(source, body);
     await session.changes.commit();
     session.teardown();
+    const directory = path.join(profile, 'markdown-drafts');
+    const file = path.join(directory, fs.readdirSync(directory)[0]);
+    const orphan = file + '.local-01234567-89ab.bak';
+    const other = path.join(directory, 'other.json.local-01234567-89ab.bak');
+    fs.copyFileSync(file, orphan);
+    fs.writeFileSync(other, 'another draft');
     Actions.destroyDraft({ headerMessageId, accountId: 'account', id: 'draft-id', files: [] });
     expect(reopen()).toBe(null);
+    expect(fs.existsSync(orphan)).toBe(false);
+    fs.writeFileSync(orphan, source);
+    Actions.draftDeliverySucceeded({ headerMessageId, files: [] });
+    expect(fs.existsSync(orphan)).toBe(false);
+    expect(fs.readFileSync(other, 'utf8')).toBe('another draft');
   });
 
   it('removes a pristine Markdown record when closing a blank popout', async () => {

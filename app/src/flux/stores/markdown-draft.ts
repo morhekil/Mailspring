@@ -50,9 +50,19 @@ export function saveMarkdownDraft(headerMessageId: string, source: string, body:
 export function removeMarkdownDraft(headerMessageId: string) {
   if (!headerMessageId) return true;
   try {
-    fs.rmSync(recordPath(headerMessageId), { force: true });
+    const file = recordPath(headerMessageId);
+    fs.rmSync(file, { force: true });
+    // atomicWriteFileSync may have stopped between writing the source and renaming it.
+    const directory = path.dirname(file);
+    const prefix = path.basename(file) + '.local-';
+    for (const name of fs.readdirSync(directory)) {
+      if (name.startsWith(prefix) && name.endsWith('.bak')) {
+        fs.rmSync(path.join(directory, name), { force: true });
+      }
+    }
     return true;
-  } catch {
+  } catch (error) {
+    if (error.code === 'ENOENT') return true;
     console.warn('Could not remove the local Markdown draft.');
     return false;
   }

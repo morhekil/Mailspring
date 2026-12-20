@@ -42,10 +42,12 @@ A From change flushes pending source before the new account receives its copy. R
 
 On the storage patch ending at `6bd8a61bc`, a temporary Node harness loaded the real DraftEditingSession, Message and SyncbackDraftTask. It replaced the app's window and queue dependencies, then passed the serialized save task to the stock engine on loopback. After one background pass, an engine restart and another pass, a fresh Node process loaded the Message row and MessageBody under the same test profile. It recovered the exact source, including indentation, blank lines, trailing spaces, Unicode and the final newline. The draft body matched the rendered HTML including the signature and quote. The serialized save task omitted the private source. This exercised a process restart independently of the desktop UI.
 
-In an interactive macOS session, the following command passed 150 Electron specs including ten Markdown cases. The specs use a temporary profile for source files and exercise the discard and delivery actions through DraftStore. They stub the queue boundary. The stock check above covers the engine separately.
+In an interactive macOS session, the following command passed 152 Electron specs including twelve Markdown cases. The specs use a temporary profile for source files and exercise the discard and delivery actions through DraftStore. They stub the queue boundary. The stock check above covers the engine separately.
 
 ```sh
 npm test -- --config-dir-path "$TEST_PROFILE" --spec-file-pattern="draft-editing-session|draft-store|send-draft-task|draft-factory|send-later|undo-redo-toast|attachment-store"
 ```
 
 If the profile cannot save new Markdown, the app still queues the HTML. It removes the previous record because different source strings can render to identical HTML. The open session retains the edit and retries the source on the next save, including close. If the failure persists, reopening the draft falls back to HTML. A read-only profile can also prevent removal of the previous record.
+
+A failed rename can leave a temporary source file. The failure handler, discard and confirmed delivery remove temporary files for that Message-ID only. After a crash during a write, an interrupted copy can remain in the private profile until that draft is discarded or sent. Reopen reads only the final JSON record.
