@@ -1,0 +1,41 @@
+name: markdown-local-restart
+servers:
+  - {fake: dovecot}
+mailboxes:
+  INBOX: {messages: 5}
+  Drafts: {messages: {count: 2}, flags: ["\\Draft", "\\Seen"]}
+  Trash: {messages: 1}
+steps:
+  - wait: quiescent
+  - assert:
+      counts: {Drafts: 2, total: 8}
+      db_matches_server: {flags: true}
+  - client.task:
+      __cls: SyncbackDraftTask
+      draft:
+        hMsgId: "local-draft-1@example.test"
+        subject: "Unsent thoughts"
+        body: "<p>Résumé 🌠</p><signature><b>Team</b></signature><blockquote>Quote</blockquote>"
+        plaintext: false
+        metadata: [{pluginId: proof-probe, v: 1, value: {text: synthetic-local-probe}}]
+        from: [{name: "Harness Test", email: "test@example.test"}]
+        to: []
+        cc: []
+        bcc: []
+        replyTo: []
+        files: []
+        rthMsgId: ""
+        fwdMsgId: ""
+    as: save
+  - wait: {task: save, timeout: 60}
+  - assert:
+      counts: {Drafts: 2, total: 9}     # the local draft is a row at UID 0, not a placement
+      server_counts: {Drafts: 2}        # no remote phase: nothing was APPENDed
+  - sync: pass
+  - restart: {}
+  - wait: quiescent
+  - sync: pass
+expect:
+  counts: {Drafts: 2, total: 9}
+  server_counts: {Drafts: 2}
+  running: true

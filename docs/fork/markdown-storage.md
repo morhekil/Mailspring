@@ -1,0 +1,29 @@
+# Markdown draft storage
+
+Mailspring 2.0.2 (`17058b9f4`) pins [Mailsync 6f548477](https://github.com/Foundry376/Mailspring-Sync/tree/6f54847721ccb28108343489ffc4d2bd736dce63). The engine saves unsent messages in the current profile. An ordinary mail sync leaves the local copy in place. Other clients cannot see that draft.
+
+## Why the source stays outside the message
+
+[Local save](https://github.com/Foundry376/Mailspring-Sync/blob/6f54847721ccb28108343489ffc4d2bd736dce63/MailSync/TaskProcessor.cpp#L1329-L1378) writes the HTML to MessageBody and creates a Drafts placement with UID 0. The [remote phase](https://github.com/Foundry376/Mailspring-Sync/blob/6f54847721ccb28108343489ffc4d2bd736dce63/MailSync/TaskProcessor.cpp#L928-L930) skips draft upload. [Graph](https://github.com/Foundry376/Mailspring-Sync/blob/6f54847721ccb28108343489ffc4d2bd736dce63/MailSync/TaskProcessor.cpp#L2489-L2527) creates its temporary server draft during Send.
+
+Plugin metadata is unsuitable for private source. After Send the engine [copies each metadata value](https://github.com/Foundry376/Mailspring-Sync/blob/6f54847721ccb28108343489ffc4d2bd736dce63/MailSync/TaskProcessor.cpp#L3021-L3051) to a message or thread task. With a signed-in identity, that task [posts the value to the identity service and logs the payload](https://github.com/Foundry376/Mailspring-Sync/blob/6f54847721ccb28108343489ffc4d2bd736dce63/MailSync/TaskProcessor.cpp#L2101-L2122). The loopback run used synthetic data without an identity. It verified local persistence of a probe key. The network behavior comes from the pinned source.
+
+## Reproduce the stock check
+
+From a checkout of the pinned engine, set MAILSYNC_BIN to the absolute path of the stock macOS binary and FORK to this repository. Use Python with PyYAML installed.
+
+```sh
+python3 test/run.py test/scenarios/synced-draft-destroy.yaml --server fake:dovecot --keep
+python3 test/run.py "$FORK/docs/fork/markdown-local-restart.yaml" --server fake:dovecot --keep
+```
+
+The second scenario adapts the upstream destroy scenario. It keeps the local draft while the engine completes a sync pass, restarts on the same database and completes another pass. Run this query on the retained test run's config/edgehill.db.
+
+```sql
+SELECT mf.remoteUID, b.value, json_extract(m.data, '$.metadata[0].pluginId')
+FROM Message m JOIN MessageFolder mf ON m.id = mf.messageId
+JOIN MessageBody b ON b.id = m.id
+WHERE m.headerMessageId = 'local-draft-1@example.test';
+```
+
+Both scenarios passed on macOS arm64 with the stock binary (SHA-256 `1d2d6d8c40374b4b4fd9ec4825fb06fec1aef96c07ad242a7bf16f92f7fcea53`). The local message count rose from eight to nine. IMAP Drafts stayed at two. The query returned one row with UID 0, the fixture's exact Unicode HTML including its signature and quote, and the probe key. This checks the engine independently of the editor.
