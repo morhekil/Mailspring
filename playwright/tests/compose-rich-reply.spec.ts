@@ -4,6 +4,14 @@ import { closeApp, closeComposerWindows, launchApp, openThread } from '../helper
 test('a fresh rich reply can switch to Markdown after focusing the editor', async () => {
   const { electronApp, mainWindow, configDir } = await launchApp();
   try {
+    await mainWindow.waitForFunction(() => {
+      const { SignatureStore, ComponentRegistry } = (window as any).$m;
+      return (
+        SignatureStore.signatureForEmail('account1@example.test')?.id === 'initial' &&
+        ComponentRegistry.findComponentsMatching({ role: 'Composer:FromFieldComponents' }).length >
+          0
+      );
+    });
     await openThread(mainWindow, 0);
     await mainWindow.keyboard.press('r');
     const richEditor = mainWindow.locator('.RichEditor-root [contenteditable="true"]');
