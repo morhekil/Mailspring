@@ -35,3 +35,5 @@ The editor saves the exact source, mode and SHA-256 of the complete draft HTML i
 The session replaces the file atomically before queueing the HTML save. The file and Mailsync's SQLite transaction cannot commit as one unit. If the app stops between them, or the file is missing, damaged or belongs to different HTML, the current database body opens in its ordinary editor. Send always uses that HTML. The checksum covers signatures, quotes and whitespace without normalization.
 
 A signature update saves the existing source with the new signed HTML. A replacement from a different editor, such as a translation, returns to ordinary editing. Receiving a body from the database only checks the stored revision. A later subject edit cannot associate stale source with that body.
+
+A From change flushes pending source before the new account receives its copy. Removing the old account row leaves the record intact. Undo Send, unscheduling and delivery failure retain it for editing. Discard, closing a pristine popout and confirmed delivery remove it.

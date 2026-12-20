@@ -474,6 +474,7 @@ export class DraftEditingSession extends MailspringStore {
           accountId: draft.accountId,
         });
 
+      this._saveMarkdownChanges();
       Actions.queueTask(create);
       await TaskQueue.waitForPerformLocal(create);
       if (destroy) Actions.queueTask(destroy);
@@ -541,18 +542,21 @@ export class DraftEditingSession extends MailspringStore {
     this.changes.add({ body, plaintext: false, markdownSource: source });
   }
 
+  private _saveMarkdownChanges() {
+    if (!this._markdownChanged) return;
+    if (this.markdownSource === null) {
+      removeMarkdownDraft(this.headerMessageId);
+    } else {
+      saveMarkdownDraft(this.headerMessageId, this.markdownSource, this._draft.body);
+    }
+    this._markdownChanged = false;
+  }
+
   async changeSetCommit() {
     if (this._destroyed || !this._draft) {
       return;
     }
-    if (this._markdownChanged) {
-      if (this.markdownSource === null) {
-        removeMarkdownDraft(this.headerMessageId);
-      } else {
-        saveMarkdownDraft(this.headerMessageId, this.markdownSource, this._draft.body);
-      }
-      this._markdownChanged = false;
-    }
+    this._saveMarkdownChanges();
     const task = new SyncbackDraftTask({ draft: this._draft });
     Actions.queueTask(task);
     await TaskQueue.waitForPerformLocal(task);

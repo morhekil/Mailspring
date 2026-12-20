@@ -1,5 +1,6 @@
 import { ipcRenderer } from 'electron';
 import MailspringStore from 'mailspring-store';
+import { removeMarkdownDraft } from './markdown-draft';
 import { DraftEditingSession } from './draft-editing-session';
 import DraftFactory, { ReplyType, ReplyBehavior } from './draft-factory';
 import DatabaseStore from './database-store';
@@ -157,6 +158,7 @@ class DraftStore extends MailspringStore {
             accountId: draft.accountId,
           })
         );
+        removeMarkdownDraft(draft.headerMessageId);
         AttachmentStore.deleteFilesOwnedByDraft(draft.files);
       } else if (session.changes.isDirty()) {
         promises.push(session.changes.commit());
@@ -507,6 +509,8 @@ class DraftStore extends MailspringStore {
       this._doneWithSession(session);
     }
 
+    removeMarkdownDraft(headerMessageId);
+
     // Stop any pending tasks related to the draft
     TaskQueue.queue().forEach((task) => {
       if (task instanceof SyncbackDraftTask && task.headerMessageId === headerMessageId) {
@@ -754,6 +758,7 @@ class DraftStore extends MailspringStore {
   };
 
   _onSendDraftSuccess = ({ headerMessageId }) => {
+    removeMarkdownDraft(headerMessageId);
     delete this._draftsSending[headerMessageId];
     this.trigger({ headerMessageId });
   };

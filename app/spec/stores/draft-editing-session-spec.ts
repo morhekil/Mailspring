@@ -13,6 +13,10 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import TaskQueue from '../../src/flux/stores/task-queue';
+import DraftStore from '../../src/flux/stores/draft-store';
+import { AccountStore } from '../../src/flux/stores/account-store';
+import { Contact } from '../../src/flux/models/contact';
+import { DestroyDraftTask } from '../../src/flux/tasks/destroy-draft-task';
 import { SendDraftTask } from '../../src/flux/tasks/send-draft-task';
 import { SyncbackDraftTask } from '../../src/flux/tasks/syncback-draft-task';
 
@@ -416,5 +420,74 @@ describe('Markdown draft recovery', () => {
     session.setMarkdownSource(null, '');
     await session.changes.commit();
     expect(reopen()).toBe(null);
+  });
+
+  it('keeps an unsaved edit when changing From replaces the old account row', async () => {
+    spyOn(AccountStore, 'accountForEmail').andReturn({ id: 'new-account' } as any);
+    const draft = session.draft();
+    draft.accountId = 'old-account';
+    draft.id = 'old-id';
+    draft.from = [new Contact({ email: 'second@example.test' })];
+    session.setMarkdownSource(source, body);
+    await session.ensureCorrectAccount();
+    expect(saved.accountId).toBe('new-account');
+    expect(saved.headerMessageId).toBe(headerMessageId);
+    expect(queued.callCount).toBe(2);
+    const destroy = queued.argsForCall[1][0];
+    expect(destroy instanceof DestroyDraftTask).toBe(true);
+    expect(destroy.messageIds).toEqual(['old-id']);
+    saved.id = 'new-id';
+    expect(reopen()).toBe(source);
+  });
+
+  it('retains the source through Undo, unscheduling and failure until delivery succeeds', async () => {
+    spyOn(AppEnv, 'isMainWindow').andReturn(false);
+    session.setMarkdownSource(source, body);
+    for (const isUndoSend of [true, false]) {
+      session.changes.addPluginMetadata('send-later', {
+        isUndoSend,
+        expiration: new Date(2099, 0),
+      });
+      await session.changes.commit();
+      expect(reopen()).toBe(source);
+      session.changes.addPluginMetadata('send-later', { isUndoSend, expiration: null });
+      await session.changes.commit();
+      expect(reopen()).toBe(source);
+    }
+    DraftStore._onSendDraftFailed({
+      headerMessageId,
+      threadId: null,
+      errorMessage: 'Failed',
+      errorDetail: '',
+    });
+    expect(reopen()).toBe(source);
+    DraftStore._onSendDraftSuccess({ headerMessageId });
+    expect(reopen()).toBe(null);
+  });
+
+  it('removes the local record on explicit discard even without a mounted editor', async () => {
+    spyOn(AppEnv, 'isComposerWindow').andReturn(false);
+    session.setMarkdownSource(source, body);
+    await session.changes.commit();
+    session.teardown();
+    DraftStore._onDestroyDraft({ headerMessageId, accountId: 'account', id: 'draft-id' });
+    expect(reopen()).toBe(null);
+  });
+
+  it('removes a pristine Markdown record when closing a blank popout', async () => {
+    spyOn(AppEnv, 'isMainWindow').andReturn(false);
+    session.setMarkdownSource('', '');
+    await session.changes.commit();
+    saved.id = 'pristine-draft';
+    saved.pristine = true;
+    expect(reopen()).toBe('');
+    const sessions = DraftStore._draftSessions;
+    DraftStore._draftSessions = { [headerMessageId]: session };
+    try {
+      DraftStore._onBeforeUnload(() => {});
+      expect(reopen()).toBe(null);
+    } finally {
+      DraftStore._draftSessions = sessions;
+    }
   });
 });
