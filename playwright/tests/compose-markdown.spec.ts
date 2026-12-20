@@ -103,3 +103,54 @@ test('the Markdown default applies to new mail and replies, with Option for plai
     await closeApp(electronApp, configDir);
   }
 });
+
+test('a forwarded message keeps its formatted quote and replacement signature across pop-out', async () => {
+  const { electronApp, mainWindow, configDir } = await launchApp();
+  try {
+    await mainWindow.evaluate(() => {
+      const config = (window as any).AppEnv.config;
+      config.set('core.composing.markdown', true);
+      config.set('signatures', {
+        first: { id: 'first', title: 'First signature', body: '<div><b>First name</b></div>' },
+        second: {
+          id: 'second',
+          title: 'Second signature',
+          body: '<div><a href="https://example.test/about">Second name</a></div>',
+        },
+      });
+      config.set('defaultSignatures', { 'account1@example.test': 'first' });
+    });
+    await openThread(mainWindow, 0);
+    await mainWindow.keyboard.press('f');
+    const source = mainWindow.getByRole('textbox', { name: 'Markdown source' });
+    await expect(source).toHaveValue('');
+    const text = 'I am **forwarding**. [Reference](https://example.test/gmail_quote)  \n';
+    await source.fill(text);
+    const toggle = mainWindow.getByRole('button', { name: 'Preview' });
+    await toggle.press('Enter');
+    const preview = mainWindow.frameLocator('iframe[title="Markdown preview"]');
+    await expect(preview.locator('signature b')).toHaveText('First name');
+    await expect(preview.locator('div.gmail_quote p').first()).toContainText('synthetic message');
+    await toggle.press('Enter');
+
+    await mainWindow.locator('.signature-button-dropdown .only-item').click();
+    await mainWindow.getByText('Second signature', { exact: true }).click();
+    await expect(source).toHaveValue(text);
+    await toggle.press('Enter');
+    await expect(preview.locator('signature')).toHaveCount(1);
+    await expect(preview.locator('signature a')).toHaveText('Second name');
+    await expect(preview.getByRole('link', { name: 'Reference' })).toBeVisible();
+    await expect(preview.locator('div.gmail_quote')).toHaveCount(1);
+
+    await mainWindow.locator('.show-popout').click();
+    const popped = await waitForPopout(electronApp, mainWindow);
+    await expect(popped.getByRole('textbox', { name: 'Markdown source' })).toHaveValue(text);
+    await popped.getByRole('button', { name: 'Preview' }).press('Enter');
+    const poppedPreview = popped.frameLocator('iframe[title="Markdown preview"]');
+    await expect(poppedPreview.locator('signature')).toContainText('Second name');
+    await expect(poppedPreview.locator('.gmail_quote')).toContainText('Forwarded Message');
+  } finally {
+    await closeComposerWindows(electronApp);
+    await closeApp(electronApp, configDir);
+  }
+});
