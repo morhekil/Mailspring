@@ -1,5 +1,6 @@
 ---
 title: Package the fork and rehearse upgrades
+status: in-progress
 parent: 20261220T2205-mailmate-workflows
 created_at: 2026-12-20T22:05:41+11:00
 ---
