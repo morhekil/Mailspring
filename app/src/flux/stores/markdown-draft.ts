@@ -42,3 +42,12 @@ export function saveMarkdownDraft(headerMessageId: string, source: string, body:
     console.warn('Could not save the local Markdown source. The draft will still save as HTML.');
   }
 }
+
+export function removeMarkdownDraft(headerMessageId: string) {
+  if (!headerMessageId) return;
+  try {
+    fs.rmSync(recordPath(headerMessageId), { force: true });
+  } catch {
+    console.warn('Could not remove the local Markdown draft.');
+  }
+}

@@ -12,7 +12,7 @@ import * as Actions from '../actions';
 import ContactStore from './contact-store';
 import DatabaseStore from './database-store';
 import { AccountStore } from './account-store';
-import { loadMarkdownDraft, saveMarkdownDraft } from './markdown-draft';
+import { loadMarkdownDraft, saveMarkdownDraft, removeMarkdownDraft } from './markdown-draft';
 import { DraftChangeSet } from './draft-change-set';
 import { DatabaseChangeRecord } from './database-change-record';
 import { DestroyDraftTask } from '../tasks/destroy-draft-task';
@@ -205,6 +205,7 @@ export class DraftEditingSession extends MailspringStore {
 
   headerMessageId: string;
   markdownSource: string | null = null;
+  private _markdownChanged = false;
   changes = new DraftChangeSet({
     onAddChanges: (changes) => this.changeSetApplyChanges(changes),
     onCommit: () => this.changeSetCommit(), // for specs
@@ -524,6 +525,11 @@ export class DraftEditingSession extends MailspringStore {
         changed = true;
       }
       this._draft[key] = nextDraft[key];
+      if (key === 'body' || key === 'plaintext') {
+        this.markdownSource = this._draft.plaintext
+          ? null
+          : loadMarkdownDraft(this.headerMessageId, this._draft.body);
+      }
     }
 
     if (changed) {
@@ -532,16 +538,20 @@ export class DraftEditingSession extends MailspringStore {
   };
 
   setMarkdownSource(source: string | null, body: string) {
-    this.markdownSource = source;
-    this.changes.add({ body, plaintext: false });
+    this.changes.add({ body, plaintext: false, markdownSource: source });
   }
 
   async changeSetCommit() {
     if (this._destroyed || !this._draft) {
       return;
     }
-    if (this.markdownSource !== null) {
-      saveMarkdownDraft(this.headerMessageId, this.markdownSource, this._draft.body);
+    if (this._markdownChanged) {
+      if (this.markdownSource === null) {
+        removeMarkdownDraft(this.headerMessageId);
+      } else {
+        saveMarkdownDraft(this.headerMessageId, this.markdownSource, this._draft.body);
+      }
+      this._markdownChanged = false;
     }
     const task = new SyncbackDraftTask({ draft: this._draft });
     Actions.queueTask(task);
@@ -558,7 +568,20 @@ export class DraftEditingSession extends MailspringStore {
 
     this._draft = fastCloneDraft(this._draft);
 
+    // Only paired edits can associate source with a new body. A translation, for
+    // example, replaces the HTML without editing the Markdown.
+    if ('markdownSource' in changes) {
+      this.markdownSource = changes.markdownSource as string | null;
+      this._markdownChanged = true;
+    } else if (
+      this.markdownSource !== null &&
+      ('body' in changes || 'bodyEditorState' in changes || changes.plaintext)
+    ) {
+      this.markdownSource = null;
+      this._markdownChanged = true;
+    }
     for (const [key, val] of Object.entries(changes)) {
+      if (key === 'markdownSource') continue;
       if (key.startsWith(MetadataChangePrefix)) {
         this._draft.directlyAttachMetadata(
           key.split(MetadataChangePrefix).pop(),

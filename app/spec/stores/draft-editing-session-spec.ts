@@ -13,6 +13,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import TaskQueue from '../../src/flux/stores/task-queue';
+import { SendDraftTask } from '../../src/flux/tasks/send-draft-task';
 import { SyncbackDraftTask } from '../../src/flux/tasks/syncback-draft-task';
 
 xdescribe('DraftEditingSession Specs', function () {
@@ -360,5 +361,60 @@ describe('Markdown draft recovery', () => {
     expect(session.markdownSource).toBe(source);
     expect(session.draft().body).toBe(body);
     expect(session.changes.isDirty()).toBe(false);
+  });
+
+  function reopen(draft = saved) {
+    session.teardown();
+    session = new DraftEditingSession(headerMessageId, draft.clone());
+    return session.markdownSource;
+  }
+
+  it('sends the current HTML unchanged when a signature or quote has changed outside the session', async () => {
+    session.setMarkdownSource(source, body);
+    await session.changes.commit();
+    for (const current of [body.replace('Team', 'New'), body.replace('Quote', 'Updated')]) {
+      saved.body = current;
+      expect(reopen()).toBe(null);
+      expect(session.changes.isDirty()).toBe(false);
+      expect(session.draft().body).toBe(current);
+      expect(SendDraftTask.forSending(session.draft()).draft.body).toBe(current);
+    }
+  });
+
+  it('never blesses a body received from sync on the next subject edit', async () => {
+    session.setMarkdownSource(source, body);
+    await session.changes.commit();
+    const current = '<p>Updated by another editor</p>';
+    session._onDraftChanged({
+      type: 'persist',
+      objects: [new Message({ headerMessageId, body: current })],
+    });
+    expect(session.markdownSource).toBe(null);
+    session.changes.add({ subject: 'A new subject' });
+    await session.changes.commit();
+    expect(reopen()).toBe(null);
+    expect(session.draft().body).toBe(current);
+  });
+
+  it('updates the revision for a new signature but drops source on an unrelated body replacement', async () => {
+    session.setMarkdownSource(source, body);
+    await session.changes.commit();
+    const signed = body.replace('Team', 'New');
+    session.setMarkdownSource(source, signed);
+    await session.changes.commit();
+    expect(reopen()).toBe(source);
+    expect(session.draft().body).toBe(signed);
+    session.changes.add({ body: '<p>A translation</p>' });
+    await session.changes.commit();
+    expect(reopen()).toBe(null);
+  });
+
+  it('preserves an empty Markdown draft until the author switches back to rich text', async () => {
+    session.setMarkdownSource('', '');
+    await session.changes.commit();
+    expect(reopen()).toBe('');
+    session.setMarkdownSource(null, '');
+    await session.changes.commit();
+    expect(reopen()).toBe(null);
   });
 });
