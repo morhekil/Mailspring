@@ -219,6 +219,14 @@ export default {
                 'plain-text draft, hold Alt or Option while clicking Compose or Reply.'
             ),
           },
+          markdown: {
+            type: 'boolean',
+            default: false,
+            title: localized('Use Markdown for new drafts'),
+            note: localized(
+              'Applies to new messages, replies and forwards. Hold Option or Alt for plain text.'
+            ),
+          },
           spellcheck: {
             type: 'boolean',
             default: true,

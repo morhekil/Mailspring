@@ -14,6 +14,7 @@ import InlineStyleTransformer from '../../services/inline-style-transformer';
 import SanitizeTransformer from '../../services/sanitize-transformer';
 import DOMUtils from '../../dom-utils';
 import { Thread } from '../models/thread';
+import { saveMarkdownDraft } from './markdown-draft';
 import { convertToPlainText, convertFromHTML } from '../../components/composer-editor/conversion';
 import {
   wrapPlaintext,
@@ -25,8 +26,23 @@ let DraftStore: typeof import('./draft-store').default = null;
 
 export type ReplyType = 'reply' | 'reply-all';
 export type ReplyBehavior = 'prefer-existing' | 'prefer-existing-if-pristine';
+type DraftFormat = 'plain' | 'rich' | 'markdown';
 
 class DraftFactory {
+  private pendingMarkdownDrafts = new WeakSet<Message>();
+
+  defaultComposeFormat(): DraftFormat {
+    if (AppEnv.keymaps.getIsAltKeyDown()) return 'plain';
+    if (AppEnv.config.get('core.composing.markdown')) return 'markdown';
+    return this.useHTML() ? 'rich' : 'plain';
+  }
+
+  initializeMarkdownDraft(draft: Message) {
+    if (this.pendingMarkdownDrafts.delete(draft)) {
+      saveMarkdownDraft(draft.headerMessageId, '', draft.body);
+    }
+  }
+
   useHTML() {
     const forcePlaintext = AppEnv.keymaps.getIsAltKeyDown();
     return AppEnv.config.get('core.composing.html') && !forcePlaintext;
@@ -54,12 +70,15 @@ class DraftFactory {
     return transformed;
   }
 
-  async createDraft(fields: { accountId?: string; [key: string]: any } = {}) {
+  async createDraft(
+    fields: { accountId?: string; [key: string]: any } = {},
+    format: DraftFormat = this.useHTML() ? 'rich' : 'plain'
+  ) {
     // A named account is the sender: its identity and auto-CC/BCC apply, not the default's.
     // SendDraftTask refuses a draft whose `from` belongs to a different account (#3080).
     const requested = fields.accountId ? AccountStore.accountForId(fields.accountId) : null;
     const account = requested || this._accountForNewDraft();
-    const rich = this.useHTML();
+    const rich = format !== 'plain';
     const defaults = {
       body: rich ? '<br/>' : '',
       subject: '',
@@ -90,10 +109,14 @@ class DraftFactory {
       merged.body = wrapPlaintext(merged.body);
     }
 
-    return new Message(merged);
+    const draft = new Message(merged);
+    if (format === 'markdown') this.pendingMarkdownDrafts.add(draft);
+    return draft;
   }
 
   async createDraftForMailto(urlString: string) {
+    const format = this.defaultComposeFormat();
+    const html = this.useHTML();
     try {
       urlString = decodeURI(urlString);
     } catch (err) {
@@ -159,12 +182,15 @@ class DraftFactory {
       }
     }
 
-    if (query.body && this.useHTML()) {
+    if (query.body && html) {
       query.body = query.body.replace(/[\n\r]/g, '<br/>');
       query.body = await SanitizeTransformer.run(query.body);
     }
 
-    return this.createDraft(Object.assign(query, await Promise.props(contacts)));
+    return this.createDraft(
+      Object.assign(query, await Promise.props(contacts)),
+      query.body ? (html ? 'rich' : 'plain') : format
+    );
   }
 
   /**
@@ -187,11 +213,13 @@ class DraftFactory {
     thread,
     type,
     behavior,
+    format,
   }: {
     message: Message;
     thread: Thread;
     type: ReplyType;
     behavior: ReplyBehavior;
+    format?: DraftFormat;
   }) {
     if (!['reply', 'reply-all'].includes(type)) {
       throw new Error(`createOrUpdateDraftForReply called with ${type}, not reply or reply-all`);
@@ -201,19 +229,22 @@ class DraftFactory {
     if (existingDraft) {
       return this.updateDraftForReply(existingDraft, { message, type });
     }
-    return this.createDraftForReply({ message, thread, type });
+    return this.createDraftForReply({ message, thread, type }, format);
   }
 
-  async createDraftForReply({
-    message,
-    thread,
-    type,
-  }: {
-    message: Message;
-    thread: Thread;
-    type: ReplyType;
-  }) {
-    const html = this.useHTML();
+  async createDraftForReply(
+    {
+      message,
+      thread,
+      type,
+    }: {
+      message: Message;
+      thread: Thread;
+      type: ReplyType;
+    },
+    format: DraftFormat = this.useHTML() ? 'rich' : 'plain'
+  ) {
+    const html = format !== 'plain';
     let participants = { to: [], cc: [] };
     if (type === 'reply') {
       participants = message.participantsForReply();
@@ -221,17 +252,20 @@ class DraftFactory {
       participants = message.participantsForReplyAll();
     }
 
-    return this.createDraft({
-      subject: Utils.subjectWithPrefix(message.subject, 'Re:'),
-      to: participants.to,
-      cc: participants.cc,
-      from: [this._fromContactForReply(message)],
-      threadId: thread.id,
-      accountId: message.accountId,
-      replyToHeaderMessageId: message.headerMessageId,
-      plaintext: !html,
-      body: await this.quotedReplyBody(message, html),
-    });
+    return this.createDraft(
+      {
+        subject: Utils.subjectWithPrefix(message.subject, 'Re:'),
+        to: participants.to,
+        cc: participants.cc,
+        from: [this._fromContactForReply(message)],
+        threadId: thread.id,
+        accountId: message.accountId,
+        replyToHeaderMessageId: message.headerMessageId,
+        plaintext: !html,
+        body: await this.quotedReplyBody(message, html),
+      },
+      format
+    );
   }
 
   // Public: The attribution line and quoted message a reply's body ends with. Plain text is not
@@ -254,31 +288,39 @@ class DraftFactory {
       : `\n\n${message.replyAttributionLine()}\n${prevBody}`;
   }
 
-  async createDraftForForward({ thread, message }: { thread: Thread; message: Message }) {
+  async createDraftForForward(
+    { thread, message }: { thread: Thread; message: Message },
+    format: DraftFormat = this.useHTML() ? 'rich' : 'plain'
+  ) {
+    const html = format !== 'plain';
     const formatContact = (cs: Contact[]) => {
       const text = cs.map((c) => c.toString()).join(', ');
-      return this.useHTML() ? DOMUtils.escapeHTMLCharacters(text) : text;
+      return html ? DOMUtils.escapeHTMLCharacters(text) : text;
     };
 
     const fields = [];
     if (message.from.length > 0) fields.push(`From: ${formatContact(message.from)}`);
-    fields.push(`${localized('Subject')}: ${message.subject}`);
+    fields.push(
+      `${localized('Subject')}: ${html ? DOMUtils.escapeHTMLCharacters(message.subject) : message.subject}`
+    );
     fields.push(`${localized('Date')}: ${message.formattedDate()}`);
     if (message.to.length > 0) fields.push(`${localized('To')}: ${formatContact(message.to)}`);
     if (message.cc.length > 0) fields.push(`${localized('Cc')}: ${formatContact(message.cc)}`);
 
-    const body = await this.prepareBodyForQuoting(message);
+    const body = await this.prepareBodyForQuoting(message, html);
     const files = await AttachmentStore.copyFilesForDraft(message.files);
 
-    return this.createDraft({
-      subject: Utils.subjectWithPrefix(message.subject, 'Fwd:'),
-      from: [this._fromContactForReply(message)],
-      files,
-      threadId: thread.id,
-      accountId: message.accountId,
-      forwardedHeaderMessageId: message.headerMessageId,
-      body: this.useHTML()
-        ? `
+    return this.createDraft(
+      {
+        subject: Utils.subjectWithPrefix(message.subject, 'Fwd:'),
+        from: [this._fromContactForReply(message)],
+        files,
+        threadId: thread.id,
+        accountId: message.accountId,
+        forwardedHeaderMessageId: message.headerMessageId,
+        plaintext: !html,
+        body: html
+          ? `
         <br/>
         <div class="gmail_quote">
           <br>
@@ -290,10 +332,12 @@ class DraftFactory {
           <br/>
         </div>
         `
-        : `\n\n---------- ${localized('Forwarded Message')} ---------\n\n${fields.join(
-            '\n'
-          )}\n\n${body}`,
-    });
+          : `\n\n---------- ${localized('Forwarded Message')} ---------\n\n${fields.join(
+              '\n'
+            )}\n\n${body}`,
+      },
+      format
+    );
   }
 
   async createDraftForSendAgain(message: Message) {

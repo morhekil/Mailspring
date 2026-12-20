@@ -261,6 +261,7 @@ class DraftStore extends MailspringStore {
     ]);
     const pending = this._pendingReplies.get(key);
     if (pending) return pending;
+    const format = DraftFactory.defaultComposeFormat();
 
     let operation: Promise<{ headerMessageId: string; draft: Message } | void> = null;
     const release = () => {
@@ -275,6 +276,7 @@ class DraftStore extends MailspringStore {
         ...resolved,
         type,
         behavior,
+        format,
       });
       // Creates the draft's session before its first await.
       const finalized = this._finalizeAndPersistNewMessage(draft, { popout });
@@ -332,9 +334,10 @@ class DraftStore extends MailspringStore {
     }: IThreadMessageModelOrId & { popout?: boolean },
     to?: Contact[]
   ) => {
+    const format = to ? undefined : DraftFactory.defaultComposeFormat();
     const resolved = await this._modelifyContext({ thread, threadId, message, messageId });
     if (!resolved.message || !resolved.thread) return;
-    const draft = await DraftFactory.createDraftForForward(resolved);
+    const draft = await DraftFactory.createDraftForForward(resolved, format);
     if (to) {
       draft.to = to;
     }
@@ -391,6 +394,7 @@ class DraftStore extends MailspringStore {
       }
       extension.prepareNewDraft({ draft });
     });
+    DraftFactory.initializeMarkdownDraft(draft);
 
     // Optimistically create a draft session and hand it the draft so that it
     // doesn't need to do a query for it a second from now when the composer wants it.
@@ -435,12 +439,15 @@ class DraftStore extends MailspringStore {
   }
 
   _onPopoutNewDraftToRecipient = async (contact: Contact) => {
-    const draft = await DraftFactory.createDraft({ to: [contact] });
+    const draft = await DraftFactory.createDraft(
+      { to: [contact] },
+      DraftFactory.defaultComposeFormat()
+    );
     await this._finalizeAndPersistNewMessage(draft, { popout: true });
   };
 
   _onPopoutBlankDraft = async () => {
-    const draft = await DraftFactory.createDraft();
+    const draft = await DraftFactory.createDraft({}, DraftFactory.defaultComposeFormat());
     const { headerMessageId } = await this._finalizeAndPersistNewMessage(draft);
     await this._onPopoutDraft(headerMessageId, { newDraft: true });
   };
@@ -480,7 +487,7 @@ class DraftStore extends MailspringStore {
 
   _onHandleMailFiles = async (event: Electron.IpcRendererEvent, paths: string[]) => {
     // returned promise is just used for specs
-    const draft = await DraftFactory.createDraft();
+    const draft = await DraftFactory.createDraft({}, DraftFactory.defaultComposeFormat());
     const { headerMessageId } = await this._finalizeAndPersistNewMessage(draft);
 
     paths.forEach((filePath) => Actions.addAttachment({ filePath, headerMessageId }));
