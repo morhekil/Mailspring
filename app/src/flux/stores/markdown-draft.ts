@@ -1,0 +1,44 @@
+import { createHash } from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { atomicWriteFileSync } from '../../fs-utils';
+
+function checksum(value: string) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function recordPath(headerMessageId: string) {
+  return path.join(
+    AppEnv.getConfigDirPath(),
+    'markdown-drafts',
+    checksum(headerMessageId) + '.json'
+  );
+}
+
+export function loadMarkdownDraft(headerMessageId: string, body: string): string | null {
+  if (!headerMessageId || typeof body !== 'string') return null;
+  try {
+    const record = JSON.parse(fs.readFileSync(recordPath(headerMessageId), 'utf8'));
+    if (
+      record?.mode === 'markdown' &&
+      typeof record.source === 'string' &&
+      record.html === checksum(body)
+    ) {
+      return record.source;
+    }
+  } catch (error) {
+    // Parse errors may include private source. Report only the operation.
+    if (error.code !== 'ENOENT') console.warn('Could not read the local Markdown draft.');
+  }
+  return null;
+}
+
+export function saveMarkdownDraft(headerMessageId: string, source: string, body: string) {
+  const file = recordPath(headerMessageId);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    atomicWriteFileSync(file, JSON.stringify({ mode: 'markdown', source, html: checksum(body) }));
+  } catch {
+    console.warn('Could not save the local Markdown source. The draft will still save as HTML.');
+  }
+}

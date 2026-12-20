@@ -9,6 +9,11 @@ import DatabaseStore from '../../src/flux/stores/database-store';
 import { DraftEditingSession } from '../../src/flux/stores/draft-editing-session';
 const { DraftChangeSet } = DraftEditingSession;
 import _ from 'underscore';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import TaskQueue from '../../src/flux/stores/task-queue';
+import { SyncbackDraftTask } from '../../src/flux/tasks/syncback-draft-task';
 
 xdescribe('DraftEditingSession Specs', function () {
   describe('DraftChangeSet', function () {
@@ -310,5 +315,50 @@ describe('DraftEditingSession.applyMountedEditorValue', () => {
   it('does nothing without a mounted editor', () => {
     session.applyMountedEditorValue();
     expect(session.changes.add).not.toHaveBeenCalled();
+  });
+});
+
+describe('Markdown draft recovery', () => {
+  const headerMessageId = 'draft@example.test';
+  const source = '    indent\n\n**Résumé 🌠**  \n';
+  const body =
+    '<pre>indent</pre><strong>Résumé 🌠</strong><signature><b>Team</b></signature><blockquote>Quote</blockquote>';
+  let profile: string;
+  let session: DraftEditingSession;
+  let saved: Message;
+  let queued: jasmine.Spy;
+
+  beforeEach(() => {
+    profile = fs.mkdtempSync(path.join(os.tmpdir(), 'markdown-draft-'));
+    spyOn(AppEnv, 'getConfigDirPath').andReturn(profile);
+    queued = spyOn(Actions, 'queueTask').andCallFake((task: SyncbackDraftTask) => {
+      if (task instanceof SyncbackDraftTask) saved = task.draft.clone();
+    });
+    spyOn(TaskQueue, 'waitForPerformLocal').andCallFake((task) => Promise.resolve(task));
+    session = new DraftEditingSession(
+      headerMessageId,
+      new Message({ headerMessageId, draft: true, body: '' })
+    );
+  });
+
+  afterEach(() => {
+    session.teardown();
+    fs.rmSync(profile, { recursive: true, force: true });
+  });
+
+  it('reopens exact source after autosave and submits only rendered HTML to Mailsync', async () => {
+    session.setMarkdownSource(source, body);
+    advanceClock(10000);
+    await session.changes.commit();
+    expect(queued.callCount).toBe(1);
+    expect(saved.body).toBe(body);
+    expect(JSON.stringify(saved.toJSON())).not.toContain('**Résumé');
+    session.teardown();
+    spyOn(DatabaseStore, 'findBy').andReturn({ include: () => Promise.resolve(saved) } as any);
+    session = new DraftEditingSession(headerMessageId);
+    await session.prepare();
+    expect(session.markdownSource).toBe(source);
+    expect(session.draft().body).toBe(body);
+    expect(session.changes.isDirty()).toBe(false);
   });
 });

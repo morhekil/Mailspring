@@ -12,6 +12,7 @@ import * as Actions from '../actions';
 import ContactStore from './contact-store';
 import DatabaseStore from './database-store';
 import { AccountStore } from './account-store';
+import { loadMarkdownDraft, saveMarkdownDraft } from './markdown-draft';
 import { DraftChangeSet } from './draft-change-set';
 import { DatabaseChangeRecord } from './database-change-record';
 import { DestroyDraftTask } from '../tasks/destroy-draft-task';
@@ -51,6 +52,9 @@ let DraftStore = null;
 function hotwireDraftBodyState(draft: any, session: DraftEditingSession): MessageWithEditorState {
   // Populate the bodyEditorState and override the draft properties
   // so that they're kept in sync with minimal recomputation.
+  session.markdownSource = draft.plaintext
+    ? null
+    : loadMarkdownDraft(session.headerMessageId, draft.body);
   let _bodyHTMLValue = draft.body;
   let _bodyEditorValue = null;
 
@@ -200,6 +204,7 @@ export class DraftEditingSession extends MailspringStore {
   _mountedEditor: Editor | null = null;
 
   headerMessageId: string;
+  markdownSource: string | null = null;
   changes = new DraftChangeSet({
     onAddChanges: (changes) => this.changeSetApplyChanges(changes),
     onCommit: () => this.changeSetCommit(), // for specs
@@ -526,9 +531,17 @@ export class DraftEditingSession extends MailspringStore {
     }
   };
 
+  setMarkdownSource(source: string | null, body: string) {
+    this.markdownSource = source;
+    this.changes.add({ body, plaintext: false });
+  }
+
   async changeSetCommit() {
     if (this._destroyed || !this._draft) {
       return;
+    }
+    if (this.markdownSource !== null) {
+      saveMarkdownDraft(this.headerMessageId, this.markdownSource, this._draft.body);
     }
     const task = new SyncbackDraftTask({ draft: this._draft });
     Actions.queueTask(task);
