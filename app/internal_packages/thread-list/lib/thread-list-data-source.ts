@@ -92,7 +92,12 @@ const _flatMapJoiningMessages = ($threadsResultSet) => {
 };
 
 class ThreadListDataSource extends ObservableListDataSource {
-  private cancelReveal?: () => void;
+  private pendingReveal?: {
+    id: string;
+    query: ModelQuery<Thread> | ModelQuery<Thread[]>;
+    stillFocused: () => boolean;
+  };
+  private revealVersion = 0;
 
   constructor(private readonly subscription: MutableQuerySubscription<Thread>) {
     let $resultSetObservable = Rx.Observable.fromNamedQuerySubscription(
@@ -104,13 +109,14 @@ class ThreadListDataSource extends ObservableListDataSource {
   }
 
   replaceQuery(query: ModelQuery<Thread[]>) {
-    this.requestedScrollOffset = undefined;
+    this.cancelPendingReveal();
     const { offset, limit } = this.subscription.query().range();
     this.subscription.replaceQuery(query.offset(offset).limit(limit));
   }
 
   async revealThread(id: string, stillFocused: () => boolean) {
-    this.cancelReveal?.();
+    this.cancelPendingReveal();
+    const version = this.revealVersion;
     const loadedOffset = this.indexOfId(id);
     if (loadedOffset >= 0) {
       this.requestScrollToOffset(loadedOffset);
@@ -120,7 +126,7 @@ class ThreadListDataSource extends ObservableListDataSource {
     const query = this.subscription.query();
     const allIds = query.clone().offset(null).limit(null).idsOnly().background();
     const ids = await DatabaseStore.run<string[]>(allIds, { format: false });
-    if (this._cleanedup || query !== this.subscription.query() || !stillFocused()) {
+    if (version !== this.revealVersion || query !== this.subscription.query() || !stillFocused()) {
       return;
     }
     const offset = ids.indexOf(id);
@@ -128,22 +134,38 @@ class ThreadListDataSource extends ObservableListDataSource {
       return;
     }
 
-    this.cancelReveal = this.listen(({ next }: { next?: QueryResultSet<Thread> } = {}) => {
-      if (!next) {
-        return;
-      }
-      this.cancelReveal();
-      this.cancelReveal = null;
-      const nextOffset = next.offsetOfId(id);
-      if (nextOffset >= 0 && stillFocused()) {
-        this.requestScrollToOffset(nextOffset);
-      }
-    }, this);
     this.setRetainedRange({ start: offset, end: offset + 1 });
+    this.pendingReveal = { id, stillFocused, query: this.subscription.query() };
+  }
+
+  protected _onResultSetReceived = (next: QueryResultSet<Thread>) => {
+    const pending = this.pendingReveal;
+    if (!pending) {
+      return;
+    }
+    if (!pending.stillFocused() || pending.query !== this.subscription.query()) {
+      this.cancelPendingReveal();
+      return;
+    }
+    // Message updates can emit the previous window while the new one loads.
+    if (!next.query().range().isEqual(pending.query.range())) {
+      return;
+    }
+    this.pendingReveal = undefined;
+    const offset = next.offsetOfId(pending.id);
+    if (offset >= 0) {
+      this.requestedScrollOffset = offset;
+    }
+  };
+
+  private cancelPendingReveal() {
+    this.revealVersion += 1;
+    this.pendingReveal = undefined;
+    this.requestedScrollOffset = undefined;
   }
 
   cleanup() {
-    this.cancelReveal?.();
+    this.cancelPendingReveal();
     return super.cleanup();
   }
 }

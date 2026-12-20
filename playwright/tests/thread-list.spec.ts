@@ -299,7 +299,77 @@ test('star changes keep the open conversation reachable after it moves beyond th
     }, model.data);
   };
 
-  await toggleWithOfflineDelta(false);
+  const otherThreadId = 'thread-000401';
+  const messageUpdate = 'Message changed while the new window was loading';
+  await mainWindow.evaluate(
+    ({ otherThreadId, messageUpdate }) => {
+      const { DatabaseStore } = (window as any).$m;
+      const root = AppEnv.getLoadSettings().resourcePath;
+      const source = require(
+        `${root}/internal_packages/thread-list/lib/thread-list-store`
+      ).default.dataSource();
+      const probe = { held: false, updated: false, release: () => {} };
+      const held = new Promise<void>((resolve) => {
+        probe.release = resolve;
+      });
+      const run = DatabaseStore.run;
+      DatabaseStore.run = function (query, options) {
+        if (!probe.held && query.objectClass() === 'Thread' && query.range().offset > 0) {
+          probe.held = true;
+          return held.then(() => run.call(this, query, options));
+        }
+        return run.call(this, query, options);
+      };
+      const unlisten = source.listen(({ next } = {}) => {
+        const messages = next?.modelWithId(otherThreadId)?.__messages;
+        if (
+          next?.range().start === 0 &&
+          messages?.some((message) => message.snippet === messageUpdate)
+        ) {
+          probe.updated = true;
+        }
+      }, source);
+      (window as any).pageProbe = {
+        probe,
+        release: () => {
+          DatabaseStore.run = run;
+          unlisten();
+          probe.release();
+        },
+      };
+    },
+    { otherThreadId, messageUpdate }
+  );
+
+  try {
+    await toggleWithOfflineDelta(false);
+    await expect
+      .poll(() => mainWindow.evaluate(() => (window as any).pageProbe.probe.held))
+      .toBe(true);
+    const db = new Database(path.join(configDir, 'edgehill.db'), { fileMustExist: true });
+    let data: string;
+    try {
+      db.prepare("UPDATE Message SET data = json_set(data, '$.snippet', ?) WHERE threadId = ?").run(
+        messageUpdate,
+        otherThreadId
+      );
+      ({ data } = db.prepare('SELECT data FROM Message WHERE threadId = ?').get(otherThreadId) as {
+        data: string;
+      });
+    } finally {
+      db.close();
+    }
+    await mainWindow.evaluate((data) => {
+      AppEnv.mailsyncBridge._onIncomingMessages([
+        JSON.stringify({ type: 'persist', modelClass: 'Message', modelJSONs: [JSON.parse(data)] }),
+      ]);
+    }, data);
+    await expect
+      .poll(() => mainWindow.evaluate(() => (window as any).pageProbe.probe.updated))
+      .toBe(true);
+  } finally {
+    await mainWindow.evaluate(() => (window as any).pageProbe.release());
+  }
   expect(expectedOrder().findIndex((row) => row.id === targetId)).toBeGreaterThan(200);
   await expect.poll(focusedId).toBe(targetId);
   await expect.poll(loadedWindowStart).toBeGreaterThan(0);

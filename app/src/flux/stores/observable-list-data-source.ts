@@ -1,5 +1,7 @@
 import { ListTabular } from 'mailspring-component-kit';
 import { Disposable } from 'event-kit';
+import { Model } from '../models/model';
+import { QueryResultSet } from '../models/query-result-set';
 
 /**
 This class takes an observable which vends QueryResultSets and adapts it so that
@@ -15,6 +17,7 @@ export class ObservableListDataSource extends ListTabular.DataSource {
   _$resultSetObservable: Rx.Observable<any>;
   _setRetainedRange: (args: { start: number; end: number }) => void;
   _subscription?: Rx.Disposable;
+  protected _onResultSetReceived?: (result: QueryResultSet<Model>) => void;
 
   constructor(
     resultSetObservable: Rx.Observable<any>,
@@ -37,6 +40,7 @@ export class ObservableListDataSource extends ListTabular.DataSource {
 
       const previousResultSet = this._resultSet;
       this._resultSet = nextResultSet;
+      this._onResultSetReceived?.(nextResultSet);
 
       // If the result set is derived from a query, remove any items in the selection
       // that do not match the query. This ensures that items "removed from the view"

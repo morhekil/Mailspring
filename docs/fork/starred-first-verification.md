@@ -74,6 +74,8 @@ The focused Jasmine run passed 117 specs. The combined Playwright run passed
 past the current window in both directions, the next keyboard target,
 switching folders, and restart. The star smoke cases use the real command
 handler and subscription with a synthetic persisted Mailsync delta.
+The deep-window case also delivers a message update from the previous
+window while the new page is pending and verifies the open row is revealed.
 
 ```sh
 npm test -- --lang=en-US --spec-file-pattern='mailbox-perspective-spec|query-spec|query-subscription-spec|preferences-mail-spec'
