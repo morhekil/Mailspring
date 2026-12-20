@@ -1,7 +1,14 @@
 import { ElectronApplication, expect, Page, test } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { closeApp, closeComposerWindows, findComposer, launchApp, openThread } from '../helpers';
+import {
+  closeApp,
+  closeComposerWindows,
+  findComposer,
+  launchApp,
+  openThread,
+  prepareTestConfigDir,
+} from '../helpers';
 
 async function waitForPopout(app: ElectronApplication, mainWindow: Page) {
   let composer: Page;
@@ -93,6 +100,9 @@ test('the Markdown default applies to new mail and replies, with Option for plai
     await expect(preview.locator('blockquote.gmail_quote')).toHaveCount(1);
     await expect(preview.locator('blockquote.gmail_quote')).toContainText('synthetic message');
 
+    await mainWindow.evaluate(() =>
+      (window as any).AppEnv.config.set('core.composing.markdown', false)
+    );
     await mainWindow.locator('.show-popout').click();
     const popped = await waitForPopout(electronApp, mainWindow);
     await expect(popped.getByRole('textbox', { name: 'Markdown source' })).toHaveValue(text);
@@ -100,6 +110,70 @@ test('the Markdown default applies to new mail and replies, with Option for plai
     await expect(
       popped.frameLocator('iframe[title="Markdown preview"]').locator('.gmail_quote')
     ).toHaveCount(1);
+  } finally {
+    await closeComposerWindows(electronApp);
+    await closeApp(electronApp, configDir);
+  }
+});
+
+test('changing From keeps the source and applies the new account signature', async () => {
+  const { electronApp, mainWindow, configDir } = await launchApp(
+    prepareTestConfigDir({ accountCount: 2 })
+  );
+  try {
+    await mainWindow.evaluate(() => {
+      const app = window as any;
+      const config = app.AppEnv.config;
+      config.set('core.composing.markdown', true);
+      config.set(
+        'core.sending.defaultAccountIdForSend',
+        app.$m.AccountStore.accountForEmail('account1@example.test').id
+      );
+      config.set('signatures', {
+        one: { id: 'one', title: 'Account one', body: '<div><i>Signature one</i></div>' },
+        two: { id: 'two', title: 'Account two', body: '<div><b>Signature two</b></div>' },
+      });
+      config.set('defaultSignatures', {
+        'account1@example.test': 'one',
+        'account2@example.test': 'two',
+      });
+    });
+    await mainWindow.locator('.item-compose').click();
+    const composer = await waitForPopout(electronApp, mainWindow);
+    const from = composer.locator('.from-field > .button-dropdown');
+    await expect(from.locator('.only-item')).toContainText('account1@example.test');
+    const source = composer.getByRole('textbox', { name: 'Markdown source' });
+    const text = '**From change**\n\n    café\n';
+    await source.fill(text);
+    const toggle = composer.getByRole('button', { name: 'Preview' });
+    await toggle.press('Enter');
+    const preview = composer.frameLocator('iframe[title="Markdown preview"]');
+    await expect(preview.locator('signature i')).toHaveText('Signature one');
+    await toggle.press('Enter');
+
+    await expect(composer.locator('.signature-button-dropdown .only-item')).toBeVisible();
+    await from.locator('.only-item').click();
+    await from
+      .locator('.contact')
+      .getByText(/account2@example\.test/)
+      .click();
+    await expect(from.locator('.only-item')).toContainText('account2@example.test');
+    await expect(source).toHaveValue(text);
+    await toggle.press('Enter');
+    await expect(preview.locator('signature')).toHaveCount(1);
+    await expect(preview.locator('signature b')).toHaveText('Signature two');
+    await expect(preview.locator('strong')).toHaveText('From change');
+
+    const draft = await composer.evaluate(async () => {
+      const app = window as any;
+      const { headerMessageId } = app.AppEnv.getWindowProps();
+      const session = await app.$m.DraftStore.sessionForClientId(headerMessageId);
+      await session.changes.commit();
+      return session.draft().toJSON();
+    });
+    expect(draft.from[0].email).toBe('account2@example.test');
+    expect(draft.body).toContain('<signature id="two">');
+    expect(draft.body).not.toContain('Signature one');
   } finally {
     await closeComposerWindows(electronApp);
     await closeApp(electronApp, configDir);
