@@ -107,12 +107,11 @@ export async function waitForMainWindow(
   );
 }
 
-export async function launchApp(): Promise<{
+export async function launchApp(configDir = prepareTestConfigDir()): Promise<{
   electronApp: ElectronApplication;
   mainWindow: Page;
   configDir: string;
 }> {
-  const configDir = prepareTestConfigDir();
   const electronApp = await electron.launch({
     args: [APP_ROOT, '--enable-logging', '--dev', '--config-dir-path', configDir],
     env: { ...process.env, PLAYWRIGHT: '1' },
