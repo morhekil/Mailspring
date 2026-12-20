@@ -11,25 +11,24 @@
 
 // Basic Rich Editor
 
-.composer-format-button {
-  margin: 8px 22px;
-  min-height: 24px;
-}
-
+// Source, preview and toolbar read as one framed editor.
 .composer-editor-markdown {
   margin: 8px 22px;
   min-width: 0;
-
-  .btn {
-    margin-top: 8px;
-    min-height: 24px;
-  }
+  border: 1px solid @border-color-divider;
+  border-radius: @border-radius-base;
+  overflow: hidden;
 
   textarea {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
     font-family: @font-family-monospace;
     resize: vertical;
     padding: 8px;
-    border: 1px solid @border-color-divider;
+    border: none;
+    box-shadow: none;
+    background: transparent;
   }
 
   textarea[hidden] {
@@ -40,13 +39,49 @@
     display: block;
     width: 100%;
     height: 16em;
-    border: 1px solid @border-color-divider;
+    border: none;
+  }
+
+  &:focus-within {
+    border-color: @text-color-link;
+  }
+
+  textarea:focus,
+  iframe:focus {
+    outline: none;
+  }
+
+  button:focus-visible {
+    outline: 2px solid @text-color-link;
+    outline-offset: -2px;
   }
 }
 
-.composer-format-button:focus-visible,
-.composer-editor-markdown :focus-visible {
-  outline: 2px solid @text-color-link;
+.composer-editor-markdown-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid @border-color-divider;
+  background: @background-off-primary;
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border: none;
+    background: none;
+    font-size: 12px;
+    cursor: pointer;
+    color: rgb(from color-mix(in srgb, @btn-default-text-color 88%, @component-active-color) r g b / 70%);
+
+    &:hover {
+      color: rgb(from color-mix(in srgb, @btn-default-text-color 88%, @component-active-color) r g b / 95%);
+    }
+
+    &[aria-pressed='true'] {
+      color: @component-active-color;
+    }
+  }
 }
 
 .composer-editor-plaintext {

@@ -221,7 +221,7 @@ export default {
           },
           markdown: {
             type: 'boolean',
-            default: false,
+            default: true,
             title: localized('Use Markdown for new drafts'),
             note: localized(
               'Applies to new messages, replies and forwards. Hold Option or Alt for plain text.'

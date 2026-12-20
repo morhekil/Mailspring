@@ -362,8 +362,11 @@ test('Tab from To field moves focus to composer body', async () => {
   await composerPage!.keyboard.press('Tab');
   expect(await bodyEditable.evaluate((el) => document.activeElement === el)).toBe(true);
 
+  await expect(
+    composer.locator('.composer-action-bar-content').getByRole('button', { name: 'Use Markdown' })
+  ).toBeVisible();
   await composerPage!.keyboard.press('Tab');
-  await expect(composer.getByRole('button', { name: 'Use Markdown' })).toBeFocused();
+  await expect(bodyEditable).not.toBeFocused();
   await composerPage!.keyboard.press('Shift+Tab');
   await expect(bodyEditable).toBeFocused();
   await composerPage!.keyboard.type('Focus reached body via Tab');

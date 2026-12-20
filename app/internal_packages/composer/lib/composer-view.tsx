@@ -216,6 +216,28 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
     session.setMarkdownSource(source, replaceMarkdownBody(source, session.draft().body));
   };
 
+  _renderFormatButton() {
+    const { draft, session } = this.props;
+    const markdown = session.markdownSource !== null;
+    const canChangeFormat = markdown ? session.markdownSource === '' : canStartMarkdown(draft);
+    if (!canChangeFormat) return null;
+    const label = markdown ? localized('Use Rich Text') : localized('Use Markdown');
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        className={`btn btn-toolbar btn-format ${markdown ? 'btn-enabled' : ''}`}
+        style={{ order: 0 }}
+        title={label}
+        aria-label={label}
+        disabled={this.state.awaitingAddsToSend || this.state.sending}
+        onClick={this._onToggleMarkdown}
+      >
+        <MarkdownMark />
+      </button>
+    );
+  }
+
   _renderContent() {
     const restrictWidth = AppEnv.config.get('core.reading.restrictMaxWidth');
     const { quotedTextHidden, quotedTextPresent, awaitingAddsToSend, sending } = this.state;
@@ -223,7 +245,6 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
     // Send uses the draft as it is once the adds it waits for land, so editing stops at Send.
     const locked = awaitingAddsToSend || sending;
     const markdown = session.markdownSource !== null;
-    const canChangeFormat = markdown ? session.markdownSource === '' : canStartMarkdown(draft);
 
     return (
       <div className={`composer-centered ${restrictWidth && 'restrict-width'}`}>
@@ -286,17 +307,6 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
               </>
             )}
 
-            {canChangeFormat && (
-              <button
-                type="button"
-                tabIndex={0}
-                className="btn composer-format-button"
-                disabled={locked}
-                onClick={this._onToggleMarkdown}
-              >
-                {markdown ? localized('Use Rich Text') : localized('Use Markdown')}
-              </button>
-            )}
             <AttachmentsArea draft={draft} attaching={this.state.attachingThreadCount > 0} />
           </div>
           <div className="composer-footer-region">
@@ -328,7 +338,6 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
   _onMouseDownComposerBody = (event: React.MouseEvent<HTMLDivElement>) => {
     if (
       !this.editor.current ||
-      (event.target as HTMLElement).closest('.composer-format-button') ||
       ReactDOM.findDOMNode(this.editor.current).contains(event.target as Node)
     ) {
       this._mouseDownTarget = null;
@@ -674,6 +683,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
                     disabled={this.state.awaitingAddsToSend || this.state.sending}
                     onClick={this._onSelectAttachment}
                   />
+                  {this._renderFormatButton()}
 
                   <div style={{ order: 0, flex: 1 }} />
 
@@ -702,6 +712,14 @@ const DropToAttachCover = (props: { visible: boolean }) => (
       {localized(`Drop to Attach`)}
     </div>
   </div>
+);
+
+// The Markdown mark by Dustin Curtis (CC0), https://github.com/dcurtis/markdown-mark
+const MarkdownMark = () => (
+  <svg width="21" height="13" viewBox="0 0 208 128" fill="currentColor" aria-hidden="true">
+    <path d="M15 10a5 5 0 0 0-5 5v98a5 5 0 0 0 5 5h178a5 5 0 0 0 5-5V15a5 5 0 0 0-5-5zM0 15A15 15 0 0 1 15 0h178a15 15 0 0 1 15 15v98a15 15 0 0 1-15 15H15A15 15 0 0 1 0 113z" />
+    <path d="M30 98V30h20l20 25 20-25h20v68H90V59L70 84 50 59v39zm125 0l-30-33h20V30h20v35h20z" />
+  </svg>
 );
 
 const AttachFileButton = (props: { disabled: boolean; onClick: () => void }) => (

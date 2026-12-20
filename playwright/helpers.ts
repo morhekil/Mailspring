@@ -52,6 +52,8 @@ export function prepareTestConfigDir({ accountCount = 1, threadCount = 36 } = {}
           'composer-scheduler',
           'composer-mail-merge',
         ],
+        // Specs that need Markdown turn it on; the rest drive the rich editor.
+        composing: { markdown: false },
         workspace: { mode: 'split' },
         keymapTemplate: 'Gmail',
         whatsNew: { seen: '2.0' },
