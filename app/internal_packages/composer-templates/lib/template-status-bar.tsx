@@ -1,7 +1,10 @@
 import React from 'react';
-import { localized, Message, MessageWithEditorState } from 'mailspring-exports';
+import { localized, DraftEditingSession, MessageWithEditorState } from 'mailspring-exports';
 
-class TemplateStatusBar extends React.Component<{ draft: MessageWithEditorState }> {
+class TemplateStatusBar extends React.Component<{
+  draft: MessageWithEditorState;
+  session: DraftEditingSession;
+}> {
   static displayName = 'TemplateStatusBar';
 
   static containerStyles = {
@@ -10,9 +13,14 @@ class TemplateStatusBar extends React.Component<{ draft: MessageWithEditorState 
     margin: 'auto',
   };
 
+  // Template blanks exist only in the rich text editor. Without one mounted, each body
+  // change discards the editor state, so reading it here would re-parse the whole body,
+  // quoted message included, on every keystroke.
   _usingTemplate(draft: MessageWithEditorState) {
     return (
       draft &&
+      !draft.plaintext &&
+      this.props.session.markdownSource === null &&
       draft.bodyEditorState &&
       draft.bodyEditorState.document.getInlinesByType('templatevar').size > 0
     );

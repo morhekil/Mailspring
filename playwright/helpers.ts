@@ -117,10 +117,14 @@ export async function launchApp(configDir = prepareTestConfigDir()): Promise<{
   configDir: string;
 }> {
   const executablePath = process.env.MAILSPRING_E2E_EXECUTABLE;
+  // MAILSPRING_E2E_BACKGROUND=1 keeps the app's windows hidden so a run does not take focus.
+  const backgroundArgs = process.env.MAILSPRING_E2E_BACKGROUND
+    ? ['-r', path.join(__dirname, 'background-windows.js')]
+    : [];
   const electronApp = await electron.launch({
     executablePath,
     args: [
-      ...(executablePath ? [] : [APP_ROOT, '--dev']),
+      ...(executablePath ? [] : [...backgroundArgs, APP_ROOT, '--dev']),
       '--enable-logging',
       '--config-dir-path',
       configDir,
@@ -152,9 +156,11 @@ export async function launchApp(configDir = prepareTestConfigDir()): Promise<{
     // If main process context isn't available, fall back to no-op
   }
 
-  // Auto-dismiss any JavaScript dialogs (alert, confirm, prompt) that
-  // Playwright detects, preventing "No dialog is showing" protocol errors.
-  mainWindow.on('dialog', dialog => dialog.dismiss().catch(() => {}));
+  // Auto-dismiss JavaScript dialogs (alert, confirm, beforeunload) in every window, including
+  // the pre-warmed composer, preventing "No dialog is showing" protocol errors.
+  const dismissDialogs = (page: Page) => page.on('dialog', dialog => dialog.dismiss().catch(() => {}));
+  electronApp.windows().forEach(dismissDialogs);
+  electronApp.on('window', dismissDialogs);
 
   return { electronApp, mainWindow, configDir };
 }

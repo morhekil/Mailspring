@@ -44,18 +44,39 @@ test('a fresh composer switches format and keeps exact source through keyboard p
     await source.fill(text);
     await expect(composer.getByRole('button', { name: 'Use Rich Text' })).toBeHidden();
 
+    // The preview renders beside the source without a click.
     const toggle = composer.getByRole('button', { name: 'Preview' });
+    const frame = composer.locator('iframe[title="Markdown preview"]');
+    const preview = composer.frameLocator('iframe[title="Markdown preview"]');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(preview.locator('strong')).toHaveText('line');
+    await expect(preview.locator('pre code')).toHaveText('code\n');
+    await expect(source).toBeFocused();
+
+    // Keyboard order is source, toggle, preview; the toggle hides and shows the pane.
     await source.press('Tab');
     await expect(toggle).toBeFocused();
     await toggle.press('Enter');
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    await expect(source).toBeHidden();
-    const preview = composer.frameLocator('iframe[title="Markdown preview"]');
-    await expect(preview.locator('strong')).toHaveText('line');
-    await expect(preview.locator('pre code')).toHaveText('code\n');
-
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(frame).toHaveCount(0);
+    await expect(source).toBeVisible();
     await toggle.press('Space');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(preview.locator('strong')).toHaveText('line');
+    await toggle.press('Tab');
+    await expect(frame).not.toBeFocused();
+    await expect(toggle).not.toBeFocused();
+
+    // A mouse click on the toggle leaves the cursor in the source.
+    await source.focus();
+    await source.press('Meta+ArrowUp');
+    await toggle.click();
+    await expect(frame).toHaveCount(0);
     await expect(source).toBeFocused();
+    await composer.keyboard.type('>');
+    await toggle.click();
+    await expect(preview.locator('blockquote strong')).toHaveText('line');
+    await source.press('Backspace');
     await expect(source).toHaveValue(text);
   } finally {
     await closeComposerWindows(electronApp);
@@ -97,19 +118,39 @@ test('the Markdown default applies to new mail and replies, with Option for plai
     expect(await source.evaluate((el) => document.activeElement === el)).toBe(true);
     const text = 'The **reply**.  \n\n';
     await source.fill(text);
-    await mainWindow.getByRole('button', { name: 'Preview' }).press('Enter');
     const preview = mainWindow.frameLocator('iframe[title="Markdown preview"]');
     await expect(preview.locator('strong')).toHaveText('reply');
     await expect(preview.locator('blockquote.gmail_quote')).toHaveCount(1);
     await expect(preview.locator('blockquote.gmail_quote')).toContainText('synthetic message');
+
+    // Typing patches the preview document in place: the quote is not parsed again.
+    await preview.locator('blockquote.gmail_quote').evaluate((quote) => {
+      (quote as any).keptAcrossTyping = true;
+      (quote.ownerDocument as any).keptAcrossTyping = true;
+    });
+    await source.pressSequentially('More *text*.');
+    await expect(preview.locator('em')).toHaveText('text');
+    expect(
+      await preview
+        .locator('blockquote.gmail_quote')
+        .evaluate((quote: any) => quote.keptAcrossTyping && quote.ownerDocument.keptAcrossTyping)
+    ).toBe(true);
+    const typed = await source.inputValue();
+
+    // Hiding the preview is remembered for the next composer.
+    await mainWindow.getByRole('button', { name: 'Preview' }).press('Enter');
+    await expect(mainWindow.locator('iframe[title="Markdown preview"]')).toHaveCount(0);
 
     await mainWindow.evaluate(() =>
       (window as any).AppEnv.config.set('core.composing.markdown', false)
     );
     await mainWindow.locator('.show-popout').click();
     const popped = await waitForPopout(electronApp, mainWindow);
-    await expect(popped.getByRole('textbox', { name: 'Markdown source' })).toHaveValue(text);
-    await popped.getByRole('button', { name: 'Preview' }).press('Enter');
+    await expect(popped.getByRole('textbox', { name: 'Markdown source' })).toHaveValue(typed);
+    const poppedToggle = popped.getByRole('button', { name: 'Preview' });
+    await expect(poppedToggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(popped.locator('iframe[title="Markdown preview"]')).toHaveCount(0);
+    await poppedToggle.press('Enter');
     await expect(
       popped.frameLocator('iframe[title="Markdown preview"]').locator('.gmail_quote')
     ).toHaveCount(1);
@@ -157,11 +198,8 @@ test('changing From keeps the source and applies the new account signature', asy
     const source = composer.getByRole('textbox', { name: 'Markdown source' });
     const text = '**From change**\n\n    café\n';
     await source.fill(text);
-    const toggle = composer.getByRole('button', { name: 'Preview' });
-    await toggle.press('Enter');
     const preview = composer.frameLocator('iframe[title="Markdown preview"]');
     await expect(preview.locator('signature i')).toHaveText('Signature one');
-    await toggle.press('Enter');
 
     await expect(composer.locator('.signature-button-dropdown .only-item')).toBeVisible();
     await from.locator('.only-item').click();
@@ -171,7 +209,6 @@ test('changing From keeps the source and applies the new account signature', asy
       .click();
     await expect(from.locator('.only-item')).toContainText('account2@example.test');
     await expect(source).toHaveValue(text);
-    await toggle.press('Enter');
     await expect(preview.locator('signature')).toHaveCount(1);
     await expect(preview.locator('signature b')).toHaveText('Signature two');
     await expect(preview.locator('strong')).toHaveText('From change');
@@ -224,25 +261,44 @@ test('a forwarded message keeps its formatted quote and replacement signature ac
     const text = 'I am **forwarding**. [Reference](https://example.test/gmail_quote)  \n';
     await source.fill(text);
     const toggle = mainWindow.getByRole('button', { name: 'Preview' });
-    await toggle.press('Enter');
     const preview = mainWindow.frameLocator('iframe[title="Markdown preview"]');
     await expect(preview.locator('signature b')).toHaveText('First name');
     await expect(preview.locator('div.gmail_quote p').first()).toContainText('synthetic message');
-    await toggle.press('Enter');
 
     await mainWindow.locator('.signature-button-dropdown .only-item').click();
     await mainWindow.getByText('Second signature', { exact: true }).click();
     await expect(source).toHaveValue(text);
-    await toggle.press('Enter');
     await expect(preview.locator('signature')).toHaveCount(1);
     await expect(preview.locator('signature a')).toHaveText('Second name');
     await expect(preview.getByRole('link', { name: 'Reference' })).toBeVisible();
+
+    // Links in the preview do not open: a click leaves the document in place.
+    await preview.locator('#authored').evaluate((authored) => {
+      (authored.ownerDocument as any).keptAcrossClick = true;
+    });
+    await preview.getByRole('link', { name: 'Reference' }).click();
+    await mainWindow.waitForTimeout(500);
+    await expect(preview.getByRole('link', { name: 'Reference' })).toBeVisible();
+    expect(
+      await preview.locator('#authored').evaluate((el: any) => el.ownerDocument.keptAcrossClick)
+    ).toBe(true);
+
+    // Tab passes from the source to the toggle and then beyond the preview and its links.
+    await source.focus();
+    await source.press('Tab');
+    await expect(toggle).toBeFocused();
+    await toggle.press('Tab');
+    expect(
+      await mainWindow.evaluate(() => {
+        const active = document.activeElement;
+        return active.tagName !== 'IFRAME' && !active.closest('.composer-editor-markdown');
+      })
+    ).toBe(true);
     await expect(preview.locator('div.gmail_quote')).toHaveCount(1);
 
     await mainWindow.locator('.show-popout').click();
     const popped = await waitForPopout(electronApp, mainWindow);
     await expect(popped.getByRole('textbox', { name: 'Markdown source' })).toHaveValue(text);
-    await popped.getByRole('button', { name: 'Preview' }).press('Enter');
     const poppedPreview = popped.frameLocator('iframe[title="Markdown preview"]');
     await expect(poppedPreview.locator('signature')).toContainText('Second name');
     await expect(poppedPreview.locator('.gmail_quote')).toContainText('Forwarded Message');

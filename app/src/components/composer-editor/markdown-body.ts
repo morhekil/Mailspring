@@ -4,6 +4,8 @@ const parser = new MarkdownIt({ html: false }).disable('image');
 parser.validateLink = (url: string) => /^(https?:\/\/|mailto:)/i.test(url);
 
 export function renderMarkdown(source: string): string {
+  // Ceiling: callers render the full source on every keystroke. Fine up to ~150 KB of
+  // ordinary Markdown; markdown-it is superlinear on long runs of unclosed delimiters.
   return parser.render(source);
 }
 

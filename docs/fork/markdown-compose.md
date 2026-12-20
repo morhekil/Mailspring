@@ -1,6 +1,6 @@
 # Markdown compose
 
-New messages, replies and forwards start in Markdown. Before you type, the Markdown button in the composer's bottom toolbar switches between Markdown and rich text; it is highlighted while Markdown is on. Select **Preview** under the editor to read the rendered message. Activate **Preview** again to return to the source at the same cursor position. The source editor preserves indentation, trailing spaces and blank lines.
+New messages, replies and forwards start in Markdown. Before you type, the Markdown button in the composer's bottom toolbar switches between Markdown and rich text; it is highlighted while Markdown is on. The rendered message appears next to the source and updates as you type; in a narrow composer it sits under the source. It scrolls to follow your place in the source. Links in the preview do not open. Select **Preview** under the editor to hide or show the rendered message. Mailspring remembers the choice. The source editor preserves indentation, trailing spaces and blank lines.
 
 To start in rich text instead, turn off **Use Markdown for new drafts** in **Preferences → Mail → Composing**. Hold Option or Alt while clicking Compose or Reply to start in plain text. Changing the preference affects new drafts. Saved drafts open in their saved format.
 

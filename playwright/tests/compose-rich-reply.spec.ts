@@ -24,12 +24,13 @@ test('a fresh rich reply can switch to Markdown after focusing the editor', asyn
     const source = mainWindow.getByRole('textbox', { name: 'Markdown source' });
     await expect(source).toHaveValue('');
     await source.fill('**Reply**');
-    await mainWindow.getByRole('button', { name: 'Preview' }).press('Enter');
     const preview = mainWindow.frameLocator('iframe[title="Markdown preview"]');
     await expect(preview.locator('strong')).toHaveText('Reply');
     await expect(preview.locator('signature a')).toHaveText('Mailspring');
     await expect(preview.locator('.gmail_quote_attribution')).toHaveCount(1);
-    await expect(preview.locator('blockquote.gmail_quote p').first()).toContainText('synthetic message');
+    await expect(preview.locator('blockquote.gmail_quote p').first()).toContainText(
+      'synthetic message'
+    );
   } finally {
     await closeComposerWindows(electronApp);
     await closeApp(electronApp, configDir);

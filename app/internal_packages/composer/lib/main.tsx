@@ -60,13 +60,16 @@ class ComposerWithWindowProps extends React.Component<
     // Subscribe to draft changes to keep the OS window title up to date as the user types
     const { newDraft } = AppEnv.getWindowProps();
     const session = await DraftStore.sessionForClientId(this.state.headerMessageId);
+    // setTitle is a synchronous IPC round trip and the session triggers on every keystroke.
+    let shownTitle: string = null;
     this._usub = session.listen(() => {
       const d = session.draft();
       if (!d) return;
       const subject = d.subject && d.subject.trim();
-      AppEnv.getCurrentWindow().setTitle(
-        subject || (newDraft ? localized('New Message') : localized('Message'))
-      );
+      const title = subject || (newDraft ? localized('New Message') : localized('Message'));
+      if (title === shownTitle) return;
+      shownTitle = title;
+      AppEnv.getCurrentWindow().setTitle(title);
     });
 
     AppEnv.displayWindow();
