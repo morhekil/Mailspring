@@ -30,9 +30,25 @@ import { ActionBarPlugins } from './action-bar-plugins';
 import { AttachmentsArea } from './attachments-area';
 import { QuotedTextControl } from './quoted-text-control';
 import Fields from './fields';
+import { ComposerEditorMarkdown } from '../../../src/components/composer-editor/composer-editor-markdown';
+import { replaceMarkdownBody } from '../../../src/components/composer-editor/markdown-body';
 
 const { hasBlockquote, hasNonTrailingBlockquote, hideQuotedTextByDefault } =
   ComposerSupport.BaseBlockPlugins;
+
+function canStartMarkdown(draft: MessageWithEditorState) {
+  if (draft.plaintext) return draft.body.length === 0;
+
+  const fragment = document.createElement('template');
+  fragment.innerHTML = draft.body;
+  for (const element of Array.from(fragment.content.children)) {
+    if (element.matches('signature[id], .gmail_quote, .gmail_quote_attribution')) element.remove();
+  }
+  return (
+    !fragment.content.textContent.trim() &&
+    !fragment.content.querySelector(':not(div, p, span, br)')
+  );
+}
 
 interface ComposerViewProps {
   draft: MessageWithEditorState;
@@ -62,6 +78,8 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
   focusContainer = React.createRef<KeyCommandsRegion & HTMLDivElement>();
   editor: React.RefObject<ComposerEditorPlaintext> | React.RefObject<ComposerEditor> =
     React.createRef<any>();
+  markdownEditor = React.createRef<ComposerEditorMarkdown>();
+  private focusAfterFormatChange = false;
   header = React.createRef<ComposerHeader>();
 
   _keymapHandlers = {
@@ -85,8 +103,9 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
     this.state = {
       isDropping: false,
       attachingThreadCount: 0,
-      quotedTextPresent: hasBlockquote(draft.bodyEditorState),
-      quotedTextHidden: hideQuotedTextByDefault(draft),
+      quotedTextPresent:
+        props.session.markdownSource === null && hasBlockquote(draft.bodyEditorState),
+      quotedTextHidden: props.session.markdownSource === null && hideQuotedTextByDefault(draft),
       ...this._sendStateFromStore(),
     };
   }
@@ -116,12 +135,21 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
   }
 
   componentDidUpdate() {
-    const { draft } = this.props;
+    const { draft, session } = this.props;
+
+    if (this.focusAfterFormatChange) {
+      this.focusAfterFormatChange = false;
+      (this.markdownEditor.current || this.editor.current)?.focus();
+    }
 
     // If the user has added an inline blockquote, show all the quoted text
     // note: this is necessary because it's hidden with CSS that can't be
     // made more specific.
-    if (this.state.quotedTextHidden && hasNonTrailingBlockquote(draft.bodyEditorState)) {
+    if (
+      session.markdownSource === null &&
+      this.state.quotedTextHidden &&
+      hasNonTrailingBlockquote(draft.bodyEditorState)
+    ) {
       this.setState({ quotedTextHidden: false });
     }
   }
@@ -151,7 +179,8 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
   }
 
   focus() {
-    if (!this._mounted || !this.header.current || !this.editor.current) return;
+    const editor = this.markdownEditor.current || this.editor.current;
+    if (!this._mounted || !this.header.current || !editor) return;
 
     // If something within us already has focus, don't change it. Never, ever
     // want to pull the cursor out from under the user while typing
@@ -163,9 +192,29 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
     if (this.props.draft.to.length === 0 || this.props.draft.subject.length === 0) {
       this.header.current.focus();
     } else {
-      this.editor.current.focus();
+      editor.focus();
     }
   }
+
+  _onToggleMarkdown = () => {
+    const { session } = this.props;
+    if (this._sendHasStarted()) return;
+    const draft = session.draft();
+    if (
+      session.markdownSource === null ? !canStartMarkdown(draft) : session.markdownSource !== ''
+    ) {
+      return;
+    }
+    this.focusAfterFormatChange = true;
+    session.setMountedEditor(null);
+    session.setMarkdownSource(session.markdownSource === null ? '' : null, draft.body);
+  };
+
+  _onChangeMarkdown = (source: string) => {
+    const { session } = this.props;
+    if (this._sendHasStarted() || session.markdownSource === null) return;
+    session.setMarkdownSource(source, replaceMarkdownBody(source, session.draft().body));
+  };
 
   _renderContent() {
     const restrictWidth = AppEnv.config.get('core.reading.restrictMaxWidth');
@@ -173,6 +222,8 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
     const { draft, session } = this.props;
     // Send uses the draft as it is once the adds it waits for land, so editing stops at Send.
     const locked = awaitingAddsToSend || sending;
+    const markdown = session.markdownSource !== null;
+    const canChangeFormat = markdown ? session.markdownSource === '' : canStartMarkdown(draft);
 
     return (
       <div className={`composer-centered ${restrictWidth && 'restrict-width'}`}>
@@ -183,7 +234,27 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
           onMouseDown={this._onMouseDownComposerBody}
         >
           <div className="composer-body-wrap">
-            {draft.plaintext ? (
+            {canChangeFormat && (
+              <button
+                type="button"
+                tabIndex={0}
+                className="btn composer-format-button"
+                disabled={locked}
+                onClick={this._onToggleMarkdown}
+              >
+                {markdown ? localized('Use Rich Text') : localized('Use Markdown')}
+              </button>
+            )}
+            {markdown ? (
+              <ComposerEditorMarkdown
+                ref={this.markdownEditor}
+                source={session.markdownSource}
+                body={draft.body}
+                readOnly={locked}
+                onFileReceived={this._onFileReceived}
+                onChange={this._onChangeMarkdown}
+              />
+            ) : draft.plaintext ? (
               <ComposerEditorPlaintext
                 ref={this.editor as React.RefObject<ComposerEditorPlaintext>}
                 value={draft.body}
@@ -209,6 +280,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
                     this.dropzone.current._onDrop(e as React.DragEvent<HTMLDivElement>)
                   }
                   onChange={(change) => {
+                    if (session.markdownSource !== null) return;
                     // We minimize thrashing and support editors in multiple windows by ensuring
                     // non-value changes (eg focus) to the editorState don't trigger database saves
                     const skipSaving =
@@ -264,7 +336,11 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
   // start and end target are both not in the contenteditable. This ensures
   // that this behavior doesn't interfear with a click and drag selection.
   _onMouseDownComposerBody = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (ReactDOM.findDOMNode(this.editor.current).contains(event.target as Node)) {
+    if (
+      !this.editor.current ||
+      (event.target as HTMLElement).closest('.composer-format-button') ||
+      ReactDOM.findDOMNode(this.editor.current).contains(event.target as Node)
+    ) {
       this._mouseDownTarget = null;
     } else {
       this._mouseDownTarget = event.target as HTMLElement;
@@ -278,6 +354,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
   _onMouseUpComposerBody = (event: React.MouseEvent<HTMLDivElement>) => {
     if (
       !this._sendHasStarted() &&
+      this.editor.current &&
       event.target === this._mouseDownTarget &&
       !this._inFooterRegion(event.target as HTMLElement)
     ) {
@@ -435,7 +512,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
       headerMessageId: this.props.draft.headerMessageId,
       onCreated: (file: File) => {
         if (!this._mounted) return;
-        if (this.props.draft.plaintext) return;
+        if (this.props.draft.plaintext || this.props.session.markdownSource !== null) return;
 
         if (Utils.shouldDisplayAsImage(file)) {
           const { draft, session } = this.props;
