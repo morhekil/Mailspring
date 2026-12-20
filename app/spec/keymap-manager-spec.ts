@@ -229,58 +229,53 @@ describe('KeymapManager', function () {
     });
 
     describe('when the file changes', function () {
-      const wait = (ms: number) => new Promise((resolve) => window.originalSetTimeout(resolve, ms));
-      const keymapWith = (key: string) => JSON.stringify({ 'core:archive-item': [key] });
-      let watchers: fs.FSWatcher[];
+      const archiveCommand = 'core:archive-item';
+      const keymapWith = (key: string) => ({ [archiveCommand]: [key] });
       let keymapPath: string;
+      let notifyFileChanged: (filePath: string, eventType: 'rename' | 'change') => void;
 
       beforeEach(function () {
-        watchers = [];
         keymapPath = path.join(configDirPath, 'keymap.json');
-        jasmine.unspy(fs, 'watch');
-        const watch = fs.watch;
-        spyOn(fs, 'watch').andCallFake((...args: Parameters<typeof watch>) => {
-          const watcher = watch(...args);
-          watchers.push(watcher);
-          return watcher;
+        const watchers = new Map<string, (eventType: string, filename: string) => void>();
+        (fs.watch as jasmine.Spy).andCallFake((dir, listener) => {
+          watchers.set(dir, listener);
+          return { on: () => {} };
         });
+        // Route simulated events through the watcher for the changed file's directory.
+        notifyFileChanged = (filePath, eventType) => {
+          const dir = fs.realpathSync(path.dirname(filePath));
+          watchers.get(dir)?.(eventType, path.basename(filePath));
+        };
       });
 
-      afterEach(function () {
-        watchers.forEach((watcher) => watcher.close());
-      });
-
-      const loadAndWatch = async () => {
-        const user = loadWithUserKeymap({ 'core:archive-item': ['a'] });
-        // On macOS, changes in about the first 50ms of watching a folder can be missed.
-        await wait(300);
-        return user;
-      };
-      const archiveKeysOnceChanged = async (user: KeymapManager, key: string) => {
-        for (let i = 0; i < 30 && user.getBindingsForCommand('core:archive-item')[0] !== key; i++) {
-          await wait(50);
-        }
-        return user.getBindingsForCommand('core:archive-item');
-      };
-
-      it('keeps reloading it after an editor saves by replacing it', async function () {
-        const user = await loadAndWatch();
+      it('keeps reloading it after an editor saves by replacing it', function () {
+        const user = loadWithUserKeymap(keymapWith('a'));
+        let previousKey = 'a';
         for (const key of ['b', 'c']) {
-          fs.writeFileSync(`${keymapPath}.tmp`, keymapWith(key));
-          fs.renameSync(`${keymapPath}.tmp`, keymapPath);
-          expect(await archiveKeysOnceChanged(user, key)).toEqual([key]);
+          const tempPath = `${keymapPath}.tmp`;
+          fs.writeFileSync(tempPath, JSON.stringify(keymapWith(key)));
+          fs.renameSync(tempPath, keymapPath);
+          notifyFileChanged(tempPath, 'rename');
+          expect(user.getBindingsForCommand(archiveCommand)).toEqual([previousKey]);
+          notifyFileChanged(keymapPath, 'rename');
+          expect(user.getBindingsForCommand(archiveCommand)).toEqual([key]);
+          previousKey = key;
         }
       });
 
-      it('reloads it when it is a link and the file it points to changes', async function () {
+      it('reloads it when it is a link and the file it points to changes', function () {
         const realDir = fs.mkdtempSync(path.join(os.tmpdir(), 'keymap-linked-'));
-        const realPath = path.join(realDir, 'my-keys.json');
-        fs.writeFileSync(realPath, '{}');
-        fs.symlinkSync(realPath, keymapPath);
-        const user = await loadAndWatch();
-        fs.writeFileSync(realPath, keymapWith('b'));
-        expect(await archiveKeysOnceChanged(user, 'b')).toEqual(['b']);
-        fs.rmSync(realDir, { recursive: true, force: true });
+        try {
+          const realPath = path.join(realDir, 'my-keys.json');
+          fs.writeFileSync(realPath, '{}');
+          fs.symlinkSync(realPath, keymapPath);
+          const user = loadWithUserKeymap(keymapWith('a'));
+          fs.writeFileSync(realPath, JSON.stringify(keymapWith('b')));
+          notifyFileChanged(realPath, 'change');
+          expect(user.getBindingsForCommand(archiveCommand)).toEqual(['b']);
+        } finally {
+          fs.rmSync(realDir, { recursive: true, force: true });
+        }
       });
     });
 
