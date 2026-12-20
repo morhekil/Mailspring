@@ -522,6 +522,7 @@ export class DraftEditingSession extends MailspringStore {
     // be made through the editing session and we don't want to overwrite the user's
     // work under any scenario.
     const lockedFields = this.changes.dirtyFields();
+    const previousPlaintext = this._draft.plaintext;
     let changed = false;
     for (const [key] of Object.entries(Message.attributes)) {
       if (key === 'headerMessageId') continue;
@@ -534,10 +535,22 @@ export class DraftEditingSession extends MailspringStore {
         changed = true;
       }
       this._draft[key] = nextDraft[key];
-      if (key === 'body' || key === 'plaintext') {
-        this.markdownSource = this._draft.plaintext
-          ? null
-          : loadMarkdownDraft(this.headerMessageId, this._draft.body);
+    }
+
+    // A saved source edit in another composer window can render identical HTML.
+    if (
+      !this._markdownChanged &&
+      !lockedFields.includes('body') &&
+      !lockedFields.includes('plaintext') &&
+      (typeof nextDraft.body === 'string' || this._draft.plaintext !== previousPlaintext)
+    ) {
+      const source = this._draft.plaintext
+        ? null
+        : loadMarkdownDraft(this.headerMessageId, this._draft.body);
+      if (source !== this.markdownSource) {
+        this.markdownSource = source;
+        if (!changed) this._draft = fastCloneDraft(this._draft);
+        changed = true;
       }
     }
 

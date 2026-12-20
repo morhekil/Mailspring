@@ -8,4 +8,6 @@ Signatures and quoted messages appear in the preview and in the sent email. Chan
 
 Opening a fallback draft or changing its subject keeps the saved HTML. Editing the body uses the ordinary editor.
 
+Saved source edits in a pop-out appear in the inline draft after the save reaches that window, even when both versions render the same HTML.
+
 The Markdown renderer supports paragraphs, headings, emphasis, lists, blockquotes, inline and fenced code, tables, strikethrough and explicit links. End a line with two spaces or a backslash to insert a line break. Raw HTML appears as text. Links accept HTTP, HTTPS and mailto destinations. Use the attachment button for images and other files.
