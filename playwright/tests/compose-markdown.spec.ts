@@ -45,7 +45,7 @@ test('a fresh composer switches format and keeps exact source through keyboard p
     await expect(composer.getByRole('button', { name: 'Use Rich Text' })).toBeHidden();
 
     const toggle = composer.getByRole('button', { name: 'Preview' });
-    await source.press('Shift+Tab');
+    await source.press('Tab');
     await expect(toggle).toBeFocused();
     await toggle.press('Enter');
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -92,6 +92,9 @@ test('the Markdown default applies to new mail and replies, with Option for plai
     await mainWindow.keyboard.press('r');
     const source = mainWindow.getByRole('textbox', { name: 'Markdown source' });
     await expect(source).toHaveValue('');
+    await mainWindow.locator('.composer-participant-field.to-field').click();
+    await mainWindow.keyboard.press('Tab');
+    expect(await source.evaluate((el) => document.activeElement === el)).toBe(true);
     const text = 'The **reply**.  \n\n';
     await source.fill(text);
     await mainWindow.getByRole('button', { name: 'Preview' }).press('Enter');

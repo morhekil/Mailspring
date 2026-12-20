@@ -234,17 +234,6 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
           onMouseDown={this._onMouseDownComposerBody}
         >
           <div className="composer-body-wrap">
-            {canChangeFormat && (
-              <button
-                type="button"
-                tabIndex={0}
-                className="btn composer-format-button"
-                disabled={locked}
-                onClick={this._onToggleMarkdown}
-              >
-                {markdown ? localized('Use Rich Text') : localized('Use Markdown')}
-              </button>
-            )}
             {markdown ? (
               <ComposerEditorMarkdown
                 ref={this.markdownEditor}
@@ -297,6 +286,17 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
               </>
             )}
 
+            {canChangeFormat && (
+              <button
+                type="button"
+                tabIndex={0}
+                className="btn composer-format-button"
+                disabled={locked}
+                onClick={this._onToggleMarkdown}
+              >
+                {markdown ? localized('Use Rich Text') : localized('Use Markdown')}
+              </button>
+            )}
             <AttachmentsArea draft={draft} attaching={this.state.attachingThreadCount > 0} />
           </div>
           <div className="composer-footer-region">

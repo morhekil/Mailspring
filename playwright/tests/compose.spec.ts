@@ -358,13 +358,15 @@ test('Tab from To field moves focus to composer body', async () => {
   const toField = composer.locator('.composer-participant-field').first();
   await toField.click();
 
-  // Press Tab to move to the body
+  const bodyEditable = composer.locator('[data-slate-editor]');
   await composerPage!.keyboard.press('Tab');
-  await composerPage!.waitForTimeout(300);
+  expect(await bodyEditable.evaluate((el) => document.activeElement === el)).toBe(true);
 
-  // Type in the body — if focus moved correctly, text appears in the contenteditable
+  await composerPage!.keyboard.press('Tab');
+  await expect(composer.getByRole('button', { name: 'Use Markdown' })).toBeFocused();
+  await composerPage!.keyboard.press('Shift+Tab');
+  await expect(bodyEditable).toBeFocused();
   await composerPage!.keyboard.type('Focus reached body via Tab');
-  const bodyEditable = composer.locator('[contenteditable="true"]').first();
   await expect(bodyEditable).toContainText('Focus reached body via Tab');
 
   await composerPage!.keyboard.press('Meta+Escape');

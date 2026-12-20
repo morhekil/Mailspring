@@ -35,16 +35,6 @@ export class ComposerEditorMarkdown extends React.Component<MarkdownEditorProps>
     const { body, source, readOnly, onChange, onFileReceived } = this.props;
     return (
       <div className="composer-editor-markdown">
-        <button
-          ref={this.toggle}
-          type="button"
-          tabIndex={0}
-          className="btn"
-          aria-pressed={preview}
-          onClick={() => this.setState({ preview: !preview }, () => this.focus())}
-        >
-          {localized('Preview')}
-        </button>
         <textarea
           ref={this.source}
           aria-label={localized('Markdown source')}
@@ -73,6 +63,16 @@ export class ComposerEditorMarkdown extends React.Component<MarkdownEditorProps>
             srcDoc={previewHead + body}
           />
         )}
+        <button
+          ref={this.toggle}
+          type="button"
+          tabIndex={0}
+          className="btn"
+          aria-pressed={preview}
+          onClick={() => this.setState({ preview: !preview }, () => this.focus())}
+        >
+          {localized('Preview')}
+        </button>
       </div>
     );
   }
