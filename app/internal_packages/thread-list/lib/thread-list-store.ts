@@ -134,6 +134,31 @@ class ThreadListStore extends MailspringStore {
           item: nextItemFromIndex(keyboardIndex),
         });
       }
+
+      const previousQuery = previous.query();
+      const previousSort = previousQuery.orderSortDescriptors()[0]?.attr.modelKey;
+      const nextSort = nextQ.orderSortDescriptors()[0]?.attr.modelKey;
+      const starredOrderChanged =
+        previousSort !== nextSort ||
+        (nextSort === 'starred' && previous.range().isEqual(next.range()));
+      const dataSource = this._dataSource;
+      const active = () =>
+        dataSource.selection.count()
+          ? FocusedContentStore.keyboardCursor('thread')
+          : FocusedContentStore.focused('thread') || FocusedContentStore.keyboardCursor('thread');
+      const anchor = active() as Thread | null;
+      if (starredOrderChanged && anchor && dataSource instanceof ThreadListDataSource) {
+        const previousOffset = previous.offsetOfId(anchor.id);
+        if (
+          previousOffset >= 0 &&
+          previousOffset !== next.offsetOfId(anchor.id) &&
+          !notInSet(anchor)
+        ) {
+          dataSource
+            .revealThread(anchor.id, () => active()?.id === anchor.id)
+            .catch((error) => AppEnv.reportError(error));
+        }
+      }
     }
   };
 }

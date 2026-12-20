@@ -92,6 +92,8 @@ const _flatMapJoiningMessages = ($threadsResultSet) => {
 };
 
 class ThreadListDataSource extends ObservableListDataSource {
+  private cancelReveal?: () => void;
+
   constructor(private readonly subscription: MutableQuerySubscription<Thread>) {
     let $resultSetObservable = Rx.Observable.fromNamedQuerySubscription(
       'thread-list',
@@ -102,8 +104,47 @@ class ThreadListDataSource extends ObservableListDataSource {
   }
 
   replaceQuery(query: ModelQuery<Thread[]>) {
+    this.requestedScrollOffset = undefined;
     const { offset, limit } = this.subscription.query().range();
     this.subscription.replaceQuery(query.offset(offset).limit(limit));
+  }
+
+  async revealThread(id: string, stillFocused: () => boolean) {
+    this.cancelReveal?.();
+    const loadedOffset = this.indexOfId(id);
+    if (loadedOffset >= 0) {
+      this.requestScrollToOffset(loadedOffset);
+      return;
+    }
+
+    const query = this.subscription.query();
+    const allIds = query.clone().offset(null).limit(null).idsOnly().background();
+    const ids = await DatabaseStore.run<string[]>(allIds, { format: false });
+    if (this._cleanedup || query !== this.subscription.query() || !stillFocused()) {
+      return;
+    }
+    const offset = ids.indexOf(id);
+    if (offset < 0) {
+      return;
+    }
+
+    this.cancelReveal = this.listen(({ next }: { next?: QueryResultSet<Thread> } = {}) => {
+      if (!next) {
+        return;
+      }
+      this.cancelReveal();
+      this.cancelReveal = null;
+      const nextOffset = next.offsetOfId(id);
+      if (nextOffset >= 0 && stillFocused()) {
+        this.requestScrollToOffset(nextOffset);
+      }
+    }, this);
+    this.setRetainedRange({ start: offset, end: offset + 1 });
+  }
+
+  cleanup() {
+    this.cancelReveal?.();
+    return super.cleanup();
   }
 }
 

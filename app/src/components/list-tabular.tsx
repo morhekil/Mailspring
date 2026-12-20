@@ -253,13 +253,16 @@ export class ListTabular extends Component<ListTabularProps, ListTabularState> {
 
   setupDataSource(dataSource: ListDataSource) {
     this._unlisten();
-    this._unlisten = dataSource.listen(() => this.setState(this.buildStateForRange()), this);
+    this._unlisten = dataSource.listen(
+      () => this.setState(this.buildStateForRange(), this.scrollToRequestedOffset),
+      this
+    );
 
     const range = this.getRange();
     if (range) {
       this.props.dataSource.setRetainedRange(range);
     }
-    this.setState(this.buildStateForRange({ ...range, dataSource }));
+    this.setState(this.buildStateForRange({ ...range, dataSource }), this.scrollToRequestedOffset);
   }
 
   getRowsToRender() {
@@ -290,6 +293,21 @@ export class ListTabular extends Component<ListTabularProps, ListTabularState> {
     }
     this._scrollRegion.scrollTo(node);
   }
+
+  scrollToRequestedOffset = () => {
+    const dataSource = this.props.dataSource;
+    const offset = dataSource.requestedScrollOffset;
+    if (offset === undefined) {
+      return;
+    }
+    dataSource.requestedScrollOffset = undefined;
+    const { itemHeight } = this.props;
+    const { scrollTop } = this._scrollRegion;
+    const height = (ReactDOM.findDOMNode(this._scrollRegion) as HTMLElement).clientHeight;
+    const top = offset * itemHeight;
+    this._scrollRegion.scrollTop = Math.max(top + itemHeight - height, Math.min(scrollTop, top));
+    this.updateRangeStateIfViewportChanged();
+  };
 
   focusListbox() {
     this._listRowsEl?.focus({ preventScroll: true });

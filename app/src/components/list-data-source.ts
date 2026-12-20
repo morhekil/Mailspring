@@ -16,6 +16,7 @@ export class ListDataSource {
 
   _emitter = new EventEmitter();
   _cleanedup = false;
+  requestedScrollOffset?: number;
   selection = new ListSelection(this, () => {
     this._emitter.emit('trigger');
   });
@@ -25,6 +26,11 @@ export class ListDataSource {
   trigger = (arg?: any) => {
     this._emitter.emit('trigger', arg);
   };
+
+  requestScrollToOffset(offset: number) {
+    this.requestedScrollOffset = offset;
+    this.trigger();
+  }
 
   listen(callback: (...args: any[]) => void, bindContext: unknown) {
     if (!(callback instanceof Function)) {

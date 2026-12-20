@@ -1,9 +1,12 @@
 import { test, expect, ElectronApplication, Page } from '@playwright/test';
 import path from 'path';
 import fs from 'fs';
+import Database from 'better-sqlite3';
 import {
   launchApp,
   closeApp,
+  openTestDB,
+  prepareTestConfigDir,
   threads,
   focusThread,
   openThread,
@@ -21,7 +24,7 @@ let mainWindow: Page;
 let configDir: string;
 
 test.beforeAll(async () => {
-  ({ electronApp, mainWindow, configDir } = await launchApp());
+  ({ electronApp, mainWindow, configDir } = await launchApp(prepareTestConfigDir({ threadCount: 420 })));
   await installTaskCapture(electronApp);
 });
 
@@ -170,36 +173,152 @@ test('capture thread list screenshot', async () => {
 });
 
 test('changing starred-first order keeps the open conversation and selected rows', async () => {
-  const first = threads(mainWindow).first();
-  const ordinaryFirst = await first.getAttribute('id');
+  const firstId = () =>
+    mainWindow.evaluate(
+      () =>
+        (window as any).$m.QuerySubscriptionPool._subscriptions['thread-list']._lastResult.ids()[0]
+    );
+  const selectedIds = () =>
+    mainWindow.evaluate(() => {
+      const root = AppEnv.getLoadSettings().resourcePath;
+      const store = require(`${root}/internal_packages/thread-list/lib/thread-list-store`).default;
+      return store.dataSource().selection.ids().sort();
+    });
+  await expect(threads(mainWindow).first()).toBeVisible();
+  const ordinaryFirst = await firstId();
   await focusThread(mainWindow, 1);
   const opened = await mainWindow.locator('.thread-list .focused').getAttribute('id');
   await expect(mainWindow.locator('.message-item-wrap')).toBeVisible();
 
   const toggle = async (enabled: boolean) => {
     await mainWindow.keyboard.press('Meta+,');
-    await mainWindow.locator('.preferences-sidebar .item').getByText('Mail', { exact: true }).click();
+    await mainWindow
+      .locator('.preferences-sidebar .item')
+      .getByText('Mail', { exact: true })
+      .click();
     const setting = mainWindow.getByRole('switch', { name: 'Show starred conversations first' });
     await expect(setting).toHaveAttribute('aria-checked', String(!enabled));
     await setting.press('Space');
     await expect(setting).toHaveAttribute('aria-checked', String(enabled));
-    await mainWindow.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Mail' }).click();
+    await mainWindow
+      .getByRole('navigation', { name: 'Sections' })
+      .getByRole('button', { name: 'Mail' })
+      .click();
     await expect(mainWindow.locator('.preferences-wrap')).not.toBeVisible();
   };
 
   await toggle(true);
-  await expect(first).toHaveAttribute('id', 'list-item-thread-000021');
+  await expect.poll(firstId).toBe('thread-000401');
   await expect(mainWindow.locator('.thread-list .focused')).toHaveAttribute('id', opened!);
   await expect(mainWindow.locator('.message-item-wrap')).toBeVisible();
 
-  await first.click({ modifiers: ['Meta'] });
-  const selected = mainWindow.locator('.thread-list [aria-selected="true"]');
-  await expect(selected).toHaveCount(2);
-  const before = await selected.evaluateAll((rows) => rows.map((row) => row.id).sort());
-  const cursorBefore = await mainWindow.getByRole('listbox', { name: 'Inbox' }).getAttribute('aria-activedescendant');
+  await mainWindow
+    .locator('.thread-list .list-item:not(.focused)')
+    .first()
+    .click({ modifiers: ['Meta'] });
+  await expect.poll(selectedIds).toHaveLength(2);
+  const before = await selectedIds();
+  const cursorBefore = await mainWindow
+    .getByRole('listbox', { name: 'Inbox' })
+    .getAttribute('aria-activedescendant');
 
   await toggle(false);
-  await expect(first).toHaveAttribute('id', ordinaryFirst!);
-  await expect.poll(() => selected.evaluateAll((rows) => rows.map((row) => row.id).sort())).toEqual(before);
-  await expect(mainWindow.getByRole('listbox', { name: 'Inbox' })).toHaveAttribute('aria-activedescendant', cursorBefore!);
+  await expect.poll(firstId).toBe(ordinaryFirst);
+  await expect.poll(selectedIds).toEqual(before);
+  await expect(mainWindow.getByRole('listbox', { name: 'Inbox' })).toHaveAttribute(
+    'aria-activedescendant',
+    cursorBefore!
+  );
+});
+
+test('star changes keep the open conversation reachable after it moves beyond the current window', async () => {
+  await mainWindow.evaluate(() =>
+    AppEnv.config.set('core.reading.showStarredConversationsFirst', true)
+  );
+  await expect(threads(mainWindow).first()).toHaveAttribute('id', 'list-item-thread-000401');
+  const targetId = 'thread-000116';
+  const target = mainWindow.locator(`#list-item-${targetId}`);
+  const viewport = mainWindow.locator('.thread-list .scroll-region-content').first();
+  await viewport.evaluate((el) => {
+    el.scrollTop = el.querySelector<HTMLElement>('[role="option"]').offsetHeight * 8;
+  });
+  await target.click();
+  await expect(target).toHaveClass(/focused/);
+
+  const focusedId = () =>
+    mainWindow.evaluate(() => (window as any).$m.FocusedContentStore.focusedId('thread'));
+  const loadedWindowStart = () =>
+    mainWindow.evaluate(
+      () =>
+        (window as any).$m.QuerySubscriptionPool._subscriptions['thread-list']._lastResult.range()
+          .start
+    );
+  const expectedOrder = () => {
+    const db = openTestDB(configDir);
+    try {
+      return db
+        .prepare(
+          `
+        SELECT t.id, t.starred FROM Thread t INNER JOIN ThreadCategory c ON c.id = t.id
+        WHERE c.value = 'mail1-inbox' AND c.inAllMail != 0
+        ORDER BY t.starred > 0 DESC, t.lastMessageReceivedTimestamp DESC, t.id ASC
+      `
+        )
+        .all() as { id: string; starred: number }[];
+    } finally {
+      db.close();
+    }
+  };
+
+  const toggleWithOfflineDelta = async (starred: boolean) => {
+    await clearCapturedTasks(electronApp);
+    await mainWindow.keyboard.press('s');
+    expect(
+      await waitForCapturedTask(
+        mainWindow,
+        (task) => task.__cls === 'ChangeStarredTask' && task.threadIds.includes(targetId)
+      )
+    ).toMatchObject({ starred });
+
+    // The offline fixture has no IMAP server. Feed the renderer the same local
+    // thread delta it receives after Mailsync commits a star change.
+    const db = new Database(path.join(configDir, 'edgehill.db'), { fileMustExist: true });
+    let model: { data: string };
+    try {
+      db.prepare(
+        "UPDATE Thread SET starred = ?, data = json_set(data, '$.starred', ?) WHERE id = ?"
+      ).run(Number(starred), Number(starred), targetId);
+      model = db.prepare('SELECT data FROM Thread WHERE id = ?').get(targetId) as { data: string };
+    } finally {
+      db.close();
+    }
+    await mainWindow.evaluate((data) => {
+      AppEnv.mailsyncBridge._onIncomingMessages([
+        JSON.stringify({ type: 'persist', modelClass: 'Thread', modelJSONs: [JSON.parse(data)] }),
+      ]);
+    }, model.data);
+  };
+
+  await toggleWithOfflineDelta(false);
+  expect(expectedOrder().findIndex((row) => row.id === targetId)).toBeGreaterThan(200);
+  await expect.poll(focusedId).toBe(targetId);
+  await expect.poll(loadedWindowStart).toBeGreaterThan(0);
+  await expect(target).toBeInViewport();
+
+  const ids = expectedOrder().map((row) => row.id);
+  await mainWindow.keyboard.press('j');
+  await expect.poll(focusedId).toBe(ids[ids.indexOf(targetId) + 1]);
+
+  await target.click();
+  await toggleWithOfflineDelta(true);
+  await expect.poll(focusedId).toBe(targetId);
+  await expect.poll(loadedWindowStart).toBe(0);
+  await expect(target).toBeInViewport();
+
+  await clickSidebarFolder(mainWindow, 'Sent');
+  await expect(threads(mainWindow).first().getByRole('button', { name: 'Unstar' })).toBeVisible();
+  await electronApp.close();
+  ({ electronApp, mainWindow } = await launchApp(configDir));
+  await clickSidebarFolder(mainWindow, 'Inbox');
+  await expect(threads(mainWindow).first()).toHaveAttribute('id', 'list-item-thread-000401');
 });
