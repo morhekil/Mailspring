@@ -1,3 +1,6 @@
+// Apply the Chrome workaround before Slate caches beforeinput support.
+import './patch-chrome-ime';
+
 import React from 'react';
 import ReactDOM from 'react-dom';
 import * as Immutable from 'immutable';
