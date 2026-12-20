@@ -66,26 +66,27 @@ Archive the app or ZIP with its checksum, exact Git SHA, upstream tag and Mailsy
 
 ```sh
 git tag -a -m 'Personal Mailspring 2.0.2' personal-v2.0.2 "$built_commit"
-git push -u origin personal/2.0.2
 git push origin personal-v2.0.2
 ```
 
 ## Replay on a new upstream release
 
-Check the latest stable release's tag against Foundry376's Releases page. Fetch the upstream tags and replay the maintained `personal/2.0.2` branch so later test and documentation fixes carry forward. Keep `personal-v2.0.2` at the exact commit used to build the retained artifact.
+Check the latest stable release's tag against Foundry376's Releases page. `upstream-master` tracks Foundry376's development branch. Replay your maintained `master` onto the new stable tag so later test and documentation fixes carry forward. Each personal release tag points to the exact commit used to build its artifact.
 
 ```sh
 git fetch upstream --tags
 old_base=2.0.2
-old_personal=personal/2.0.2
+old_personal=master
 new_base=NEW_UPSTREAM_TAG
-git worktree add -b "personal/$new_base" "../Mailspring-$new_base" "$old_personal"
+git worktree add -b "candidate/$new_base" "../Mailspring-$new_base" "$old_personal"
 cd "../Mailspring-$new_base"
 git rebase --onto "$new_base" "$old_base"
 git range-diff "$old_base..$old_personal" "$new_base..HEAD"
 ```
 
 Rehearse starred-first and Markdown independently in disposable worktrees at the same `new_base`. Cherry-pick any shared baseline fixes and the commits in only the feature under test. Verify each separately, then build and test the combined patch stack including the updater change. When using an unreleased upstream commit for rehearsal, record its exact SHA and retain the stable release for daily use.
+
+After verification, tag the built commit. From the clean main checkout on `master`, move it to the verified candidate with `git reset --keep candidate/<upstream-tag>`, substituting the upstream tag. Remove the candidate worktree and branch once `master` points to the verified candidate. Use the new upstream tag as `old_base` for the next replay.
 
 ## Rehearse rollback
 
