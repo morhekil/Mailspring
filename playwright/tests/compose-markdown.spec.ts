@@ -138,6 +138,15 @@ test('changing From keeps the source and applies the new account signature', asy
         'account2@example.test': 'two',
       });
     });
+    await mainWindow.waitForFunction(() => {
+      const { SignatureStore, ComponentRegistry } = (window as any).$m;
+      return (
+        SignatureStore.signatureForEmail('account1@example.test')?.id === 'one' &&
+        SignatureStore.signatureForEmail('account2@example.test')?.id === 'two' &&
+        ComponentRegistry.findComponentsMatching({ role: 'Composer:FromFieldComponents' }).length >
+          0
+      );
+    });
     await mainWindow.locator('.item-compose').click();
     const composer = await waitForPopout(electronApp, mainWindow);
     const from = composer.locator('.from-field > .button-dropdown');
@@ -195,6 +204,15 @@ test('a forwarded message keeps its formatted quote and replacement signature ac
         },
       });
       config.set('defaultSignatures', { 'account1@example.test': 'first' });
+    });
+    await mainWindow.waitForFunction(() => {
+      const { SignatureStore, ComponentRegistry } = (window as any).$m;
+      return (
+        SignatureStore.signatureForEmail('account1@example.test')?.id === 'first' &&
+        SignatureStore.getSignatures().second?.id === 'second' &&
+        ComponentRegistry.findComponentsMatching({ role: 'Composer:FromFieldComponents' }).length >
+          0
+      );
     });
     await openThread(mainWindow, 0);
     await mainWindow.keyboard.press('f');
