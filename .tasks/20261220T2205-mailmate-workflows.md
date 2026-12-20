@@ -1,5 +1,6 @@
 ---
 title: Bring MailMate workflows to Mailspring
+status: in-progress
 created_at: 2026-12-20T22:05:41+11:00
 ---
 
@@ -11,10 +12,16 @@ The sorting unit is a Mailspring conversation, using its existing star state. Th
 
 ## Work in order
 
-1. [Verify the upstream baseline](20261220T2205-verify-upstream-baseline.md). Establish a reproducible macOS build and an isolated test account before comparing changes.
+1. [Verify the upstream baseline](20261220T2205-verify-upstream-baseline.md). Launch both development and packaged builds with an isolated test profile. Establish folder timings and verify delivery before changing behavior.
 2. [Keep starred conversations first](20261220T2205-keep-starred-conversations-first.md). Land the folder-ordering change with its tests and docs.
-3. [Add Markdown compose](20261220T2205-add-markdown-compose.md). Prove draft persistence first, then implement editing, preview, and delivery.
-4. [Package and rehearse upgrades](20261220T2205-package-and-replay-fork.md). Keep packaging and updater changes in their own commit. Ship an installable build and verify the replay procedure.
+3. [Add Markdown compose](20261220T2205-add-markdown-compose.md). Prove exact source recovery and privacy on one installation before building the editor. Then verify preview, immediate delivery and scheduled delivery.
+4. [Package and rehearse upgrades](20261220T2205-package-and-replay-fork.md). Keep packaging and updater changes in their own commit. Verify each feature independently and both together on a different upstream base.
+
+## Scope
+
+The author edits a draft on one Mac in one fork profile. Unsent drafts stay in the local profile. Editable Markdown survives ordinary sync and restarts on that Mac. Recipients and other clients see ordinary HTML after delivery. On reopen, use Markdown only when it matches the saved HTML revision. Otherwise open the current HTML unchanged. Editing across clients, transferring source across installations, merging versions and recovery UI are outside this release.
+
+Keep the pinned stock Mailsync binary. If either feature appears to require an engine fork, document the failed proof and revisit that feature's scope before proceeding with it. The other feature can ship independently.
 
 ## Working rules
 
