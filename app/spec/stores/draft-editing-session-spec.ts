@@ -354,8 +354,8 @@ describe('Markdown draft recovery', () => {
   it('reopens exact source after autosave and submits only rendered HTML to Mailsync', async () => {
     session.setMarkdownSource(source, body);
     advanceClock(10000);
-    await session.changes.commit();
     expect(queued.callCount).toBe(1);
+    await session.changes.commit();
     expect(saved.body).toBe(body);
     expect(JSON.stringify(saved.toJSON())).not.toContain('**Résumé');
     session.teardown();
@@ -385,7 +385,7 @@ describe('Markdown draft recovery', () => {
     }
   });
 
-  it('never blesses a body received from sync on the next subject edit', async () => {
+  it('keeps a synced body in the ordinary editor after a subject edit', async () => {
     session.setMarkdownSource(source, body);
     await session.changes.commit();
     const current = '<p>Updated by another editor</p>';
@@ -422,6 +422,23 @@ describe('Markdown draft recovery', () => {
     expect(reopen()).toBe(null);
   });
 
+  it('ignores incomplete local records and leaves plain-text drafts alone', async () => {
+    session.setMarkdownSource(source, body);
+    await session.changes.commit();
+    saved.plaintext = true;
+    expect(reopen()).toBe(null);
+    saved.plaintext = false;
+    const directory = path.join(profile, 'markdown-drafts');
+    const file = path.join(directory, fs.readdirSync(directory)[0]);
+    const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const key of ['source', 'html']) {
+      fs.writeFileSync(file, JSON.stringify({ ...record, [key]: undefined }));
+      expect(reopen()).toBe(null);
+      expect(session.draft().body).toBe(body);
+      expect(session.changes.isDirty()).toBe(false);
+    }
+  });
+
   it('keeps an unsaved edit when changing From replaces the old account row', async () => {
     spyOn(AccountStore, 'accountForEmail').andReturn({ id: 'new-account' } as any);
     const draft = session.draft();
@@ -454,14 +471,14 @@ describe('Markdown draft recovery', () => {
       await session.changes.commit();
       expect(reopen()).toBe(source);
     }
-    DraftStore._onSendDraftFailed({
+    Actions.draftDeliveryFailed({
       headerMessageId,
       threadId: null,
       errorMessage: 'Failed',
       errorDetail: '',
     });
     expect(reopen()).toBe(source);
-    DraftStore._onSendDraftSuccess({ headerMessageId });
+    Actions.draftDeliverySucceeded({ headerMessageId, files: [] });
     expect(reopen()).toBe(null);
   });
 
@@ -470,7 +487,7 @@ describe('Markdown draft recovery', () => {
     session.setMarkdownSource(source, body);
     await session.changes.commit();
     session.teardown();
-    DraftStore._onDestroyDraft({ headerMessageId, accountId: 'account', id: 'draft-id' });
+    Actions.destroyDraft({ headerMessageId, accountId: 'account', id: 'draft-id', files: [] });
     expect(reopen()).toBe(null);
   });
 

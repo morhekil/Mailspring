@@ -37,3 +37,13 @@ The session replaces the file atomically before queueing the HTML save. The file
 A signature update saves the existing source with the new signed HTML. A replacement from a different editor, such as a translation, returns to ordinary editing. Receiving a body from the database only checks the stored revision. A later subject edit cannot associate stale source with that body.
 
 A From change flushes pending source before the new account receives its copy. Removing the old account row leaves the record intact. Undo Send, unscheduling and delivery failure retain it for editing. Discard, closing a pristine popout and confirmed delivery remove it.
+
+## Application checks
+
+On the storage patch ending at `6bd8a61bc`, a temporary Node harness loaded the real DraftEditingSession, Message and SyncbackDraftTask. It replaced the app's window and queue dependencies, then passed the serialized save task to the stock engine on loopback. After one background pass, an engine restart and another pass, a fresh Node process loaded the Message row and MessageBody under the same test profile. It recovered the exact source, including indentation, blank lines, trailing spaces, Unicode and the final newline. The draft body matched the rendered HTML including the signature and quote. The serialized save task omitted the private source. This exercised a process restart independently of the desktop UI.
+
+In an interactive macOS session, the following command passed 150 Electron specs including ten Markdown cases. The specs use a temporary profile for source files and exercise the discard and delivery actions through DraftStore. They stub the queue boundary. The stock check above covers the engine separately.
+
+```sh
+npm test -- --config-dir-path "$TEST_PROFILE" --spec-file-pattern="draft-editing-session|draft-store|send-draft-task|draft-factory|send-later|undo-redo-toast|attachment-store"
+```
