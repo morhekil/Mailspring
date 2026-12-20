@@ -47,3 +47,5 @@ In an interactive macOS session, the following command passed 150 Electron specs
 ```sh
 npm test -- --config-dir-path "$TEST_PROFILE" --spec-file-pattern="draft-editing-session|draft-store|send-draft-task|draft-factory|send-later|undo-redo-toast|attachment-store"
 ```
+
+If the profile cannot save new Markdown, the app still queues the HTML. It removes the previous record because different source strings can render to identical HTML. The open session retains the edit and retries the source on the next save, including close. If the failure persists, reopening the draft falls back to HTML. A read-only profile can also prevent removal of the previous record.

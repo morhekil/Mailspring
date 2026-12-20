@@ -373,6 +373,28 @@ describe('Markdown draft recovery', () => {
     return session.markdownSource;
   }
 
+  it('invalidates old source when an equivalent edit fails to save and retries on commit', async () => {
+    session.setMarkdownSource(source, body);
+    await session.changes.commit();
+    const replacement = source.replace('**Résumé 🌠**', '__Résumé 🌠__');
+    const write = spyOn(fs, 'writeFileSync').andCallFake(() => {
+      throw new Error('out of space');
+    });
+    session.setMarkdownSource(replacement, body);
+    await session.changes.commit();
+    write.andCallThrough();
+    expect(saved.body).toBe(body);
+    expect(queued.callCount).toBe(2);
+    const reopened = new DraftEditingSession(headerMessageId, saved.clone());
+    expect(reopened.markdownSource).toBe(null);
+    expect(reopened.draft().body).toBe(body);
+    reopened.teardown();
+    expect(session.changes.isDirty()).toBe(true);
+    await session.changes.commit();
+    expect(session.changes.isDirty()).toBe(false);
+    expect(reopen()).toBe(replacement);
+  });
+
   it('sends the current HTML unchanged when a signature or quote has changed outside the session', async () => {
     session.setMarkdownSource(source, body);
     await session.changes.commit();

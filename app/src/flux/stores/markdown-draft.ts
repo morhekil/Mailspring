@@ -38,16 +38,22 @@ export function saveMarkdownDraft(headerMessageId: string, source: string, body:
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     atomicWriteFileSync(file, JSON.stringify({ mode: 'markdown', source, html: checksum(body) }));
+    return true;
   } catch {
+    // Distinct Markdown edits can produce identical HTML and pass the same checksum.
+    removeMarkdownDraft(headerMessageId);
     console.warn('Could not save the local Markdown source. The draft will still save as HTML.');
+    return false;
   }
 }
 
 export function removeMarkdownDraft(headerMessageId: string) {
-  if (!headerMessageId) return;
+  if (!headerMessageId) return true;
   try {
     fs.rmSync(recordPath(headerMessageId), { force: true });
+    return true;
   } catch {
     console.warn('Could not remove the local Markdown draft.');
+    return false;
   }
 }

@@ -543,23 +543,24 @@ export class DraftEditingSession extends MailspringStore {
   }
 
   private _saveMarkdownChanges() {
-    if (!this._markdownChanged) return;
-    if (this.markdownSource === null) {
-      removeMarkdownDraft(this.headerMessageId);
-    } else {
-      saveMarkdownDraft(this.headerMessageId, this.markdownSource, this._draft.body);
-    }
-    this._markdownChanged = false;
+    if (!this._markdownChanged) return true;
+    const saved =
+      this.markdownSource === null
+        ? removeMarkdownDraft(this.headerMessageId)
+        : saveMarkdownDraft(this.headerMessageId, this.markdownSource, this._draft.body);
+    this._markdownChanged = !saved;
+    return saved;
   }
 
   async changeSetCommit() {
     if (this._destroyed || !this._draft) {
       return;
     }
-    this._saveMarkdownChanges();
+    const saved = this._saveMarkdownChanges();
     const task = new SyncbackDraftTask({ draft: this._draft });
     Actions.queueTask(task);
     await TaskQueue.waitForPerformLocal(task);
+    return saved;
   }
 
   changeSetApplyChanges = (changes: Record<string, unknown>) => {

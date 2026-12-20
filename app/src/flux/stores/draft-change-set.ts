@@ -32,7 +32,7 @@ export class DraftChangeSet extends EventEmitter {
 
   constructor(callbacks: {
     onAddChanges: (changes: Record<string, unknown>) => void;
-    onCommit: () => Promise<void>;
+    onCommit: () => Promise<boolean | void>;
   }) {
     super();
     this.callbacks = callbacks;
@@ -104,9 +104,11 @@ export class DraftChangeSet extends EventEmitter {
 
     if (this.dirtyFields().length > 0) {
       this.clearDelayedCommit();
+      const previous = this._lastCommitTime;
       this._lastCommitTime = performance.now();
       this._commitPromise = this.callbacks.onCommit();
-      await this._commitPromise;
+      // A partial save can persist the HTML while its local source still needs a retry.
+      if ((await this._commitPromise) === false) this._lastCommitTime = previous;
       this._commitPromise = null;
     }
   }
