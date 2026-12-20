@@ -62,22 +62,22 @@ shasum -a 256 app/dist/Mailspring.zip \
 
 Include the focused starred-first and Markdown Playwright specs when those patches are present. Check the update menu and General preferences in the personal artifact. The check and install commands should also leave the updater unavailable when invoked directly.
 
-Archive the app or ZIP with its checksum, exact Git SHA, upstream tag and Mailsync pin. Attach the tests, signing method and backup location to the release record. Tag and push the exact candidate after it passes.
+Archive the app or ZIP with its checksum, exact Git SHA, upstream tag and Mailsync pin. Record the tests, signing method and backup location. Use the full source commit from the build record as `built_commit` when you tag the verified artifact. See the [2.0.2 verification record](2.0.2-verification.md).
 
 ```sh
-git tag -a personal-v2.0.2 -m 'Personal Mailspring 2.0.2'
+git tag -a -m 'Personal Mailspring 2.0.2' personal-v2.0.2 "$built_commit"
 git push -u origin personal/2.0.2
 git push origin personal-v2.0.2
 ```
 
 ## Replay on a new upstream release
 
-Check the latest stable release's tag against Foundry376's Releases page. Fetch the upstream tags and retain the current personal release and the upstream mirror.
+Check the latest stable release's tag against Foundry376's Releases page. Fetch the upstream tags and replay the maintained `personal/2.0.2` branch so later test and documentation fixes carry forward. Keep `personal-v2.0.2` at the exact commit used to build the retained artifact.
 
 ```sh
 git fetch upstream --tags
 old_base=2.0.2
-old_personal=personal-v2.0.2
+old_personal=personal/2.0.2
 new_base=NEW_UPSTREAM_TAG
 git worktree add -b "personal/$new_base" "../Mailspring-$new_base" "$old_personal"
 cd "../Mailspring-$new_base"
