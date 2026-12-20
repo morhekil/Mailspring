@@ -148,7 +148,8 @@ function hotwireDraftBodyState(draft: any, session: DraftEditingSession): Messag
     },
     set: function (inValue) {
       if (_bodyEditorValue === inValue) return;
-      _bodyHTMLValue = null;
+      // Selection and decorations change the editor value without editing the body.
+      if (_bodyEditorValue?.document !== inValue.document) _bodyHTMLValue = null;
       _bodyEditorValue = inValue;
     },
   };
@@ -267,14 +268,21 @@ export class DraftEditingSession extends MailspringStore {
     this._mountedEditor = editor;
   }
 
+  setEditorValue(value: Value) {
+    const previous = this._draft?.bodyEditorState;
+    if (!previous || previous === value) return;
+    this.changes.add(
+      { bodyEditorState: value },
+      { skipSaving: previous.document === value.document }
+    );
+  }
+
   // Public: Brings the draft's body up to date with the mounted editor. Slate applies an edit to
   // the editor's value at once but reports it through onChange, which feeds this session, a
   // microtask later; a send reads the body right after an inline image is inserted.
   applyMountedEditorValue() {
     const value = this._mountedEditor?.value;
-    if (value && this._draft && value !== this._draft.bodyEditorState) {
-      this.changes.add({ bodyEditorState: value });
-    }
+    if (value) this.setEditorValue(value);
   }
 
   // ensureCorrectAccount cannot send from an address that matches no account or

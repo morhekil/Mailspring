@@ -281,17 +281,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
                   }
                   onChange={(change) => {
                     if (session.markdownSource !== null) return;
-                    // We minimize thrashing and support editors in multiple windows by ensuring
-                    // non-value changes (eg focus) to the editorState don't trigger database saves
-                    const skipSaving =
-                      change.operations.size &&
-                      change.operations.every(
-                        (op) =>
-                          op.type === 'set_selection' ||
-                          (op.type === 'set_value' &&
-                            Object.keys(op.properties).every((k) => k === 'decorations'))
-                      );
-                    session.changes.add({ bodyEditorState: change.value }, { skipSaving });
+                    session.setEditorValue(change.value);
                   }}
                 />
                 <QuotedTextControl
