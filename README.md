@@ -18,6 +18,12 @@ profiles. **All of these features run in the client - Mailspring does not send
 your email credentials to the cloud.** For a full list of features, check out
 [getmailspring.com](https://getmailspring.com/).
 
+Turn on **Show starred conversations first** under **Preferences → Mail → Reading**
+to group conversations with starred messages at the top of folders and labels.
+Both groups keep the folder's date order, including sent dates in Sent Mail.
+The preference is off by default. Search, Drafts, Starred, and Unread keep
+their own ordering.
+
 ## Download Mailspring
 
 You can download compiled versions of Mailspring for Windows, Mac OS X, and

@@ -13,6 +13,7 @@ import ThreadCountsStore from './flux/stores/thread-counts-store';
 import FolderSyncProgressStore from './flux/stores/folder-sync-progress-store';
 import { MutableQuerySubscription } from './flux/models/mutable-query-subscription';
 import UnreadQuerySubscription from './flux/models/unread-query-subscription';
+import { StarredCategoryQuery, StarredThreadOrder } from './flux/models/starred-category-query';
 import { Thread } from './flux/models/thread';
 import { Category } from './flux/models/category';
 import { Label } from './flux/models/label';
@@ -392,11 +393,24 @@ class CategoryMailboxPerspective extends MailboxPerspective {
   }
 
   threads(): QuerySubscription<Thread> {
-    const query = DatabaseStore.findAll<Thread>(Thread)
+    const starredFirst = AppEnv.config.get('core.reading.showStarredConversationsFirst');
+    const query = (
+      starredFirst
+        ? new StarredCategoryQuery(Thread, DatabaseStore)
+        : DatabaseStore.findAll<Thread>(Thread)
+    )
       .where([Thread.attributes.categories.containsAny(this.categories().map((c) => c.id))])
       .limit(0);
 
-    if (this.isSent()) {
+    if (starredFirst) {
+      query.order([
+        new StarredThreadOrder(),
+        this.isSent()
+          ? Thread.attributes.lastMessageSentTimestamp.descending()
+          : Thread.naturalSortOrder(),
+        Thread.attributes.id.ascending(),
+      ]);
+    } else if (this.isSent()) {
       query.order(Thread.attributes.lastMessageSentTimestamp.descending());
     }
 

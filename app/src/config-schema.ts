@@ -146,6 +146,11 @@ export default {
       reading: {
         type: 'object',
         properties: {
+          showStarredConversationsFirst: {
+            type: 'boolean',
+            default: false,
+            title: localized('Show starred conversations first'),
+          },
           markAsReadDelay: {
             type: 'integer',
             default: 500,

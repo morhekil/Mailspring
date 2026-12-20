@@ -39,11 +39,11 @@ query.where([Thread.attributes.categories.contains('label-id')])
 Section: Database
 */
 export default class ModelQuery<T extends Model | Model[]> {
-  private _database: DB;
+  protected _database: DB;
   private _matchers: Matcher[] = [];
   private _orders: SortOrder[] = [];
   private _backgroundable = true;
-  private _distinct = false;
+  protected _distinct = false;
   private _range = QueryRange.infinite();
   private _returnOne = false;
   private _returnIds = false;
@@ -65,9 +65,7 @@ export default class ModelQuery<T extends Model | Model[]> {
   }
 
   clone(): ModelQuery<T> {
-    const q = new ModelQuery<T>(this._klass, this._database)
-      .where(this._matchers)
-      .order(this._orders);
+    const q = this._createClone().where(this._matchers).order(this._orders);
     q._orders = [...this._orders];
     q._includeJoinedData = [...this._includeJoinedData];
     q._range = this._range.clone();
@@ -78,6 +76,10 @@ export default class ModelQuery<T extends Model | Model[]> {
     q._returnIds = this._returnIds;
     q._count = this._count;
     return q;
+  }
+
+  protected _createClone(): ModelQuery<T> {
+    return new ModelQuery<T>(this._klass, this._database);
   }
 
   distinct() {
