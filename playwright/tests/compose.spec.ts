@@ -109,14 +109,10 @@ test('Cmd+Shift+C shows CC field', async () => {
   await expect(composer).toBeVisible({ timeout: 5_000 });
 
   await composerPage!.keyboard.press('Meta+Shift+c');
-  await expect(composer.locator('.composer-participant-field:has-text("Cc")')).toBeVisible({
-    timeout: 3_000,
-  });
+  await expect(composer.locator('.cc-field')).toBeVisible({ timeout: 3_000 });
 
   await composerPage!.keyboard.press('Meta+Shift+b');
-  await expect(composer.locator('.composer-participant-field:has-text("Bcc")')).toBeVisible({
-    timeout: 3_000,
-  });
+  await expect(composer.locator('.bcc-field')).toBeVisible({ timeout: 3_000 });
 
   await composerPage!.keyboard.press('Meta+Escape');
 });
