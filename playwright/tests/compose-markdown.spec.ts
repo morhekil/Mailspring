@@ -1,4 +1,6 @@
 import { ElectronApplication, expect, Page, test } from '@playwright/test';
+import fs from 'fs';
+import path from 'path';
 import { closeApp, closeComposerWindows, findComposer, launchApp, openThread } from '../helpers';
 
 async function waitForPopout(app: ElectronApplication, mainWindow: Page) {
@@ -149,6 +151,95 @@ test('a forwarded message keeps its formatted quote and replacement signature ac
     const poppedPreview = popped.frameLocator('iframe[title="Markdown preview"]');
     await expect(poppedPreview.locator('signature')).toContainText('Second name');
     await expect(poppedPreview.locator('.gmail_quote')).toContainText('Forwarded Message');
+  } finally {
+    await closeComposerWindows(electronApp);
+    await closeApp(electronApp, configDir);
+  }
+});
+
+test('Send commits the final Markdown keystroke with pasted and dropped attachments', async () => {
+  const { electronApp, mainWindow, configDir } = await launchApp();
+  try {
+    const droppedFile = path.join(configDir, 'drop-note.txt');
+    fs.writeFileSync(droppedFile, 'Dropped attachment fixture');
+    await mainWindow.evaluate((filePath) => {
+      const app = window as any;
+      const { Actions, AttachmentStore, DatabaseStore, Message } = app.$m;
+      app.AppEnv.config.set('core.composing.markdown', true);
+      app.AppEnv.config.set('core.sending.undoSend', 0);
+
+      // The synthetic mailbox has no running sync worker. Feed the queued local
+      // saves back into just the draft lookup used by Send, then capture its task.
+      const saved = new Map();
+      app.markdownSendTasks = [];
+      Actions.queueTask.listen((task) => {
+        if (task.constructor.name === 'SyncbackDraftTask') {
+          saved.set(task.headerMessageId, task.draft.toJSON());
+        }
+        if (task.constructor.name === 'SendDraftTask') {
+          app.markdownSendTasks.push({
+            saved: saved.get(task.headerMessageId),
+            sent: task.toJSON(),
+          });
+        }
+      });
+      const findBy = DatabaseStore.findBy.bind(DatabaseStore);
+      DatabaseStore.findBy = (model, condition) => {
+        const row = condition?.draft && saved.get(condition.headerMessageId);
+        if (model === Message && row) {
+          return { include: async () => new Message({}).fromJSON(row) };
+        }
+        return findBy(model, condition);
+      };
+
+      const addNow = AttachmentStore._addAttachmentNow.bind(AttachmentStore);
+      AttachmentStore._addAttachmentNow = async (options) => {
+        if (options.filePath === filePath) {
+          await new Promise<void>((resolve) => {
+            app.finishDroppedAttachment = resolve;
+          });
+        }
+        return addNow(options);
+      };
+    }, droppedFile);
+
+    await openThread(mainWindow, 0);
+    await mainWindow.keyboard.press('r');
+    const source = mainWindow.getByRole('textbox', { name: 'Markdown source' });
+    await source.fill('The **final** ');
+    await source.evaluate((textarea) => {
+      const data = new DataTransfer();
+      data.items.add(
+        new File(['Pasted attachment fixture'], 'paste-note.txt', { type: 'text/plain' })
+      );
+      textarea.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    });
+    await expect(mainWindow.locator('.attachments-area')).toContainText('Pasted File');
+    await expect(source).toHaveValue('The **final** ');
+
+    await source.evaluate((textarea, filePath) => {
+      const transfer = new DataTransfer();
+      transfer.setData('text/mailspring-file-url', `file://${filePath}`);
+      textarea.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true }));
+    }, droppedFile);
+    await mainWindow.waitForFunction(() => Boolean((window as any).finishDroppedAttachment));
+
+    await source.press('End');
+    await source.press('x');
+    await source.press('Meta+Enter');
+    await expect(source).toHaveJSProperty('readOnly', true);
+    expect(await mainWindow.evaluate(() => (window as any).markdownSendTasks)).toEqual([]);
+    await mainWindow.evaluate(() => (window as any).finishDroppedAttachment());
+
+    const sentTasks = () => mainWindow.evaluate(() => (window as any).markdownSendTasks);
+    await expect.poll(sentTasks).toHaveLength(1);
+    const [{ saved, sent }] = await sentTasks();
+    expect(saved.body).toContain('<p>The <strong>final</strong> x</p>');
+    expect(sent.draft.body.match(/<p>The <strong>final<\/strong> x<\/p>/g)).toHaveLength(1);
+    expect(sent.draft.body).toContain('synthetic message');
+    expect(sent.draft.files.map((file) => file.filename)).toEqual(['Pasted File', 'drop-note.txt']);
+    expect(JSON.stringify(sent)).not.toContain('**final**');
+    expect(sent.draft).not.toHaveProperty('markdownSource');
   } finally {
     await closeComposerWindows(electronApp);
     await closeApp(electronApp, configDir);
