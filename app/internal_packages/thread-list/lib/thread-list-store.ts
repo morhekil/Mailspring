@@ -136,18 +136,21 @@ class ThreadListStore extends MailspringStore {
       }
 
       const previousQuery = previous.query();
+      const dataSource = this._dataSource;
+      if (!previousQuery || !nextQ || !(dataSource instanceof ThreadListDataSource)) {
+        return;
+      }
       const previousSort = previousQuery.orderSortDescriptors()[0]?.attr.modelKey;
       const nextSort = nextQ.orderSortDescriptors()[0]?.attr.modelKey;
       const starredOrderChanged =
         previousSort !== nextSort ||
         (nextSort === 'starred' && previous.range().isEqual(next.range()));
-      const dataSource = this._dataSource;
       const active = () =>
         dataSource.selection.count()
           ? FocusedContentStore.keyboardCursor('thread')
           : FocusedContentStore.focused('thread') || FocusedContentStore.keyboardCursor('thread');
       const anchor = active() as Thread | null;
-      if (starredOrderChanged && anchor && dataSource instanceof ThreadListDataSource) {
+      if (starredOrderChanged && anchor) {
         const previousOffset = previous.offsetOfId(anchor.id);
         if (
           previousOffset >= 0 &&
