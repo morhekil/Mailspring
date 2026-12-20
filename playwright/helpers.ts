@@ -4,15 +4,10 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import Database from 'better-sqlite3';
+import { seedSyntheticMailbox, syntheticAccounts } from './fixtures/synthetic-mailbox';
 
 export const REPO_ROOT = path.resolve(__dirname, '..');
 export const APP_ROOT = path.join(REPO_ROOT, 'app');
-
-/**
- * Source config directory with the golden database and encrypted credentials.
- */
-const FIXTURE_DIR = '/Users/bengotow/Library/Application Support/Mailspring-dev-building-for-playwright';
-const FIXTURE_DB = path.join(FIXTURE_DIR, 'edgehill.db');
 
 /**
  * Tutorial tip keys (the wrapped components' displayNames) marked as seen, so no
@@ -35,111 +30,45 @@ const SEEN_TUTORIAL_TIPS = [
 
 // ─── Config & Launch ───────────────────────────────────────────────────────
 
-/**
- * Create a config directory with a config.json and a copy of the
- * golden database so the app launches with real data.
- */
-export function prepareTestConfigDir(): string {
-  const dir = path.join(os.tmpdir(), `mailspring-e2e-${Date.now()}`);
-  fs.mkdirSync(dir, { recursive: true });
-
-  const sourceConfigPath = path.join(FIXTURE_DIR, 'config.json');
-
-  // Copy the entire source config.json, then override specific keys so we
-  // control workspace mode, keymap, etc. We clear the identity to prevent the
-  // "Please sign in" dialog, and drop `credentials`: the blob is bound to the
-  // keychain key of whichever binary wrote it, and KeyManager treats a stored
-  // but undecryptable blob as fatal (it shows a "cannot continue" dialog and
-  // quits). With no blob, it resolves to an empty keyset and the app boots.
-  let config: any;
-  if (fs.existsSync(sourceConfigPath)) {
-    config = JSON.parse(fs.readFileSync(sourceConfigPath, 'utf-8'));
-    config['*'].core = {
-      ...config['*'].core,
-      themes: ['ui-light'],
-      disabledPackages: [
-        'message-view-on-github',
-        'personal-level-indicators',
-        'phishing-detection',
-        'nylas-private-salesforce',
-        'github-contact-card',
-        'keybase',
-        'composer-markdown',
-        'composer-scheduler',
-        'composer-mail-merge',
-      ],
-      workspace: { mode: 'split' },
-      keymapTemplate: 'Gmail',
-      whatsNew: { seen: '2.0' },
-      tutorial: { seen: SEEN_TUTORIAL_TIPS },
-    };
-    delete config['*'].identity;
-    delete config['*'].credentials;
-  } else {
-    config = {
-      '*': {
-        env: 'production',
-        core: {
-          themes: ['ui-light'],
-          disabledPackages: [
-            'message-view-on-github',
-            'personal-level-indicators',
-            'phishing-detection',
-            'nylas-private-salesforce',
-            'github-contact-card',
-            'keybase',
-            'composer-markdown',
-            'composer-scheduler',
-            'composer-mail-merge',
-          ],
-          workspace: { mode: 'split' },
-          keymapTemplate: 'Gmail',
-          whatsNew: { seen: '2.0' },
-          tutorial: { seen: SEEN_TUTORIAL_TIPS },
-        },
-        accounts: [
-          {
-            id: 'c30d589a',
-            metadata: [],
-            name: 'Ben Gotow',
-            provider: 'yahoo',
-            emailAddress: 'bengotow@yahoo.com',
-            settings: {
-              imap_host: 'imap.mail.yahoo.com',
-              imap_port: 993,
-              imap_username: 'bengotow@yahoo.com',
-              imap_security: 'SSL / TLS',
-              imap_allow_insecure_ssl: false,
-              smtp_host: 'smtp.mail.yahoo.com',
-              smtp_port: 465,
-              smtp_username: 'bengotow@yahoo.com',
-              smtp_security: 'SSL / TLS',
-              smtp_allow_insecure_ssl: false,
-              container_folder: '',
-            },
-            label: 'bengotow@yahoo.com',
-            autoaddress: { type: 'bcc', value: '' },
-            aliases: [],
-            syncState: 'ok',
-            authedAt: 1777692315.512,
-            color: '',
-            __cls: 'Account',
-          },
+/** Create an isolated profile with offline accounts and seeded conversations. */
+export function prepareTestConfigDir({ accountCount = 1, threadCount = 36 } = {}): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mailspring-e2e-'));
+  const accounts = syntheticAccounts(accountCount);
+  const config = {
+    '*': {
+      env: 'production',
+      core: {
+        themes: ['ui-light'],
+        disabledPackages: [
+          'message-view-on-github',
+          'personal-level-indicators',
+          'phishing-detection',
+          'nylas-private-salesforce',
+          'github-contact-card',
+          'keybase',
+          'composer-markdown',
+          'composer-scheduler',
+          'composer-mail-merge',
         ],
-        accountsVersion: 2,
-        containerFolderDefault: '',
+        workspace: { mode: 'split' },
+        keymapTemplate: 'Gmail',
+        whatsNew: { seen: '2.0' },
+        tutorial: { seen: SEEN_TUTORIAL_TIPS },
       },
-    };
+      accounts,
+      accountsVersion: 2,
+      containerFolderDefault: '',
+    },
+  };
+
+  try {
+    seedSyntheticMailbox(APP_ROOT, dir, accounts, threadCount);
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config, null, 2));
+    return dir;
+  } catch (error) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw error;
   }
-
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config, null, 2));
-
-  // Copy the golden database
-  if (fs.existsSync(FIXTURE_DB)) {
-    fs.copyFileSync(FIXTURE_DB, path.join(dir, 'edgehill.db'));
-  }
-
-  return dir;
 }
 
 function isMainWindow(page: Page): boolean {

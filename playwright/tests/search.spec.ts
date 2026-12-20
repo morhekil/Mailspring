@@ -61,7 +61,7 @@ test('typing a search term filters the thread list', async () => {
 
 test('from: operator searches by sender', async () => {
   await mainWindow.keyboard.press('/');
-  await mainWindow.keyboard.type('from:bengotow');
+  await mainWindow.keyboard.type('from:sender@example.test');
   await mainWindow.keyboard.press('Enter');
 
   await mainWindow.waitForTimeout(2_000);

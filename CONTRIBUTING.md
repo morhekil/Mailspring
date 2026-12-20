@@ -133,6 +133,13 @@ getting started:
   after each change. You can just reload the window via `CTRL+R` (Windows/Linux)
   or `CMD+R` (macOS).
 
+### Playwright tests
+
+Run `npm run test:e2e` after installing the dependencies and pinned Mailsync
+binary. Each test suite launches Electron with a temporary profile. Mailsync
+creates the database schema, and the fixture adds synthetic accounts, folders
+and messages. The fixture accounts point to loopback and require no credentials.
+
 ### Linting
 
 We use `prettier` and `eslint` for linting our sources. You can run both of

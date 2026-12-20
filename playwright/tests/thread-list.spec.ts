@@ -32,8 +32,7 @@ test.afterAll(async () => {
 // --- Thread list navigation ---
 
 test('thread list shows multiple threads', async () => {
-  const count = await threads(mainWindow).count();
-  expect(count).toBeGreaterThan(5);
+  await expect.poll(() => threads(mainWindow).count()).toBeGreaterThan(5);
 });
 
 test('clicking a thread focuses it', async () => {
