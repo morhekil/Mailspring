@@ -37,8 +37,10 @@ export function prepareTestConfigDir({ accountCount = 1, threadCount = 36 } = {}
   const config = {
     '*': {
       env: 'production',
+      askedAboutAppMove: true,
       core: {
         themes: ['ui-light'],
+        updates: { checkAutomatically: false },
         disabledPackages: [
           'message-view-on-github',
           'personal-level-indicators',
@@ -112,8 +114,15 @@ export async function launchApp(configDir = prepareTestConfigDir()): Promise<{
   mainWindow: Page;
   configDir: string;
 }> {
+  const executablePath = process.env.MAILSPRING_E2E_EXECUTABLE;
   const electronApp = await electron.launch({
-    args: [APP_ROOT, '--enable-logging', '--dev', '--config-dir-path', configDir],
+    executablePath,
+    args: [
+      ...(executablePath ? [] : [APP_ROOT, '--dev']),
+      '--enable-logging',
+      '--config-dir-path',
+      configDir,
+    ],
     env: { ...process.env, PLAYWRIGHT: '1' },
     timeout: 30_000,
   });

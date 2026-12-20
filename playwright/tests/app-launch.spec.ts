@@ -15,6 +15,18 @@ test.afterAll(async () => {
   await closeApp(electronApp, configDir);
 });
 
+test('starts the selected packaged executable with an isolated profile', async () => {
+  const executable = process.env.MAILSPRING_E2E_EXECUTABLE;
+  if (!executable) {
+    return test.skip(true, 'Set MAILSPRING_E2E_EXECUTABLE to exercise a packaged build');
+  }
+
+  const started = electronApp.process();
+  expect(fs.realpathSync(started.spawnfile)).toBe(fs.realpathSync(executable));
+  expect(started.spawnargs).not.toContain('--dev');
+  expect(await electronApp.evaluate(({ app }) => app.getPath('userData'))).toBe(configDir);
+});
+
 // --- Layout Structure ---
 
 test('main workspace container is visible', async () => {

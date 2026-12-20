@@ -2,6 +2,7 @@ import React from 'react';
 import { localized, DefaultClientHelper, SystemStartService } from 'mailspring-exports';
 import { shell } from 'electron';
 import { SettingsGroup, SettingsRow, Switch } from 'mailspring-component-kit';
+import { enableAutoUpdates } from '../../../../package.json';
 
 import ConfigSchemaItem from './config-schema-item';
 
@@ -169,7 +170,7 @@ const WorkspaceSection = (props: {
         config={props.config}
       />
 
-      {!process.env.SNAP && (
+      {enableAutoUpdates !== false && !process.env.SNAP && (
         <ConfigSchemaItem
           configSchema={props.configSchema.properties.updates.properties.checkAutomatically}
           keyPath="core.updates.checkAutomatically"

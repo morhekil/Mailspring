@@ -24,6 +24,18 @@ describe('AutoUpdateManager', function () {
     };
   });
 
+  it('leaves the updater unavailable when the build disables upstream updates', function () {
+    const manager = new AutoUpdateManager('3.222.1', this.config, this.specMode, false);
+    this.checkAutomatically = true;
+
+    expect(manager.getState()).toBe('unsupported');
+    expect(manager.feedURL).toBeUndefined();
+    expect(() => manager.checkAutomatically()).not.toThrow();
+    expect(() => manager.check()).not.toThrow();
+    expect(() => manager.install()).not.toThrow();
+    expect(manager.feedURL).toBeUndefined();
+  });
+
   describe('with attached commit version', () =>
     it('correctly sets the feedURL', function () {
       const m = new AutoUpdateManager('3.222.1-abc', this.config, this.specMode);

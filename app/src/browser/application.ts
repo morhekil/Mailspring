@@ -21,6 +21,7 @@ import proc from 'child_process';
 import { EventEmitter } from 'events';
 
 import { localized, initializeLocalization } from '../intl';
+import { enableAutoUpdates } from '../../package.json';
 import WindowManager from './window-manager';
 import FileListCache from './file-list-cache';
 import ConfigMigrator from './config-migrator';
@@ -182,7 +183,7 @@ export default class Application extends EventEmitter {
     await this.oneTimeAddToDock();
 
     guardAuxiliaryWindowNavigation();
-    this.autoUpdateManager = new AutoUpdateManager(version, config, specMode);
+    this.autoUpdateManager = new AutoUpdateManager(version, config, specMode, enableAutoUpdates);
     this.applicationMenu = new ApplicationMenu(version);
     this.windowManager = new WindowManager({
       resourcePath: this.resourcePath,
@@ -550,6 +551,7 @@ export default class Application extends EventEmitter {
     });
 
     this.on('application:install-update', () => {
+      if (this.autoUpdateManager.getState() !== 'update-available') return;
       this.quitting = true;
       this.windowManager.cleanupBeforeAppQuit();
       this.autoUpdateManager.install();

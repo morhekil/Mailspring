@@ -27,13 +27,23 @@ export default class AutoUpdateManager extends EventEmitter {
   releaseNotes: string;
   releaseVersion: string;
 
-  constructor(version: string, config: import('../config').default, specMode: boolean) {
+  constructor(
+    version: string,
+    config: import('../config').default,
+    specMode: boolean,
+    private readonly enabled = true
+  ) {
     super();
 
     this.version = version;
     this.config = config;
     this.specMode = specMode;
     this.preferredChannel = preferredChannel;
+
+    if (!this.enabled) {
+      this.state = UnsupportedState;
+      return;
+    }
 
     this.updateFeedURL();
     this.config.onDidChange('identity.id', this.updateFeedURL);
@@ -167,6 +177,7 @@ export default class AutoUpdateManager extends EventEmitter {
   }
 
   check({ hidePopups }: { hidePopups?: boolean } = {}) {
+    if (!this.enabled) return;
     this.updateFeedURL();
     if (!hidePopups) {
       autoUpdater.once('update-not-available', this.onUpdateNotAvailable);
@@ -176,6 +187,7 @@ export default class AutoUpdateManager extends EventEmitter {
   }
 
   install() {
+    if (!this.enabled) return;
     autoUpdater.quitAndInstall();
   }
 

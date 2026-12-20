@@ -1,0 +1,104 @@
+# Build and update the personal macOS release
+
+The personal app disables the official updater in its bundled manifest. Rebuild from a verified upstream stable tag to install a new version.
+
+## Build
+
+Run from a release checkout on the architecture you plan to use. For 2.0.2, use Node 24, keep the Mailsync submodule uninitialized, and let postinstall fetch the binary at the tag's engine pin. Start packaging from a clean committed tree. The build embeds the current commit in the app version.
+
+```sh
+node --version
+git status --short
+git rev-parse HEAD
+git ls-tree HEAD mailsync
+npm ci
+npm run lint:check
+npm run typecheck
+npm test
+npm run test:e2e -- thread-list.spec.ts compose.spec.ts
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun actool --version
+env -u SIGN_BUILD -u APPLE_ID \
+  DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer npm run build
+```
+
+The macOS workflow uses `actool` from Xcode 26 or later for the Icon Composer asset. Xcode must have a reviewed and accepted license. For a local test build on a Mac with Command Line Tools available and Xcode unavailable, use the tracked `.icns` from a disposable build worktree. Keep the temporary move and its cleanup in the same shell.
+
+```sh
+(
+  set -e
+  icon_work=$(mktemp -d)
+  icon_directory=app/build/resources/mac/mailspring.icon
+  mv "$icon_directory" "$icon_work/mailspring.icon"
+  trap 'mv "$icon_work/mailspring.icon" "$icon_directory"; rmdir "$icon_work"' EXIT
+  env -u SIGN_BUILD -u APPLE_ID npm run build
+)
+git status --short
+```
+
+Both local builds use Electron's linker ad hoc signatures. The `.icns` build skips the Icon Composer asset catalog. For an app you intend to distribute, use your own signing, provisioning and notarization credentials with the [macOS build workflow](../../.github/workflows/build-macos.yaml).
+
+## Verify the artifact
+
+Run from the same release checkout. Set `arch=x64` for an Intel artifact. Use a desktop terminal on the Mac so Electron can register with the macOS graphical session.
+
+```sh
+arch=arm64
+app_bundle="$PWD/app/dist/Mailspring-darwin-$arch/Mailspring.app"
+app_executable="$app_bundle/Contents/MacOS/Mailspring"
+test_profile=$(mktemp -d)
+"$app_executable" --config-dir-path "$test_profile"
+```
+
+Choose **Not Now** if Mailspring offers to move the test app to Applications. Verify the process points to `$app_executable` and uses `$test_profile`. Use a synthetic account backed by a loopback IMAP and SMTP server to verify folders, Mailsync startup, credential retrieval after relaunch, and delivery. Record the received Message-ID and Sent copy without including credentials or message contents.
+
+Run the renderer checks against the same built executable. The fixture creates separate temporary profiles and uses a local synthetic mailbox. Use the loopback transport to verify delivery.
+
+```sh
+MAILSPRING_E2E_EXECUTABLE="$app_executable" npm run test:e2e -- \
+  app-launch.spec.ts thread-list.spec.ts compose.spec.ts
+shasum -a 256 app/dist/Mailspring.zip \
+  app/mailsync "$app_bundle/Contents/Resources/app.asar.unpacked/mailsync"
+```
+
+Include the focused starred-first and Markdown Playwright specs when those patches are present. Check the update menu and General preferences in the personal artifact. The check and install commands should also leave the updater unavailable when invoked directly.
+
+Archive the app or ZIP with its checksum, exact Git SHA, upstream tag and Mailsync pin. Attach the tests, signing method and backup location to the release record. Tag and push the exact candidate after it passes.
+
+```sh
+git tag -a personal-v2.0.2 -m 'Personal Mailspring 2.0.2'
+git push -u origin personal/2.0.2
+git push origin personal-v2.0.2
+```
+
+## Replay on a new upstream release
+
+Check the latest stable release's tag against Foundry376's Releases page. Fetch the upstream tags and retain the current personal release and the upstream mirror.
+
+```sh
+git fetch upstream --tags
+old_base=2.0.2
+old_personal=personal-v2.0.2
+new_base=NEW_UPSTREAM_TAG
+git worktree add -b "personal/$new_base" "../Mailspring-$new_base" "$old_personal"
+cd "../Mailspring-$new_base"
+git rebase --onto "$new_base" "$old_base"
+git range-diff "$old_base..$old_personal" "$new_base..HEAD"
+```
+
+Rehearse starred-first and Markdown independently in disposable worktrees at the same `new_base`. Cherry-pick any shared baseline fixes and the commits in only the feature under test. Verify each separately, then build and test the combined patch stack including the updater change. When using an unreleased upstream commit for rehearsal, record its exact SHA and retain the stable release for daily use.
+
+## Rehearse rollback
+
+Quit the app that owns the profile before making a backup. Keep the previous executable and the entire profile snapshot from before the upgrade, including the database and config. The credentials in the config depend on the Mac's keychain and the app's identity.
+
+On the same Mac, replace the variables below with an isolated source profile and the previous artifact. This example restores into a fresh directory.
+
+```sh
+backup_dir=$(mktemp -d)
+restore_dir=$(mktemp -d)
+ditto "$source_test_profile" "$backup_dir"
+ditto "$backup_dir" "$restore_dir"
+"$previous_app_executable" --config-dir-path "$restore_dir"
+```
+
+Confirm the previous artifact opens the restored profile, starts Mailsync, retrieves its saved test credentials and receives mail. Retain the untouched backup until the new release has passed the same checks.

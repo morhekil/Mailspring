@@ -181,28 +181,14 @@ export default class ApplicationMenu {
       ({ label }) => label === localized('Restart and Install Update')
     );
 
-    if (checkForUpdateItem == null || downloadingUpdateItem == null || installUpdateItem == null) {
-      return;
+    if (checkForUpdateItem) {
+      checkForUpdateItem.visible = ['idle', 'error', 'no-update-available'].includes(state);
     }
-
-    checkForUpdateItem.visible = false;
-    downloadingUpdateItem.visible = false;
-    installUpdateItem.visible = false;
-
-    switch (state) {
-      case 'idle':
-      case 'error':
-      case 'no-update-available':
-        checkForUpdateItem.visible = true;
-        break;
-      case 'checking':
-      case 'downloading':
-        downloadingUpdateItem.visible = true;
-        break;
-      case 'update-available':
-        installUpdateItem.visible = true;
-        break;
-      default:
+    if (downloadingUpdateItem) {
+      downloadingUpdateItem.visible = ['checking', 'downloading'].includes(state);
+    }
+    if (installUpdateItem) {
+      installUpdateItem.visible = state === 'update-available';
     }
   }
 
