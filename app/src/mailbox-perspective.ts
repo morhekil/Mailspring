@@ -13,6 +13,7 @@ import ThreadCountsStore from './flux/stores/thread-counts-store';
 import FolderSyncProgressStore from './flux/stores/folder-sync-progress-store';
 import { MutableQuerySubscription } from './flux/models/mutable-query-subscription';
 import UnreadQuerySubscription from './flux/models/unread-query-subscription';
+import ModelQuery from './flux/models/query';
 import { StarredCategoryQuery, StarredThreadOrder } from './flux/models/starred-category-query';
 import { Thread } from './flux/models/thread';
 import { Category } from './flux/models/category';
@@ -182,6 +183,10 @@ export class MailboxPerspective {
 
   threads(): QuerySubscription<Thread> {
     throw new Error('threads: Not implemented in base class.');
+  }
+
+  categoryThreadsQuery(): ModelQuery<Thread[]> | null {
+    return null;
   }
 
   unreadCount(): number {
@@ -392,7 +397,7 @@ class CategoryMailboxPerspective extends MailboxPerspective {
     );
   }
 
-  threads(): QuerySubscription<Thread> {
+  categoryThreadsQuery() {
     const starredFirst = AppEnv.config.get('core.reading.showStarredConversationsFirst');
     const query = (
       starredFirst
@@ -426,7 +431,11 @@ class CategoryMailboxPerspective extends MailboxPerspective {
       query.distinct();
     }
 
-    return new MutableQuerySubscription<Thread>(query, {
+    return query;
+  }
+
+  threads(): QuerySubscription<Thread> {
+    return new MutableQuerySubscription<Thread>(this.categoryThreadsQuery(), {
       emitResultSet: true,
       updateOnSeparateThread: true,
     });
@@ -607,6 +616,10 @@ class UnreadMailboxPerspective extends CategoryMailboxPerspective {
   unread = true;
   name = localized('Unread');
   iconName = 'unread.png';
+
+  categoryThreadsQuery() {
+    return null;
+  }
 
   threads(): QuerySubscription<Thread> {
     return new UnreadQuerySubscription(this.categories().map((c) => c.id));

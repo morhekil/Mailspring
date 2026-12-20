@@ -168,3 +168,38 @@ test('capture thread list screenshot', async () => {
     if (!`${e}`.includes('handleJavaScriptDialog')) throw e;
   }
 });
+
+test('changing starred-first order keeps the open conversation and selected rows', async () => {
+  const first = threads(mainWindow).first();
+  const ordinaryFirst = await first.getAttribute('id');
+  await focusThread(mainWindow, 1);
+  const opened = await mainWindow.locator('.thread-list .focused').getAttribute('id');
+  await expect(mainWindow.locator('.message-item-wrap')).toBeVisible();
+
+  const toggle = async (enabled: boolean) => {
+    await mainWindow.keyboard.press('Meta+,');
+    await mainWindow.locator('.preferences-sidebar .item').getByText('Mail', { exact: true }).click();
+    const setting = mainWindow.getByRole('switch', { name: 'Show starred conversations first' });
+    await expect(setting).toHaveAttribute('aria-checked', String(!enabled));
+    await setting.press('Space');
+    await expect(setting).toHaveAttribute('aria-checked', String(enabled));
+    await mainWindow.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Mail' }).click();
+    await expect(mainWindow.locator('.preferences-wrap')).not.toBeVisible();
+  };
+
+  await toggle(true);
+  await expect(first).toHaveAttribute('id', 'list-item-thread-000021');
+  await expect(mainWindow.locator('.thread-list .focused')).toHaveAttribute('id', opened!);
+  await expect(mainWindow.locator('.message-item-wrap')).toBeVisible();
+
+  await first.click({ modifiers: ['Meta'] });
+  const selected = mainWindow.locator('.thread-list [aria-selected="true"]');
+  await expect(selected).toHaveCount(2);
+  const before = await selected.evaluateAll((rows) => rows.map((row) => row.id).sort());
+  const cursorBefore = await mainWindow.getByRole('listbox', { name: 'Inbox' }).getAttribute('aria-activedescendant');
+
+  await toggle(false);
+  await expect(first).toHaveAttribute('id', ordinaryFirst!);
+  await expect.poll(() => selected.evaluateAll((rows) => rows.map((row) => row.id).sort())).toEqual(before);
+  await expect(mainWindow.getByRole('listbox', { name: 'Inbox' })).toHaveAttribute('aria-activedescendant', cursorBefore!);
+});

@@ -8,6 +8,7 @@ import {
   WorkspaceStore,
   FocusedContentStore,
   FocusedPerspectiveStore,
+  MutableQuerySubscription,
 } from 'mailspring-exports';
 import { ListTabular, ListDataSource } from 'mailspring-component-kit';
 import ThreadListDataSource from './thread-list-data-source';
@@ -19,6 +20,10 @@ class ThreadListStore extends MailspringStore {
   constructor() {
     super();
     this.listenTo(FocusedPerspectiveStore, this._onPerspectiveChanged);
+    AppEnv.config.onDidChange(
+      'core.reading.showStarredConversationsFirst',
+      this._onThreadOrderChanged
+    );
     this.createListDataSource();
   }
 
@@ -38,7 +43,9 @@ class ThreadListStore extends MailspringStore {
 
     const threadsSubscription = FocusedPerspectiveStore.current().threads();
     if (threadsSubscription) {
-      this._dataSource = new ThreadListDataSource(threadsSubscription);
+      this._dataSource = new ThreadListDataSource(
+        threadsSubscription as MutableQuerySubscription<Thread>
+      );
       this._dataSourceUnlisten = this._dataSource.listen(this._onDataChanged, this);
     } else {
       this._dataSource = new ListTabular.DataSource.Empty();
@@ -56,6 +63,13 @@ class ThreadListStore extends MailspringStore {
 
   _onPerspectiveChanged = () => {
     this.createListDataSource();
+  };
+
+  _onThreadOrderChanged = () => {
+    const query = FocusedPerspectiveStore.current().categoryThreadsQuery();
+    if (query && this._dataSource instanceof ThreadListDataSource) {
+      this._dataSource.replaceQuery(query);
+    }
   };
 
   _onDataChanged = ({

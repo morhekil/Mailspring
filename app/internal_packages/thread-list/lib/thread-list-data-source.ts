@@ -6,7 +6,9 @@ import {
   Message,
   QueryResultSet,
   QuerySubscription,
+  MutableQuerySubscription,
 } from 'mailspring-exports';
+import ModelQuery from '../../../src/flux/models/query';
 
 const _observableForThreadMessages = (id: string, initialModels: Message[]) => {
   const subscription = new QuerySubscription<Message>(
@@ -90,13 +92,18 @@ const _flatMapJoiningMessages = ($threadsResultSet) => {
 };
 
 class ThreadListDataSource extends ObservableListDataSource {
-  constructor(subscription) {
+  constructor(private readonly subscription: MutableQuerySubscription<Thread>) {
     let $resultSetObservable = Rx.Observable.fromNamedQuerySubscription(
       'thread-list',
       subscription
     );
     $resultSetObservable = _flatMapJoiningMessages($resultSetObservable);
     super($resultSetObservable, subscription.replaceRange.bind(subscription));
+  }
+
+  replaceQuery(query: ModelQuery<Thread[]>) {
+    const { offset, limit } = this.subscription.query().range();
+    this.subscription.replaceQuery(query.offset(offset).limit(limit));
   }
 }
 
