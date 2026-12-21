@@ -106,6 +106,12 @@ body.platform-win32 {
     // Note: This fills empty / unrendered space with the dividers.
     // background-size needs to be provided.
     background: linear-gradient(to top, @list-border 0px, @list-bg 1px) repeat;
+
+    // The focused row marks keyboard position. The scroll region clips an outline here
+    // to a stray line below short lists.
+    &:focus-visible {
+      outline: none;
+    }
   }
 
   .list-rows > div {

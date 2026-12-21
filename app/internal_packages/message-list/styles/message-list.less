@@ -275,6 +275,11 @@ body.platform-win32 {
     outline-offset: -2px;
   }
 
+  // The reply area overlaps the message above it; keep the outline's bottom edge on top.
+  [role='listitem'][aria-current='true'] .before-reply-area {
+    z-index: 3;
+  }
+
   .minified-bundle + .message-item-wrap {
     margin-top: -5px;
   }
