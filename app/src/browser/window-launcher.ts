@@ -113,14 +113,6 @@ export default class WindowLauncher {
       win.windowKey = opts.windowKey || `${opts.windowType}-${winNum}`;
       winNum += 1;
       win.windowType = opts.windowType;
-
-      if (options.bounds) {
-        win.browserWindow.setBounds(options.bounds);
-      }
-      if (options.width && options.height) {
-        win.browserWindow.setSize(options.width, options.height);
-      }
-
       win.setLoadSettings(newLoadSettings);
 
       setTimeout(() => {
@@ -128,6 +120,13 @@ export default class WindowLauncher {
         // loop to not hang the opening of the current window.
         this.createHotWindow();
       }, 0);
+    }
+
+    if (options.bounds) {
+      win.browserWindow.setBounds(options.bounds);
+    }
+    if (options.width && options.height) {
+      win.browserWindow.setSize(options.width, options.height);
     }
 
     if (!isWaylandSession() && !opts.initializeInBackground && !opts.hidden) {
