@@ -15,6 +15,9 @@ import { DatabaseChangeRecord } from './database-change-record';
 
 const FolderNamesHiddenByDefault = ['spam', 'trash'];
 
+// Room for the 800px message column (core.reading.restrictWidth) plus its margins.
+const THREAD_POPOUT_WIDTH = 1000;
+
 class _MessageStore extends MailspringStore {
   FolderNamesHiddenByDefault = FolderNamesHiddenByDefault;
 
@@ -448,10 +451,27 @@ class _MessageStore extends MailspringStore {
     return items;
   }
 
+  // A reading-width column at full height, centered on the opening window's display.
+  _threadPopoutBounds() {
+    const { screen, getCurrentWindow } = require('@electron/remote');
+    const { workArea } = screen.getDisplayMatching(getCurrentWindow().getBounds());
+    const width = Math.min(THREAD_POPOUT_WIDTH, workArea.width);
+    return {
+      x: workArea.x + Math.round((workArea.width - width) / 2),
+      y: workArea.y,
+      width,
+      height: workArea.height,
+    };
+  }
+
   _onPopoutThread(thread: Thread, selectedMessageId?: string) {
+    const bounds = this._threadPopoutBounds();
     return AppEnv.newWindow({
       title: false, // MessageList already displays the thread subject
       hidden: false,
+      bounds,
+      width: bounds.width,
+      height: bounds.height,
       windowKey: selectedMessageId ? `message-${selectedMessageId}` : `thread-${thread.id}`,
       windowType: 'thread-popout',
       windowProps: {
