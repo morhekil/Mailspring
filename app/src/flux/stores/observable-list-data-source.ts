@@ -39,6 +39,7 @@ export class ObservableListDataSource extends ListTabular.DataSource {
       }
 
       const previousResultSet = this._resultSet;
+      const previousSelection = this.selection.items();
       this._resultSet = nextResultSet;
       this._onResultSetReceived?.(nextResultSet);
 
@@ -54,7 +55,7 @@ export class ObservableListDataSource extends ListTabular.DataSource {
         this.selection.remove(selected.filter((item) => nextResultSet.offsetOfId(item.id) === -1));
       }
 
-      this.trigger({ previous: previousResultSet, next: nextResultSet });
+      this.trigger({ previous: previousResultSet, next: nextResultSet, previousSelection });
     });
   };
 

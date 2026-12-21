@@ -89,14 +89,16 @@ class ThreadListStore extends MailspringStore {
   _onDataChanged = ({
     previous,
     next,
-  }: { previous?: QueryResultSet<Row>; next?: QueryResultSet<Row> } = {}) => {
-    // This code keeps the focus and keyboard cursor in sync with the thread list.
-    // When the thread list changes, it looks to see if the focused thread is gone,
-    // or no longer matches the query criteria and advances the focus to the next
-    // thread.
-
-    // This means that removing a thread from view in any way causes selection
-    // to advance to the adjacent thread. Nice and declarative.
+    previousSelection = [],
+  }: {
+    previous?: QueryResultSet<Row>;
+    next?: QueryResultSet<Row>;
+    previousSelection?: Row[];
+  } = {}) => {
+    // Keeps the focus and keyboard cursor in sync with the thread list: when the focused
+    // row, the keyboard cursor, or the whole multi-selection leaves the list, both move to
+    // the row just above the topmost removed one (the next newer message), or to the new
+    // top row when nothing is above it.
     if (previous && next) {
       const focused = FocusedContentStore.focusedListItem('thread') as Row | null;
       const keyboard = FocusedContentStore.keyboardCursor('thread') as Row | null;
@@ -106,24 +108,6 @@ class ThreadListStore extends MailspringStore {
 
       const nextQ = next.query();
       const matchers = nextQ && nextQ.matchers();
-
-      const focusedIndex = focused ? previous.offsetOfId(focused.id) : -1;
-      const keyboardIndex = keyboard ? previous.offsetOfId(keyboard.id) : -1;
-
-      const nextItemFromIndex = (i: number) => {
-        let nextIndex;
-        if (
-          i > 0 &&
-          ((next.modelAtOffset(i - 1) && next.modelAtOffset(i - 1).unread) || i >= next.count())
-        ) {
-          nextIndex = i - 1;
-        } else {
-          nextIndex = i;
-        }
-
-        // May return null if no thread is loaded at the next index
-        return next.modelAtOffset(nextIndex);
-      };
 
       const notInSet = function (model: Row) {
         // A search's matchers say every thread matches; its results list every thread that does.
@@ -135,19 +119,25 @@ class ThreadListStore extends MailspringStore {
         }
       };
 
-      if (viewModeAutofocuses && focused && notInSet(focused)) {
-        Actions.setFocus({
-          collection: 'thread',
-          item: nextItemFromIndex(focusedIndex),
-          automatic: true,
-        });
+      const focusedRemoved = !!focused && notInSet(focused);
+      const keyboardRemoved = !!keyboard && notInSet(keyboard);
+      const selectionRemoved = previousSelection.length > 0 && previousSelection.every(notInSet);
+
+      const removedOffsets = [focused, keyboard, ...previousSelection]
+        .filter((item) => item && notInSet(item))
+        .map((item) => previous.offsetOfId(item.id))
+        .filter((offset) => offset >= 0);
+      // May be null if no thread is loaded at that offset
+      const replacement = removedOffsets.length
+        ? next.modelAtOffset(Math.max(0, Math.min(...removedOffsets) - 1)) || null
+        : null;
+
+      if (viewModeAutofocuses && (focusedRemoved || (!focused && selectionRemoved))) {
+        Actions.setFocus({ collection: 'thread', item: replacement, automatic: true });
       }
 
-      if (keyboard && notInSet(keyboard)) {
-        Actions.setCursorPosition({
-          collection: 'thread',
-          item: nextItemFromIndex(keyboardIndex),
-        });
+      if (keyboardRemoved || selectionRemoved) {
+        Actions.setCursorPosition({ collection: 'thread', item: replacement });
       }
 
       const previousQuery = previous.query();

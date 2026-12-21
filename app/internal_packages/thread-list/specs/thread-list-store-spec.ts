@@ -41,23 +41,49 @@ describe('ThreadListStore', function () {
         });
     });
 
-    it('opens the thread below and says the app chose it', function () {
-      this.remove();
-      expect(Actions.setFocus).toHaveBeenCalledWith({
-        collection: 'thread',
-        item: this.older,
-        automatic: true,
-      });
-    });
-
-    it('opens the thread above instead when that one is unread', function () {
-      this.newer.unread = true;
+    it('opens the thread above and says the app chose it', function () {
       this.remove();
       expect(Actions.setFocus).toHaveBeenCalledWith({
         collection: 'thread',
         item: this.newer,
         automatic: true,
       });
+    });
+
+    it('opens the new top thread when the top thread is removed', function () {
+      ThreadListStore._onDataChanged({
+        previous: resultSet([this.open, this.older]),
+        next: resultSet([this.older]),
+      });
+      expect(Actions.setFocus).toHaveBeenCalledWith({
+        collection: 'thread',
+        item: this.older,
+        automatic: true,
+      });
+    });
+  });
+
+  describe('when every selected thread leaves the list', function () {
+    it('focuses the thread above the topmost one', function () {
+      const [a, b, c, d, e] = ['a', 'b', 'c', 'd', 'e'].map((id) => thread(id));
+      spyOn(Actions, 'setFocus');
+      spyOn(Actions, 'setCursorPosition');
+      spyOn(FocusedPerspectiveStore, 'isShowingMail').andReturn(true);
+      spyOn(WorkspaceStore, 'layoutMode').andReturn('split');
+      spyOn(FocusedContentStore, 'focusedListItem').andReturn(null);
+      spyOn(FocusedContentStore, 'keyboardCursor').andReturn(d);
+
+      ThreadListStore._onDataChanged({
+        previous: resultSet([a, b, c, d, e]),
+        next: resultSet([a, c, e]),
+        previousSelection: [d, b],
+      });
+      expect(Actions.setFocus).toHaveBeenCalledWith({
+        collection: 'thread',
+        item: a,
+        automatic: true,
+      });
+      expect(Actions.setCursorPosition).toHaveBeenCalledWith({ collection: 'thread', item: a });
     });
   });
 });
