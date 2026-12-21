@@ -1,5 +1,19 @@
 # 💌 Mailspring
 
+## Changes in this fork
+
+This fork builds on [Mailspring 2.0.2](https://github.com/Foundry376/Mailspring/tree/2.0.2).
+
+- **[One row per message](docs/fork/folder-messages.md).** Folders and labels show each message separately by default. The reading pane scrolls to the selected message and highlights it in the full conversation. Marking mail as read, starring it or moving it affects only the selected messages. To restore grouped rows, turn on **Group messages by conversation in folders** under **Preferences → Mail → Reading**.
+- **Starred mail first.** Turn on **Show starred conversations first** under **Preferences → Mail → Reading** to put starred messages or conversations at the top. Each group keeps the folder's date order. Search, Drafts, Starred and Unread keep their own ordering.
+- **Compact Thread List.** This optional plugin fits more mail on screen with 22-pixel rows in the single-line layout.
+- **[Markdown composer](docs/fork/markdown-compose.md).** New messages, replies and forwards start in Markdown with a live preview. Mailspring keeps the source locally with unsent drafts and sends HTML. To start in rich text, turn off **Use Markdown for new drafts** under **Preferences → Mail → Composing**.
+- **Typing and startup fixes.** Inline replies keep the cursor in place after you enter text with an input method editor (IME). Mailspring can finish loading the theme if another window clears the stylesheet cache during startup.
+- **[Manual updates](docs/fork/personal-release.md).** This fork disables the official updater. Build and install a new version to update it.
+- **[Isolated Playwright tests](CONTRIBUTING.md#playwright-tests).** The tests use temporary profiles with synthetic accounts, folders and messages. They can also run against the packaged app.
+
+## About Mailspring
+
 **Mailspring is a new version of Nylas Mail maintained by one of the original authors. It's faster, leaner, and shipping today!** It replaces the JavaScript sync code in Nylas Mail with a new C++ sync engine based on [Mailcore2](https://github.com/MailCore/mailcore2). It uses roughly half the RAM and CPU of Nylas Mail and idles with almost zero "CPU Wakes", which translates to great battery life. It also has an entirely revamped composer and other great new features.
 
 Mailspring's UI is open source (GPLv3) and written in TypeScript with [Electron](https://github.com/atom/electron) and [React](https://facebook.github.io/react/) - it's built on a plugin architecture and was designed to be easy to extend. Check out [CONTRIBUTING.md](https://github.com/Foundry376/Mailspring/blob/master/CONTRIBUTING.md) to get started!
@@ -17,12 +31,6 @@ of email: link tracking, read receipts, mailbox analytics, contact and company
 profiles. **All of these features run in the client - Mailspring does not send
 your email credentials to the cloud.** For a full list of features, check out
 [getmailspring.com](https://getmailspring.com/).
-
-Turn on **Show starred conversations first** under **Preferences → Mail → Reading**
-to group conversations with starred messages at the top of folders and labels.
-Both groups keep the folder's date order, including sent dates in Sent Mail.
-The preference is off by default. Search, Drafts, Starred, and Unread keep
-their own ordering.
 
 ## Download Mailspring
 
