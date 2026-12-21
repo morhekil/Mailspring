@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import path from 'path';
 import Database from 'better-sqlite3';
 import {
@@ -101,6 +101,42 @@ test('folder rows open the corresponding reply and keep the whole conversation a
     await clickSidebarFolder(page, 'Inbox');
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('(6)');
+  } finally {
+    await closeApp(electronApp, dir);
+  }
+});
+
+test('Enter opens the conversation with the keyboard-selected reply in view', async () => {
+  const dir = prepareTestConfigDir({ threadCount: 7 });
+  seedConversation(dir);
+  const { electronApp, mainWindow: page } = await launchApp(dir);
+  try {
+    const rows = threads(page);
+    await rows.filter({ hasText: 'Preview 4' }).click();
+    await page.keyboard.press('ArrowDown');
+    await expect(rows.filter({ hasText: 'Preview 3' })).toHaveClass(/focused/);
+
+    await page.keyboard.press('Enter');
+    let popout: Page;
+    await expect
+      .poll(() => {
+        popout = electronApp.windows().find((window) => {
+          const settings = new URL(window.url() || 'about:blank').searchParams.get('loadSettings');
+          return settings && JSON.parse(settings).windowType === 'thread-popout';
+        });
+        return Boolean(popout);
+      })
+      .toBe(true);
+    const selected = popout.locator('#message-list [role="listitem"][aria-current="true"]');
+    await expect(selected.frameLocator('iframe').locator('body')).toContainText('Reply number 3');
+    await expect(selected.locator('.message-header').first()).toBeInViewport({ ratio: 0.95 });
+    await expect(
+      selected.frameLocator('iframe').getByText('Reply number 3').first()
+    ).toBeInViewport();
+    await expect(selected.locator('.message-item-white-wrap')).toHaveCSS('outline-width', '2px');
+    await expect(
+      popout.locator('#message-list').frameLocator('iframe').last().locator('body')
+    ).toContainText('Reply number 6');
   } finally {
     await closeApp(electronApp, dir);
   }

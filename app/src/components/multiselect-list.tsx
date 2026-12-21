@@ -25,6 +25,7 @@ export interface MultiselectListProps extends ListTabularProps {
   ariaLabel?: string;
   ariaLabelForItem?: (item: any) => string;
   onFocusItem?: (item: any) => void;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
   onDragItems?: (event: React.DragEvent, items: any) => void;
   onSetCursorPosition?: (item: any) => void;
   onComponentDidUpdate?: (...args: any[]) => any;
@@ -59,6 +60,7 @@ export class MultiselectList extends React.Component<MultiselectListProps, Multi
     'itemPropsProvider',
     'keymapHandlers',
     'onComponentDidUpdate',
+    'onKeyDown',
   ];
 
   private listRef = React.createRef<ListTabular>();
@@ -228,7 +230,11 @@ export class MultiselectList extends React.Component<MultiselectListProps, Multi
       const activeCursorId = this.props.keyboardCursorId || this.props.focusedId;
 
       return (
-        <KeyCommandsRegion globalHandlers={this._globalKeymapHandlers()} className={className}>
+        <KeyCommandsRegion
+          globalHandlers={this._globalKeymapHandlers()}
+          className={className}
+          onKeyDown={this.props.onKeyDown}
+        >
           <ListTabular
             ref={this.listRef as any}
             columns={this.state.computedColumns}

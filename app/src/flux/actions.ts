@@ -338,7 +338,7 @@ export const printThread = create('printThread', ActionScopeWindow);
 
   ```
   thread = <Thread>
-  Actions.popoutThread(thread)
+  Actions.popoutThread(thread, selectedMessageId?)
   ```
   */
 export const popoutThread = create('popoutThread', ActionScopeWindow);

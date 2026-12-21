@@ -13,6 +13,10 @@ Click a row or move with the arrow keys. The reading pane opens the conversation
 expands the chosen message, scrolls to it and outlines it. You can scroll away
 to read the other replies. Reply and forward shortcuts use the chosen message.
 
+Press **Enter** on a row to open the full conversation in a separate window.
+The window expands, scrolls to and outlines the message you chose. Pressing
+**Enter** on the same row again brings that window forward.
+
 Marking a row read, starring it or moving it targets that message. A message
 can have more than one folder or label. The usual Mailsync rules for flags and
 moves across copies of the same message still apply. Search, Unread, Starred
@@ -24,6 +28,6 @@ to restore one row per conversation.
 ## Verify
 
 Run `npm run test:e2e -- folder-messages.spec.ts` against an isolated synthetic
-mailbox. The test checks five Inbox rows and two Sent rows in one six-message
-conversation, keyboard navigation, a single-message star action and switching
-back to conversation rows.
+mailbox. The tests check five Inbox rows and two Sent rows in one six-message
+conversation, keyboard navigation, the Enter pop-out, a single-message star
+action and switching back to conversation rows.

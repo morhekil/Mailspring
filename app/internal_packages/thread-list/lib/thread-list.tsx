@@ -132,6 +132,7 @@ class ThreadList extends React.Component<
               'thread-list:mark-all-as-read': this._onMarkAllAsRead,
             }}
             onDoubleClick={(thread) => Actions.popoutThread(Thread.forListItem(thread))}
+            onKeyDown={this._onListKeyDown}
             onDragItems={this._onDragItems}
             onDragEnd={this._onDragEnd}
           />
@@ -139,6 +140,31 @@ class ThreadList extends React.Component<
       </FluxContainer>
     );
   }
+
+  _onListKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      event.key !== 'Enter' ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.nativeEvent.isComposing ||
+      (event.target as HTMLElement).getAttribute('role') !== 'listbox'
+    ) {
+      return;
+    }
+
+    const row = FocusedContentStore.keyboardCursorEnabled()
+      ? FocusedContentStore.keyboardCursor('thread')
+      : FocusedContentStore.focusedListItem('thread');
+    if (!(row instanceof Thread || row instanceof Message)) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) {
+      Actions.popoutThread(Thread.forListItem(row), row instanceof Message ? row.id : undefined);
+    }
+  };
 
   _threadPropsProvider(row: Thread | Message) {
     const item = Thread.forListItem(row);

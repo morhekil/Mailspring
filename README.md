@@ -4,7 +4,7 @@
 
 This fork builds on [Mailspring 2.0.2](https://github.com/Foundry376/Mailspring/tree/2.0.2).
 
-- **[One row per message](docs/fork/folder-messages.md).** Folders and labels show each message separately by default. The reading pane scrolls to the selected message and highlights it in the full conversation. Marking mail as read, starring it or moving it affects only the selected messages. To restore grouped rows, turn on **Group messages by conversation in folders** under **Preferences → Mail → Reading**.
+- **[One row per message](docs/fork/folder-messages.md).** Folders and labels show each message separately by default. The reading pane scrolls to the selected message and highlights it in the full conversation. Press **Enter** on a row to open the conversation in a separate window with that message expanded and highlighted. Marking mail as read, starring it or moving it affects only the selected messages. To restore grouped rows, turn on **Group messages by conversation in folders** under **Preferences → Mail → Reading**.
 - **Starred mail first.** Turn on **Show starred conversations first** under **Preferences → Mail → Reading** to put starred messages or conversations at the top. Each group keeps the folder's date order. Search, Drafts, Starred and Unread keep their own ordering.
 - **Predictable selection after removal.** When you delete, archive or move one message or a whole selection, Mailspring selects the message just above it. If the top message goes, it selects the new top message.
 - **Compact Thread List.** This optional plugin fits more mail on screen with 22-pixel rows in the single-line layout.
