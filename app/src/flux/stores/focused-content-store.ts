@@ -235,7 +235,7 @@ class FocusedContentStore extends MailspringStore {
     }
 
     if (touched.length > 0) {
-      this.trigger({ impactsCollection: (c) => c in touched });
+      this.trigger({ impactsCollection: (c) => touched.includes(c) });
     }
     this._unfocus(unfocused);
   };
@@ -253,11 +253,17 @@ class FocusedContentStore extends MailspringStore {
   focused(collection: 'message'): Message | null;
   focused(collection: string): Model | null;
   focused(collection: string) {
+    const item = this.focusedListItem(collection);
+    // The list tracks message IDs. Conversation consumers still need a Thread.
+    return collection === 'thread' && item instanceof Message ? Thread.forListItem(item) : item;
+  }
+
+  focusedListItem(collection: string) {
     return this._focused[collection];
   }
 
   /**
-  Public: Returns the ID of the focused {Model} in the collection specified,
+  Public: Returns the ID of the focused list item in the collection specified,
   or undefined if no item is focused.
 
   - `collection` The {String} name of a collection. Standard collections are

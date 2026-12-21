@@ -24,7 +24,8 @@ let mainWindow: Page;
 let configDir: string;
 
 test.beforeAll(async () => {
-  ({ electronApp, mainWindow, configDir } = await launchApp(prepareTestConfigDir({ threadCount: 420 })));
+  const dir = prepareTestConfigDir({ threadCount: 420, groupByConversation: true });
+  ({ electronApp, mainWindow, configDir } = await launchApp(dir));
   await installTaskCapture(electronApp);
 });
 

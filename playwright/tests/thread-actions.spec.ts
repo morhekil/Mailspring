@@ -33,8 +33,8 @@ test('s creates a ChangeStarredTask', async () => {
 
   const task = await waitForCapturedTask(mainWindow, (t) => t.__cls === 'ChangeStarredTask');
   expect(task).not.toBeNull();
-  expect(task.threadIds).toBeTruthy();
-  expect(task.threadIds.length).toBeGreaterThan(0);
+  expect(task.threadIds).toEqual([]);
+  expect(task.messageIds).toHaveLength(1);
 });
 
 // --- Mark as read/unread ---
@@ -47,7 +47,8 @@ test('Shift+u creates a ChangeUnreadTask', async () => {
 
   const task = await waitForCapturedTask(mainWindow, (t) => t.__cls === 'ChangeUnreadTask');
   expect(task).not.toBeNull();
-  expect(task.threadIds).toBeTruthy();
+  expect(task.threadIds).toEqual([]);
+  expect(task.messageIds).toHaveLength(1);
 });
 
 // --- Archive ---

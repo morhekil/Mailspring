@@ -37,7 +37,7 @@ test('Cmd+Click selects multiple threads and bulk archive affects all', async ()
   await expect(threads(mainWindow).first()).toHaveClass(/selected/, { timeout: 2_000 });
   await expect(threads(mainWindow).nth(1)).toHaveClass(/selected/, { timeout: 2_000 });
 
-  // Archive — task should contain multiple threadIds
+  // Archive both selected messages.
   await clearCapturedTasks(electronApp);
   await mainWindow.keyboard.press('e');
 
@@ -46,7 +46,8 @@ test('Cmd+Click selects multiple threads and bulk archive affects all', async ()
     t => t.__cls === 'ChangeFolderTask' || t.__cls === 'ChangeLabelsTask'
   );
   expect(task).not.toBeNull();
-  expect(task.threadIds.length).toBeGreaterThanOrEqual(2);
+  expect(task.threadIds).toEqual([]);
+  expect(task.messageIds).toHaveLength(2);
 });
 
 // --- Shift+Click range selection ---

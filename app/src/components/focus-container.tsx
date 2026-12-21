@@ -12,7 +12,7 @@ export default class FocusContainer extends React.Component<FocusContainerProps>
   getStateFromStores = () => {
     const { collection } = this.props;
     return {
-      focused: FocusedContentStore.focused(collection),
+      focused: FocusedContentStore.focusedListItem(collection),
       focusedId: FocusedContentStore.focusedId(collection),
       keyboardCursor: FocusedContentStore.keyboardCursor(collection),
       keyboardCursorId: FocusedContentStore.keyboardCursorId(collection),

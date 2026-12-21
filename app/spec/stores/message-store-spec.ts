@@ -284,7 +284,7 @@ describe('MessageStore', function () {
         advanceClock(300);
         expect(Actions.queueTask).not.toHaveBeenCalled();
         advanceClock(400);
-        const task = (Actions.queueTask as jasmine.Spy).mostRecentCall.args[0];
+        const task = (Actions.queueTask as unknown as jasmine.Spy).mostRecentCall.args[0];
         expect(task.messageIds).toEqual(['b']);
         expect(task.threadIds).toEqual([]);
       });

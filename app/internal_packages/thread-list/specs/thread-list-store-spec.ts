@@ -31,7 +31,7 @@ describe('ThreadListStore', function () {
       spyOn(Actions, 'setCursorPosition');
       spyOn(FocusedPerspectiveStore, 'isShowingMail').andReturn(true);
       spyOn(WorkspaceStore, 'layoutMode').andReturn('split');
-      spyOn(FocusedContentStore, 'focused').andReturn(this.open);
+      spyOn(FocusedContentStore, 'focusedListItem').andReturn(this.open);
       spyOn(FocusedContentStore, 'keyboardCursor').andReturn(null);
 
       this.remove = () =>

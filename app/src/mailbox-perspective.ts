@@ -222,6 +222,11 @@ export class MailboxPerspective {
     return areIncomingIdsInCurrent;
   }
 
+  async receiveMessageIds(messageIds: string[]) {
+    const messages = await DatabaseStore.modelify<Message>(Message, messageIds);
+    this.receiveThreadIds(messages.map(Thread.forListItem));
+  }
+
   receiveThreadIds(threadIds: Array<Thread | string>) {
     DatabaseStore.modelify<Thread>(Thread, threadIds).then((threads) => {
       const tasks = TaskFactory.tasksForThreadsByAccountId(threads, (accountThreads, accountId) => {

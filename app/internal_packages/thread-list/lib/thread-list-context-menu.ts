@@ -39,24 +39,27 @@ export default class ThreadListContextMenu {
   source: string;
 
   constructor({
+    threads,
     threadIds = [],
     accountIds = [],
     perspective = null,
     source = 'Context Menu: Thread List',
   }: {
-    threadIds: string[];
+    threads?: Thread[];
+    threadIds?: string[];
     accountIds: string[];
     perspective?: MailboxPerspective | null;
     source?: string;
   }) {
-    this.threadIds = threadIds;
+    this.threads = threads;
+    this.threadIds = threads ? threads.map((thread) => thread.id) : threadIds;
     this.accountIds = accountIds;
     this.perspective = perspective;
     this.source = source;
   }
 
   menuItemTemplate() {
-    return DatabaseStore.modelify<Thread>(Thread, this.threadIds)
+    return DatabaseStore.modelify<Thread>(Thread, this.threads || this.threadIds)
       .then((threads) => {
         this.threads = threads;
 
@@ -137,6 +140,7 @@ export default class ThreadListContextMenu {
       click: () => {
         Actions.composeReply({
           threadId: this.threadIds[0],
+          messageId: this.threads[0].listMessage?.id,
           popout: true,
           type: 'reply',
           behavior: 'prefer-existing-if-pristine',
@@ -145,30 +149,29 @@ export default class ThreadListContextMenu {
     };
   }
 
-  replyAllItem(): Promise<TemplateItem> | null {
+  async replyAllItem(): Promise<TemplateItem | null> {
     if (this.threadIds.length !== 1 || !this.threads[0]) {
       return null;
     }
 
-    return DatabaseStore.findBy<Message>(Message, { threadId: this.threadIds[0] })
-      .order(Message.attributes.date.descending())
-      .limit(1)
-      .then((message) => {
-        if (message && message.canReplyAll()) {
-          return {
-            label: localized('Reply All'),
-            click: () => {
-              Actions.composeReply({
-                threadId: this.threadIds[0],
-                popout: true,
-                type: 'reply-all',
-                behavior: 'prefer-existing-if-pristine',
-              });
-            },
-          };
-        }
-        return null;
-      });
+    const selected = this.threads[0].listMessage;
+    const message =
+      selected ||
+      (await DatabaseStore.findBy<Message>(Message, { threadId: this.threadIds[0] })
+        .order(Message.attributes.date.descending())
+        .limit(1));
+    if (!message?.canReplyAll()) return null;
+    return {
+      label: localized('Reply All'),
+      click: () =>
+        Actions.composeReply({
+          threadId: this.threadIds[0],
+          messageId: selected?.id,
+          popout: true,
+          type: 'reply-all',
+          behavior: 'prefer-existing-if-pristine',
+        }),
+    };
   }
 
   forwardItem(): TemplateItem | null {
@@ -178,7 +181,11 @@ export default class ThreadListContextMenu {
     return {
       label: localized('Forward'),
       click: () => {
-        Actions.composeForward({ threadId: this.threadIds[0], popout: true });
+        Actions.composeForward({
+          threadId: this.threadIds[0],
+          messageId: this.threads[0].listMessage?.id,
+          popout: true,
+        });
       },
     };
   }
@@ -191,9 +198,10 @@ export default class ThreadListContextMenu {
       label: localized('Forward as Attachment'),
       click: async () => {
         const thread = this.threads[0];
-        const staged = await EmlUtils.stageThreadAsEml(thread.id, {
-          filename: 'Forwarded Message.eml',
-        });
+        const options = { filename: 'Forwarded Message.eml' };
+        const staged = thread.listMessage
+          ? await EmlUtils.stageMessageAsEml(thread.listMessage, options)
+          : await EmlUtils.stageThreadAsEml(thread.id, options);
 
         if (!staged) {
           AppEnv.showErrorDialog(
@@ -347,6 +355,11 @@ export default class ThreadListContextMenu {
     };
   }
 
+  private exportMessages() {
+    if (this.threads[0]?.listMessage) return this.threads.map((thread) => thread.listMessage);
+    return EmlUtils.newestExportableMessagesForThreadIds(this.threadIds);
+  }
+
   saveAsEmlItem(): TemplateItem {
     const label =
       this.threadIds.length > 1
@@ -357,8 +370,7 @@ export default class ThreadListContextMenu {
       label,
       click: async () => {
         if (this.threadIds.length === 1) {
-          const thread = this.threads[0];
-          const messages = await EmlUtils.newestExportableMessagesForThreadIds([thread.id]);
+          const messages = await this.exportMessages();
           if (!messages.length) return;
 
           const message = messages[0];
@@ -385,9 +397,7 @@ export default class ThreadListContextMenu {
               const outputDir = selected[0];
               const path = require('path');
 
-              const messages = await EmlUtils.newestExportableMessagesForThreadIds(
-                this.threads.map((t) => t.id)
-              );
+              const messages = await this.exportMessages();
 
               for (const message of messages) {
                 const filename = EmlUtils.defaultEmlFilename(message.subject);

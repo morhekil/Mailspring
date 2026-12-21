@@ -190,18 +190,16 @@ describe('MessageList', function () {
     });
 
     it('reveals the selected reply and makes it the keyboard and reply target', function () {
-      const region = this.messageList._messageWrapEl;
-      spyOn(region, 'scrollTo');
+      spyOn(HTMLElement.prototype, 'scrollIntoView');
       this.messageList.setState({
         selectedMessageId: m2.id,
         messagesExpandedState: { [m2.id]: 'default', [m5.id]: 'default' },
       });
-      const current = ReactDOM.findDOMNode(this.messageList).querySelector('[aria-current="true"]');
-      expect(current).toBe(
-        ReactDOM.findDOMNode(this.messageList).querySelectorAll('[role="listitem"]')[1]
-      );
+      const list = ReactDOM.findDOMNode(this.messageList) as HTMLElement;
+      const current = list.querySelector<HTMLElement>('[aria-current="true"]');
+      expect(current).toBe(list.querySelectorAll('[role="listitem"]')[1]);
       expect(current.tabIndex).toBe(0);
-      expect(region.scrollTo).toHaveBeenCalled();
+      expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
       expect(this.messageList._actionMessage()).toBe(m2);
     });
 

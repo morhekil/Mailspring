@@ -1,5 +1,5 @@
 import React from 'react';
-import { localized, DateUtils, Thread } from 'mailspring-exports';
+import { localized, DateUtils, Thread, Message } from 'mailspring-exports';
 import { ScrollRegionTooltipComponentProps } from 'mailspring-component-kit';
 import ThreadListStore from './thread-list-store';
 
@@ -9,9 +9,11 @@ function indexFor({ viewportCenter, totalHeight }: ScrollRegionTooltipComponentP
 
 const ThreadListScrollTooltip: React.FC<ScrollRegionTooltipComponentProps> = (props) => {
   const idx = indexFor(props);
-  const item = ThreadListStore.dataSource().get(idx) as Thread | undefined;
+  const item = ThreadListStore.dataSource().get(idx) as Thread | Message | undefined;
   const content = item
-    ? DateUtils.shortTimeString(item.lastMessageReceivedTimestamp)
+    ? DateUtils.shortTimeString(
+        item instanceof Message ? item.date : item.lastMessageReceivedTimestamp
+      )
     : localized('Loading...');
   return <div className="scroll-tooltip">{content}</div>;
 };

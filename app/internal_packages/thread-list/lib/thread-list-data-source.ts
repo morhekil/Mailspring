@@ -91,24 +91,28 @@ const _flatMapJoiningMessages = ($threadsResultSet) => {
   );
 };
 
+type Row = Thread | Message;
+
 class ThreadListDataSource extends ObservableListDataSource {
   private pendingReveal?: {
     id: string;
-    query: ModelQuery<Thread> | ModelQuery<Thread[]>;
+    query: ModelQuery<Row> | ModelQuery<Row[]>;
     stillFocused: () => boolean;
   };
   private revealVersion = 0;
 
-  constructor(private readonly subscription: MutableQuerySubscription<Thread>) {
+  constructor(private readonly subscription: MutableQuerySubscription<Row>) {
     let $resultSetObservable = Rx.Observable.fromNamedQuerySubscription(
       'thread-list',
       subscription
     );
-    $resultSetObservable = _flatMapJoiningMessages($resultSetObservable);
+    if (subscription.query()?.objectClass() !== Message.name) {
+      $resultSetObservable = _flatMapJoiningMessages($resultSetObservable);
+    }
     super($resultSetObservable, subscription.replaceRange.bind(subscription));
   }
 
-  replaceQuery(query: ModelQuery<Thread[]>) {
+  replaceQuery(query: ModelQuery<Row[]>) {
     this.cancelPendingReveal();
     const { offset, limit } = this.subscription.query().range();
     this.subscription.replaceQuery(query.offset(offset).limit(limit));
@@ -138,7 +142,7 @@ class ThreadListDataSource extends ObservableListDataSource {
     this.pendingReveal = { id, stillFocused, query: this.subscription.query() };
   }
 
-  protected _onResultSetReceived = (next: QueryResultSet<Thread>) => {
+  protected _onResultSetReceived = (next: QueryResultSet<Row>) => {
     const pending = this.pendingReveal;
     if (!pending) {
       return;

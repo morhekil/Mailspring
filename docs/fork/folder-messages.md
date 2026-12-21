@@ -1,0 +1,29 @@
+# Individual messages in folders
+
+Folders and labels show one row per message by default. Five replies in Inbox
+give you five rows. A reply filed only in Sent stays out of Inbox, but you can
+still read it in the conversation. A message in both folders appears once in each.
+
+Rows use the message's own date, sender or recipients, preview and flags. The
+newest message comes first. If you enable **Show starred conversations first**,
+starred messages come first, then the rest. Both groups sort by message date.
+This uses the date stored by Mailspring, which can differ from delivery time.
+
+Click a row or move with the arrow keys. The reading pane opens the conversation,
+expands the chosen message, scrolls to it and outlines it. You can scroll away
+to read the other replies. Reply and forward shortcuts use the chosen message.
+
+Marking a row read, starring it or moving it targets that message. A message
+can have more than one folder or label. The usual Mailsync rules for flags and
+moves across copies of the same message still apply. Search, Unread, Starred
+and sidebar counts keep their existing behavior.
+
+Turn on **Preferences > Mail > Reading > Group messages by conversation in folders**
+to restore one row per conversation.
+
+## Verify
+
+Run `npm run test:e2e -- folder-messages.spec.ts` against an isolated synthetic
+mailbox. The test checks five Inbox rows and two Sent rows in one six-message
+conversation, keyboard navigation, a single-message star action and switching
+back to conversation rows.

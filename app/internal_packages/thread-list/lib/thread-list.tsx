@@ -24,6 +24,7 @@ import {
   FocusedPerspectiveStore,
   FolderSyncProgressStore,
   Thread,
+  Message,
   TaskFactory,
   localized,
 } from 'mailspring-exports';
@@ -122,7 +123,7 @@ class ThreadList extends React.Component<
             scrollTooltipComponent={ThreadListScrollTooltip}
             EmptyComponent={EmptyListState}
             ariaLabel={FocusedPerspectiveStore.current().name || localized('Threads')}
-            ariaLabelForItem={(thread) => threadAriaLabel(thread)}
+            ariaLabelForItem={(thread) => threadAriaLabel(Thread.forListItem(thread))}
             keymapHandlers={{
               'thread-list:select-read': this._onSelectRead,
               'thread-list:select-unread': this._onSelectUnread,
@@ -130,7 +131,7 @@ class ThreadList extends React.Component<
               'thread-list:select-unstarred': this._onSelectUnstarred,
               'thread-list:mark-all-as-read': this._onMarkAllAsRead,
             }}
-            onDoubleClick={(thread) => Actions.popoutThread(thread)}
+            onDoubleClick={(thread) => Actions.popoutThread(Thread.forListItem(thread))}
             onDragItems={this._onDragItems}
             onDragEnd={this._onDragEnd}
           />
@@ -139,7 +140,8 @@ class ThreadList extends React.Component<
     );
   }
 
-  _threadPropsProvider(item: Thread) {
+  _threadPropsProvider(row: Thread | Message) {
+    const item = Thread.forListItem(row);
     let classes = classnames({
       unread: item.unread,
     });
@@ -203,7 +205,7 @@ class ThreadList extends React.Component<
         // TODO this should be grabbed from elsewhere
         const SnoozePopover = require('../../thread-snooze/lib/snooze-popover').default;
 
-        const element = document.querySelector(`[data-item-id="${item.id}"]`);
+        const element = document.querySelector(`[data-item-id="${row.id}"]`);
         const originRect = element.getBoundingClientRect();
         Actions.openPopover(<SnoozePopover threads={[item]} swipeCallback={callback} />, {
           originRect,
@@ -227,16 +229,18 @@ class ThreadList extends React.Component<
       event.preventDefault();
       return;
     }
+    const threads = items.map(Thread.forListItem);
     new ThreadListContextMenu({
-      threadIds: items.map((t) => t.id),
+      threads,
       accountIds: [...new Set(items.map((t) => t.accountId))],
       perspective: FocusedPerspectiveStore.current(),
     }).displayMenu();
   };
 
-  _onDragItems = (event: React.DragEvent, items: Thread[]) => {
+  _onDragItems = (event: React.DragEvent, items: (Thread | Message)[]) => {
     const data = {
-      threadIds: items.map((t) => t.id),
+      threadIds: items.map((item) => (item instanceof Message ? item.threadId : item.id)),
+      messageIds: items.filter((item) => item instanceof Message).map((item) => item.id),
       accountIds: [...new Set(items.map((t) => t.accountId))],
     };
     event.dataTransfer.effectAllowed = 'move';
@@ -318,7 +322,7 @@ class ThreadList extends React.Component<
 
     Actions.queueTask(
       TaskFactory.taskForSettingUnread({
-        threads: items,
+        threads: items.map(Thread.forListItem),
         unread: false,
         source: 'Toolbar Button: Thread List',
       })

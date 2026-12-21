@@ -31,7 +31,7 @@ const SEEN_TUTORIAL_TIPS = [
 // ─── Config & Launch ───────────────────────────────────────────────────────
 
 /** Create an isolated profile with offline accounts and seeded conversations. */
-export function prepareTestConfigDir({ accountCount = 1, threadCount = 36 } = {}): string {
+export function prepareTestConfigDir({ accountCount = 1, threadCount = 36, groupByConversation = undefined } = {}): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mailspring-e2e-'));
   const accounts = syntheticAccounts(accountCount);
   const config = {
@@ -54,6 +54,7 @@ export function prepareTestConfigDir({ accountCount = 1, threadCount = 36 } = {}
         ],
         // Specs that need Markdown turn it on; the rest drive the rich editor.
         composing: { markdown: false },
+        reading: { groupByConversation },
         workspace: { mode: 'split' },
         keymapTemplate: 'Gmail',
         whatsNew: { seen: '2.0' },
@@ -251,6 +252,7 @@ type CapturedTask = {
   starred?: boolean;
   unread?: boolean;
   threadIds?: string[];
+  messageIds?: string[];
   path?: string;
   existingPath?: string;
   folder?: { displayName: string; role: string };
@@ -276,6 +278,7 @@ export async function installTaskCapture(electronApp: ElectronApplication) {
         starred: task.starred,
         unread: task.unread,
         threadIds: task.threadIds,
+        messageIds: task.messageIds,
         path: task.path,
         existingPath: task.existingPath,
         folder: task.folder ? summarize(task.folder) : undefined,

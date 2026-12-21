@@ -8,7 +8,14 @@ import {
   InjectedComponentSet,
 } from 'mailspring-component-kit';
 
-import { localized, FocusedPerspectiveStore, Utils, DateUtils, Thread } from 'mailspring-exports';
+import {
+  localized,
+  FocusedPerspectiveStore,
+  Utils,
+  DateUtils,
+  Thread,
+  Message,
+} from 'mailspring-exports';
 
 import { ThreadArchiveQuickAction, ThreadTrashQuickAction } from './thread-list-quick-actions';
 import ThreadListParticipants from './thread-list-participants';
@@ -242,5 +249,12 @@ const cNarrow = new ListTabular.Column({
   },
 });
 
-export const Narrow = [cNarrow];
-export const Wide = [c1, c2, c3, c4, c5];
+function forListItem(column: InstanceType<typeof ListTabular.Column>) {
+  return new ListTabular.Column({
+    ...column,
+    resolver: (item: Thread | Message) => column.resolver(Thread.forListItem(item)),
+  });
+}
+
+export const Narrow = [cNarrow].map(forListItem);
+export const Wide = [c1, c2, c3, c4, c5].map(forListItem);

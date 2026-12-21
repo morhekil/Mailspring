@@ -146,6 +146,11 @@ export default {
       reading: {
         type: 'object',
         properties: {
+          groupByConversation: {
+            type: 'boolean',
+            default: false,
+            title: localized('Group messages by conversation in folders'),
+          },
           showStarredConversationsFirst: {
             type: 'boolean',
             default: false,

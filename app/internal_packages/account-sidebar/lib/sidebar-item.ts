@@ -327,7 +327,11 @@ export default class SidebarItem {
           if (!jsonData) {
             return;
           }
-          item.perspective.receiveThreadIds(jsonData.threadIds);
+          if (jsonData.messageIds?.length) {
+            item.perspective.receiveMessageIds(jsonData.messageIds);
+          } else {
+            item.perspective.receiveThreadIds(jsonData.threadIds);
+          }
         },
 
         shouldAcceptDrop(item, event) {

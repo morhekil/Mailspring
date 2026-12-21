@@ -1,4 +1,5 @@
 import { Thread } from '../../src/flux/models/thread';
+import { Message } from '../../src/flux/models/message';
 import { Contact } from '../../src/flux/models/contact';
 import FocusedContentStore from '../../src/flux/stores/focused-content-store';
 import FocusedPerspectiveStore from '../../src/flux/stores/focused-perspective-store';
@@ -11,6 +12,16 @@ const testThread = new Thread({ id: '123', accountId: TEST_ACCOUNT_ID });
 
 describe('FocusedContentStore', function () {
   describe('onSetFocus', function () {
+    it('keeps the row id distinct from the conversation when switching between replies', function () {
+      for (const id of ['first', 'second']) {
+        const item = new Message({ id, threadId: testThread.id, accountId: TEST_ACCOUNT_ID });
+        FocusedContentStore._onFocus({ collection: 'thread', item });
+        expect(FocusedContentStore.focusedId('thread')).toBe(id);
+        expect(FocusedContentStore.focused('thread').id).toBe(testThread.id);
+        expect(FocusedContentStore.focused('thread').listMessage).toBe(item);
+      }
+    });
+
     it('should not trigger if the thread is already focused', function () {
       FocusedContentStore._onFocus({ collection: 'thread', item: testThread });
       spyOn(FocusedContentStore, 'triggerAfterAnimationFrame');
