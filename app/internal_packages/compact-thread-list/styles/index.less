@@ -1,0 +1,68 @@
+// Row height of the wide thread list. ThreadList reads this variable at render
+// to lay out its virtualized rows, so line-height below must match it.
+@row: 22px;
+
+mailspring-workspace {
+  --thread-list-item-height-wide: @row;
+}
+
+body .thread-list.thread-list-wide {
+  .list-item {
+    line-height: @row;
+  }
+  .list-column {
+    padding: 0 6px;
+  }
+
+  .thread-icon {
+    width: 18px;
+    height: @row;
+    background-size: 12px;
+    &.thread-icon-star {
+      background-size: 13px;
+    }
+  }
+  .star-button {
+    font-size: 13px;
+  }
+  .mail-important-icon {
+    margin-left: 2px;
+    padding: 0 4px;
+  }
+  .details .thread-icon {
+    margin: 0 4px;
+  }
+
+  .message-count {
+    padding: 0 4px;
+    margin-left: 0.5em;
+    line-height: 16px;
+    font-size: 11px;
+  }
+
+  .mail-label {
+    line-height: 16px;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+
+  .timestamp {
+    min-width: 0;
+  }
+
+  .list-tabular-item .checkmark {
+    padding: 3px 6px;
+  }
+
+  // Hover archive/trash/snooze buttons are drawn at zoom: 0.5, so these sizes are doubled.
+  .list-column-HoverActions .action {
+    height: 40px;
+    margin: 2px 6px 0 6px;
+  }
+}
+
+// The star, attachment and important icons swap backgrounds on hover at 16px.
+body .thread-list.thread-list-wide .list-item:hover .thread-icon-none,
+body .thread-list.thread-list-wide .thread-icon-star:hover {
+  background-size: 13px;
+}

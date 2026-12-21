@@ -1,0 +1,15 @@
+{
+  "name": "compact-thread-list",
+  "version": "1.0.0",
+  "title": "Compact Thread List",
+  "description": "Dense, MailMate-style rows for the single-line thread list. Works with any theme.",
+  "isOptional": true,
+  "syncInit": true,
+  "windowTypes": {
+    "default": true
+  },
+  "engines": {
+    "mailspring": "*"
+  },
+  "license": "GPL-3.0"
+}
