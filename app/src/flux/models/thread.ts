@@ -137,6 +137,38 @@ export class Thread extends ModelWithMetadata {
     return Thread.sortOrderAttribute().descending();
   };
 
+  // List extensions and mail commands consume Threads. Keep the real conversation ID
+  // and retain the row's message separately so actions can target just that message.
+  listMessage?: Message;
+  static forListItem(item: Thread | Message): Thread {
+    if (!(item instanceof Message)) return item;
+    const labels = item.labels?.length
+      ? require('../stores/category-store')
+          .default.categories(item.accountId)
+          .filter(
+            (category: Category) =>
+              category instanceof Label &&
+              Label.namesFor(category).some((name) => item.labels.includes(name))
+          )
+      : [];
+    const thread = new Thread({
+      id: item.threadId,
+      accountId: item.accountId,
+      subject: item.subject,
+      snippet: item.snippet,
+      unread: item.unread,
+      starred: item.starred,
+      attachmentCount: item.files.length,
+      participants: item.isFromMe() ? item.to : item.from,
+      folders: item.categories(),
+      labels,
+      firstMessageTimestamp: item.date,
+      lastMessageReceivedTimestamp: item.date,
+      lastMessageSentTimestamp: item.date,
+    });
+    return Object.assign(thread, { listMessage: item, __messages: [item] });
+  }
+
   public snippet: string;
   public subject: string;
   public unread: boolean;

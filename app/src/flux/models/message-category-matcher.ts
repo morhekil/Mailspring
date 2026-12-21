@@ -4,15 +4,7 @@ import { sqlString } from '../../services/message-address-sql';
 import { Category } from './category';
 import { Folder } from './folder';
 import { Message } from './message';
-
-// Mailsync stores Gmail system labels by their X-GM-LABELS names, even for localized folders.
-const systemLabels = {
-  inbox: '\\Inbox',
-  sent: '\\Sent',
-  important: '\\Important',
-  drafts: '\\Draft',
-  starred: '\\Starred',
-};
+import { Label } from './label';
 
 export class MessageCategoryMatcher extends Matcher {
   private placements: { accountId: string; folderId: string; labels?: string[] }[];
@@ -20,12 +12,12 @@ export class MessageCategoryMatcher extends Matcher {
   constructor(categories: Category[]) {
     super(Message.attributes.folders);
     this.placements = categories.map((category) => {
-      const { accountId, id, role, path } = category;
+      const { accountId, id } = category;
       if (category instanceof Folder) return { accountId, folderId: id };
       return {
         accountId,
         folderId: CategoryStore.getAllMailCategory(accountId)?.id,
-        labels: [path, systemLabels[role]].filter(Boolean),
+        labels: Label.namesFor(category),
       };
     });
   }

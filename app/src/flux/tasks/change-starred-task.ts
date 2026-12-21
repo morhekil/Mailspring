@@ -47,8 +47,8 @@ export class ChangeStarredTask extends ChangeMailTask {
   }
 
   willBeQueued() {
-    if (this.threadIds.length === 0) {
-      throw new Error('ChangeStarredTask: You must provide a `threads` Array of models or IDs.');
+    if (this.numberOfImpactedItems() === 0) {
+      throw new Error('ChangeStarredTask: You must provide threads or messages.');
     }
     super.willBeQueued();
   }

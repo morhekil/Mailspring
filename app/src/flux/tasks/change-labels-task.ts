@@ -100,9 +100,6 @@ export class ChangeLabelsTask extends ChangeMailTask {
   }
 
   willBeQueued() {
-    if (this.messageIds.length) {
-      throw new Error('ChangeLabelsTask: Changing individual message labels is unsupported');
-    }
     if (!this.labelsToAdd) {
       throw new Error(`Assertion Failure: ChangeLabelsTask requires labelsToAdd`);
     }

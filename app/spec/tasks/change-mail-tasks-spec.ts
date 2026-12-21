@@ -1,6 +1,9 @@
 import {
   ChangeFolderTask,
   ChangeLabelsTask,
+  ChangeStarredTask,
+  ChangeUnreadTask,
+  Message,
   SyncbackEventTask,
   CategoryStore,
   Thread,
@@ -43,6 +46,47 @@ function makeEvent(overrides: Partial<MailspringEvent> = {}): MailspringEvent {
 // ---------------------------------------------------------------------------
 // ChangeFolderTask
 // ---------------------------------------------------------------------------
+
+describe('Individual folder rows', function () {
+  it('targets the selected messages through queueing, serialization and undo', function () {
+    spyOn(CategoryStore, 'byId').andReturn(makeFolder('in', 'inbox'));
+    const messages = ['first', 'second'].map(
+      (id) =>
+        new Message({
+          id,
+          threadId: 'shared',
+          accountId: TEST_ACCOUNT_ID,
+          subject: id,
+          date: new Date(),
+        })
+    );
+    const threads = messages.map(Thread.forListItem);
+    expect(threads[0].id).toBe('shared');
+    expect(threads[0].subject).toBe('first');
+    expect(threads[0].lastMessageReceivedTimestamp).toEqual(messages[0].date);
+    const tasks = [
+      new ChangeUnreadTask({ threads, unread: false }),
+      new ChangeStarredTask({ threads, starred: true }),
+      new ChangeLabelsTask({
+        threads,
+        labelsToAdd: [],
+        labelsToRemove: [makeLabel('in', 'inbox')],
+      }),
+      new ChangeFolderTask({
+        threads,
+        folder: makeFolder('archive', 'archive'),
+        sourceFolderIds: ['in'],
+      }),
+    ];
+    for (const task of tasks) {
+      task.willBeQueued();
+      expect(task.threadIds).toEqual([]);
+      expect(task.toJSON().threadIds).toBeUndefined();
+      expect(task.toJSON().messageIds).toEqual(['first', 'second']);
+      expect(task.createUndoTask().toJSON().messageIds).toEqual(['first', 'second']);
+    }
+  });
+});
 
 describe('ChangeFolderTask', function () {
   let inbox: Folder;
@@ -551,8 +595,9 @@ describe('ChangeLabelsTask', function () {
   });
 
   describe('willBeQueued()', function () {
-    it('throws when messageIds are provided (individual message labels unsupported)', function () {
+    it('rejects ambiguous targets containing both message and thread ids', function () {
       const task = new ChangeLabelsTask({
+        threadIds: ['t1'],
         messageIds: ['m1'],
         labelsToAdd: [workLabel],
         labelsToRemove: [],

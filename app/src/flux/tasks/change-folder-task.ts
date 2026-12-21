@@ -92,7 +92,7 @@ export class ChangeFolderTask extends ChangeMailTask {
     );
 
     for (const thread of data.threads || []) {
-      this._foldersAtCreation[thread.id] = (thread.folders || []).filter(
+      this._foldersAtCreation[thread.listMessage?.id || thread.id] = (thread.folders || []).filter(
         (f) => f instanceof Folder
       );
     }

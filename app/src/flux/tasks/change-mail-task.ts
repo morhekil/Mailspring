@@ -51,13 +51,30 @@ export class ChangeMailTask extends Task {
   } = {}) {
     super(rest);
 
-    this.threadIds = this.threadIds || threads.map((i) => i.id);
-    this.messageIds = this.messageIds || messages.map((i) => i.id);
+    this.threadIds = this.threadIds || threads.filter((t) => !t.listMessage).map((t) => t.id);
+    this.messageIds = this.messageIds || [
+      ...messages.map((m) => m.id),
+      ...threads.filter((t) => t.listMessage).map((t) => t.listMessage.id),
+    ];
     this.accountId =
       this.accountId || (threads[0] || messages[0] || { accountId: undefined }).accountId;
 
     // Set canBeUndone after super() so a subclass constructor can still override it.
     this.canBeUndone = canBeUndone !== undefined ? canBeUndone : true;
+  }
+
+  toJSON() {
+    const json = super.toJSON();
+    // Mailsync's inflateMessages chooses threadIds whenever the key exists, even if empty.
+    if (this.messageIds.length && !this.threadIds.length) delete json.threadIds;
+    return json;
+  }
+
+  willBeQueued() {
+    if (this.threadIds.length && this.messageIds.length) {
+      throw new Error('A mail task cannot target both messages and threads.');
+    }
+    super.willBeQueued();
   }
 
   // Task lifecycle
