@@ -265,7 +265,28 @@ describe('MessageStore', function () {
       });
 
       afterEach(function () {
-        MessageStore._keptUnreadThreadIds.clear();
+        MessageStore._keptUnreadIds.clear();
+      });
+
+      it('reveals an older folder row and marks only the reply still selected after the delay', function () {
+        const first = new Message({ ...testMessage1, threadId: 'shared', unread: true });
+        const second = new Message({ ...testMessage2, threadId: 'shared', unread: true });
+        this.focus = Thread.forListItem(first);
+        MessageStore._onApplyFocusChange();
+        expect(MessageStore.itemsExpandedState().a).toBeTruthy();
+        expect(MessageStore.selectedMessageId()).toBe('a');
+        advanceClock(400);
+        this.focus = Thread.forListItem(second);
+        MessageStore._onApplyFocusChange();
+        expect(MessageStore.selectedMessageId()).toBe('b');
+        expect(MessageStore.items().map((item) => item.id)).toEqual(['a', 'b']);
+        expect((DatabaseStore.findAll as jasmine.Spy).callCount).toBe(1);
+        advanceClock(300);
+        expect(Actions.queueTask).not.toHaveBeenCalled();
+        advanceClock(400);
+        const task = (Actions.queueTask as jasmine.Spy).mostRecentCall.args[0];
+        expect(task.messageIds).toEqual(['b']);
+        expect(task.threadIds).toEqual([]);
       });
 
       it('should queue a task to mark the thread as read', function () {

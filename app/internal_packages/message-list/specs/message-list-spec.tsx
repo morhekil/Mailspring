@@ -189,6 +189,22 @@ describe('MessageList', function () {
       expect(items.length).toBe(5);
     });
 
+    it('reveals the selected reply and makes it the keyboard and reply target', function () {
+      const region = this.messageList._messageWrapEl;
+      spyOn(region, 'scrollTo');
+      this.messageList.setState({
+        selectedMessageId: m2.id,
+        messagesExpandedState: { [m2.id]: 'default', [m5.id]: 'default' },
+      });
+      const current = ReactDOM.findDOMNode(this.messageList).querySelector('[aria-current="true"]');
+      expect(current).toBe(
+        ReactDOM.findDOMNode(this.messageList).querySelectorAll('[role="listitem"]')[1]
+      );
+      expect(current.tabIndex).toBe(0);
+      expect(region.scrollTo).toHaveBeenCalled();
+      expect(this.messageList._actionMessage()).toBe(m2);
+    });
+
     it('renders the correct number of expanded messages', function () {
       const msgs = ReactTestUtils.scryRenderedDOMComponentsWithClass(
         this.messageList,

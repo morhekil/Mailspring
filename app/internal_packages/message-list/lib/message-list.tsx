@@ -54,6 +54,7 @@ interface MessageListState {
   loading: boolean;
   minified: boolean;
   focusedMessageIndex: number;
+  selectedMessageId?: string;
 }
 
 const { Menu, MenuItem } = require('@electron/remote');
@@ -86,14 +87,33 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
   componentDidMount() {
     this._unsubscribers = [];
     this._unsubscribers.push(MessageStore.listen(this._onChange));
+    this._revealSelection();
   }
 
   shouldComponentUpdate(nextProps: Record<string, unknown>, nextState: MessageListState) {
     return !Utils.isEqualReact(nextProps, this.props) || !Utils.isEqualReact(nextState, this.state);
   }
 
-  componentDidUpdate() {
-    // cannot remove
+  componentDidUpdate(_props, previous: MessageListState) {
+    if (previous.selectedMessageId !== this.state.selectedMessageId || previous.loading) {
+      this._revealSelection();
+    }
+  }
+
+  _revealSelection() {
+    if (!this.state.selectedMessageId || this.state.loading) return;
+    const selected = this._messageListEl?.querySelector<HTMLElement>(
+      ':scope > [aria-current="true"]'
+    );
+    if (!selected) return;
+    // Leave keyboard focus in the folder so the next arrow key still changes rows.
+    const items = this._messageListEl.querySelectorAll(':scope > [role="listitem"]');
+    const index = Array.from(items).indexOf(selected);
+    this.setState({ focusedMessageIndex: index });
+    this._messageWrapEl.scrollTo(selected, {
+      position: ScrollRegion.ScrollPosition.Top,
+      settle: true,
+    });
   }
 
   componentWillUnmount() {
@@ -107,14 +127,14 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
       'core:reply': () =>
         Actions.composeReply({
           thread: this.state.currentThread,
-          message: this._lastMessage(),
+          message: this._actionMessage(),
           type: 'reply',
           behavior: 'prefer-existing',
         }),
       'core:reply-all': () =>
         Actions.composeReply({
           thread: this.state.currentThread,
-          message: this._lastMessage(),
+          message: this._actionMessage(),
           type: 'reply-all',
           behavior: 'prefer-existing',
         }),
@@ -143,12 +163,12 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
     }
     Actions.composeForward({
       thread: this.state.currentThread,
-      message: this._lastMessage(),
+      message: this._actionMessage(),
     });
   };
 
   _onForwardAsAttachment = async () => {
-    const message = this._lastMessage();
+    const message = this._actionMessage();
     if (!message || !this.state.currentThread) {
       return;
     }
@@ -186,7 +206,7 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
   };
 
   _onSaveAsEml = () => {
-    const message = this._lastMessage();
+    const message = this._actionMessage();
     if (!message) {
       return;
     }
@@ -206,14 +226,18 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
     );
   };
 
-  _lastMessage() {
-    return (this.state.messages || []).filter((m) => !m.draft).pop();
+  _actionMessage() {
+    const messages = this.state.messages || [];
+    return (
+      messages.find((m) => m.id === this.state.selectedMessageId) ||
+      messages.filter((m) => !m.draft).pop()
+    );
   }
 
   // Returns either "reply" or "reply-all"
   _replyType() {
     const defaultReplyType = AppEnv.config.get(PREF_REPLY_TYPE);
-    const lastMessage = this._lastMessage();
+    const lastMessage = this._actionMessage();
     if (!lastMessage) {
       return 'reply';
     }
@@ -257,7 +281,7 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
     }
     Actions.composeReply({
       thread: this.state.currentThread,
-      message: this._lastMessage(),
+      message: this._actionMessage(),
       type: this._replyType(),
       behavior: 'prefer-existing-if-pristine',
     });
@@ -355,6 +379,7 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
       elements.push(
         <div
           key={message.id}
+          aria-current={message.id === this.state.selectedMessageId || undefined}
           role="listitem"
           tabIndex={isFocused ? 0 : -1}
           aria-label={ariaLabel}
@@ -498,6 +523,7 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
       canCollapse: MessageStore.items().length > 1,
       hasCollapsedItems: MessageStore.hasCollapsedItems(),
       currentThread: MessageStore.thread(),
+      selectedMessageId: MessageStore.selectedMessageId(),
       loading: MessageStore.itemsLoading(),
     };
   }

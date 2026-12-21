@@ -21,13 +21,14 @@ class _MessageStore extends MailspringStore {
   _showingHiddenItems = false;
   _items?: Message[];
   _thread?: Thread;
+  _selectedMessage?: Message;
   _itemsExpanded: { [messageId: string]: 'explicit' | 'default' };
   _itemsLoading: boolean;
-  _lastMarkedAsReadThreadId?: string;
+  _lastMarkedAsReadId?: string;
   _threadFocusedAutomatically = false;
-  // Threads the user marked unread. One stays unread when auto-advance opens it, and opening it
+  // Items the user marked unread. One stays unread when auto-advance opens it, and opening it
   // yourself marks it read as usual.
-  _keptUnreadThreadIds = new Set<string>();
+  _keptUnreadIds = new Set<string>();
   _onFocusChangedTimer?: NodeJS.Timeout;
 
   constructor() {
@@ -53,6 +54,10 @@ class _MessageStore extends MailspringStore {
         roles.length > 0 && roles.every((r) => FolderNamesHiddenByDefault.includes(r));
       return viewingHiddenCategory ? anyHidden || item.draft : !allHidden;
     });
+  }
+
+  selectedMessageId() {
+    return this._selectedMessage?.id;
   }
 
   threadId() {
@@ -107,6 +112,7 @@ class _MessageStore extends MailspringStore {
     this._itemsLoading = false;
     this._showingHiddenItems = false;
     this._thread = null;
+    this._selectedMessage = null;
   }
 
   _registerListeners() {
@@ -194,11 +200,20 @@ class _MessageStore extends MailspringStore {
   _onApplyFocusChange() {
     const focused = FocusedContentStore.focused('thread') as Thread;
     if (focused === null) {
-      this._lastMarkedAsReadThreadId = null;
+      this._lastMarkedAsReadId = null;
     }
 
-    // if we already match the desired state, no need to trigger
+    const previousMessageId = this.selectedMessageId();
+    this._selectedMessage = focused?.listMessage;
     if (this.threadId() === (focused || {}).id) {
+      if (previousMessageId !== this.selectedMessageId()) {
+        this._threadFocusedAutomatically = FocusedContentStore.didFocusAutomatically('thread');
+        const selected = this._items.find((item) => item.id === this.selectedMessageId());
+        if (selected) this._expandItem(selected);
+        if (!this._itemsLoading) this._markAsRead();
+        this.trigger();
+        return;
+      }
       // The user chose the thread auto-advance opened, so treat it as opened by them.
       if (
         this._threadFocusedAutomatically &&
@@ -232,45 +247,41 @@ class _MessageStore extends MailspringStore {
     const tasks = Array.isArray(taskOrTasks) ? taskOrTasks : [taskOrTasks];
     for (const task of tasks) {
       if (!(task instanceof ChangeUnreadTask)) continue;
-      for (const threadId of task.threadIds || []) {
+      for (const id of [...task.threadIds, ...task.messageIds]) {
         if (!task.unread) {
-          this._keptUnreadThreadIds.delete(threadId);
+          this._keptUnreadIds.delete(id);
         } else if (task.canBeUndone) {
           // Changes the app makes by itself, like unsnoozing, can't be undone.
-          this._keptUnreadThreadIds.add(threadId);
+          this._keptUnreadIds.add(id);
         }
       }
     }
   }
 
   _markAsRead() {
-    // Mark the thread as read if necessary. Make sure it's still the
-    // current thread after the timeout.
+    // Only mark the selected row read if it is still displayed after the delay.
     //
     // Override canBeUndone to return false so that we don't see undo
     // prompts (since this is a passive action vs. a user-triggered
     // action.)
     if (!this._thread) return;
-    if (this._lastMarkedAsReadThreadId === this._thread.id) return;
-    if (
-      this._thread.unread &&
-      this._threadFocusedAutomatically &&
-      this._keptUnreadThreadIds.has(this._thread.id)
-    ) {
+    const target = this._selectedMessage || this._thread;
+    if (this._lastMarkedAsReadId === target.id) return;
+    if (target.unread && this._threadFocusedAutomatically && this._keptUnreadIds.has(target.id)) {
       return;
     }
-    this._lastMarkedAsReadThreadId = this._thread.id;
+    this._lastMarkedAsReadId = target.id;
 
-    if (this._thread.unread) {
+    if (target.unread) {
       const markAsReadDelay = AppEnv.config.get('core.reading.markAsReadDelay');
-      const markAsReadId = this._thread.id;
       if (markAsReadDelay < 0) return;
 
       setTimeout(() => {
-        if (markAsReadId !== this.threadId() || !this._thread.unread) return;
+        const current = this._selectedMessage || this._thread;
+        if (target.id !== current?.id || !current.unread) return;
         Actions.queueTask(
           TaskFactory.taskForInvertingUnread({
-            threads: [this._thread],
+            threads: [Thread.forListItem(current)],
             source: 'Thread Selected',
             canBeUndone: false,
           })
@@ -370,7 +381,7 @@ class _MessageStore extends MailspringStore {
     }
   }
 
-  // Expand all unread messages, all drafts, and the last message
+  // Always reveal the chosen row, even inside a bundle of older read messages.
   _expandItemsToDefault() {
     const visibleItems = this.items();
     let lastDraftIdx = -1;
@@ -383,7 +394,12 @@ class _MessageStore extends MailspringStore {
 
     for (let idx = 0; idx < visibleItems.length; idx++) {
       const item = visibleItems[idx];
-      if (item.unread || idx === lastDraftIdx || idx === visibleItems.length - 1) {
+      if (
+        item.id === this.selectedMessageId() ||
+        item.unread ||
+        idx === lastDraftIdx ||
+        idx === visibleItems.length - 1
+      ) {
         this._itemsExpanded[item.id] = 'default';
       }
     }
