@@ -240,6 +240,63 @@ describe('MailboxPerspective', function mailboxPerspective() {
       expect(ids([inbox], 0, 1)).toEqual(['old']);
     });
 
+    it('bounds placement checks for an All Inboxes page as a message moves out and back', () => {
+      db.exec(`
+        CREATE INDEX MessageListDateIndex ON Message (accountId, date DESC);
+        WITH RECURSIVE older(n) AS (
+          VALUES(1) UNION ALL SELECT n + 1 FROM older WHERE n < 2000
+        )
+        INSERT INTO Message
+          SELECT 'older-' || n, 'a1', 'one', -n, 0, 0, '{"folders":{"inbox":0}}' FROM older;
+      `);
+      let visibilityChecks = 0;
+      db.function('json_array_length', (_data, _path) => {
+        visibilityChecks += 1;
+        return null;
+      });
+
+      expect(ids([inbox, other], 1, 2)).toEqual(['reply', 'middle']);
+      db.exec(`UPDATE Message SET data = '{"folders":{"trash":0}}' WHERE id = 'reply'`);
+      expect(ids([inbox, other], 1, 2)).toEqual(['middle', 'old']);
+      db.exec(`UPDATE Message SET data = '{"folders":{"inbox":0}}' WHERE id = 'reply'`);
+      expect(ids([inbox, other], 1, 2)).toEqual(['reply', 'middle']);
+      expect(visibilityChecks).toBeLessThan(60);
+    });
+
+    it('pages starred, ordinary, and legacy null flags in order without checking every placement', () => {
+      AppEnv.config.set('core.reading.showStarredConversationsFirst', true);
+      db.exec(`
+        CREATE INDEX MessageListDateIndex ON Message (accountId, date DESC);
+        WITH RECURSIVE older(n) AS (
+          VALUES(1) UNION ALL SELECT n + 1 FROM older WHERE n < 2000
+        )
+        INSERT INTO Message
+          SELECT 'older-' || n, 'a1', 'one', -n, 0, 0, '{"folders":{"inbox":0}}' FROM older;
+        INSERT INTO Message VALUES
+          ('ties', 'a2', 'two', 1, 1, 0, '{"folders":{"other":2}}'),
+          ('first', 'a2', 'two', 1, 2, 0, '{"folders":{"other":2}}'),
+          ('null', 'a2', 'two', 20, NULL, 0, '{"folders":{"other":0}}'),
+          ('negative', 'a1', 'one', 20, -1, 0, '{"folders":{"inbox":0}}'),
+          ('outside', 'a3', 'three', 20, 3, 0, '{"folders":{"inbox":2}}');
+      `);
+      let visibilityChecks = 0;
+      db.function('json_array_length', (_data, _path) => {
+        visibilityChecks += 1;
+        return null;
+      });
+
+      expect(ids([inbox, other], 0, 4)).toEqual(['first', 'old', 'ties', 'other']);
+      db.exec(`UPDATE Message SET data = '{"folders":{"trash":0}}' WHERE id = 'old'`);
+      expect(ids([inbox, other], 1, 3)).toEqual(['ties', 'other', 'reply']);
+      db.exec(`UPDATE Message SET data = '{"folders":{"inbox":2}}' WHERE id = 'old'`);
+      expect(ids([inbox, other], 1, 3)).toEqual(['old', 'ties', 'other']);
+      db.exec('UPDATE Message SET starred = 0 WHERE starred > 0');
+      expect(ids([inbox, other], 1, 3)).toEqual(['reply', 'middle', 'first']);
+      expect(visibilityChecks).toBeLessThan(100);
+
+      expect(ids([inbox, other], 2006, 2)).toEqual(['negative', 'null']);
+    });
+
     it('matches live placement changes including zero flags and keeps virtual views separate', () => {
       const matchers = MailboxPerspective.forCategory(inbox).folderMessagesQuery().matchers();
       const message = new Message({

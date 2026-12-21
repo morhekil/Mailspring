@@ -24,7 +24,7 @@ export interface MultiselectListProps extends ListTabularProps {
   };
   ariaLabel?: string;
   ariaLabelForItem?: (item: any) => string;
-  onFocusItem?: (item: any) => void;
+  onFocusItem?: (item: any, usingClick?: boolean) => void;
   onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
   onDragItems?: (event: React.DragEvent, items: any) => void;
   onSetCursorPosition?: (item: any) => void;

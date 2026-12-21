@@ -8,7 +8,7 @@ import { MultiselectListProps } from './multiselect-list';
  */
 export default class MultiselectSplitInteractionHandler {
   props: MultiselectListProps;
-  onFocusItem: (item: any) => void;
+  onFocusItem: MultiselectListProps['onFocusItem'];
   onSetCursorPosition: (item: any) => void;
 
   constructor(props: MultiselectListProps) {
@@ -34,7 +34,7 @@ export default class MultiselectSplitInteractionHandler {
   }
 
   onClick = (item: any) => {
-    this.onFocusItem(item);
+    this.onFocusItem(item, true);
     this.props.dataSource.selection.clear();
     this._checkSelectionAndFocusConsistency();
   };

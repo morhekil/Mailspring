@@ -157,12 +157,18 @@ class FocusedContentStore extends MailspringStore {
       throw new Error('focus() requires a collection');
     }
 
-    // same item
+    const change = { impactsCollection: (c: string) => c === collection, usingClick, automatic };
+
     if (item && this._focused[collection] && this._focused[collection].id === item.id) {
-      // Choosing the item the app focused for you makes it your choice.
-      if (!automatic && this._focusedAutomatically[collection]) {
+      // A click can confirm a row the keyboard or auto-advance just selected.
+      if (
+        !automatic &&
+        (this._focusedAutomatically[collection] ||
+          (usingClick && !this._focusedUsingClick[collection]))
+      ) {
+        this._focusedUsingClick[collection] = usingClick;
         this._focusedAutomatically[collection] = false;
-        this.triggerAfterAnimationFrame({ impactsCollection: (c) => c === collection });
+        this.triggerAfterAnimationFrame(change);
       }
       return;
     }
@@ -178,7 +184,7 @@ class FocusedContentStore extends MailspringStore {
     if (item) {
       this._keyboardCursor[collection] = item;
     }
-    this.triggerAfterAnimationFrame({ impactsCollection: (c) => c === collection });
+    this.triggerAfterAnimationFrame(change);
   };
 
   _onWorkspaceChange = () => {

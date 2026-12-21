@@ -6,6 +6,7 @@ import FocusedContentStore from '../../src/flux/stores/focused-content-store';
 import FocusedPerspectiveStore from '../../src/flux/stores/focused-perspective-store';
 import { MessageStore } from '../../src/flux/stores/message-store';
 import DatabaseStore from '../../src/flux/stores/database-store';
+import { DatabaseChangeRecord } from '../../src/flux/stores/database-change-record';
 import { ChangeUnreadTask } from '../../src/flux/tasks/change-unread-task';
 import CategoryStore from '../../src/flux/stores/category-store';
 import * as Actions from '../../src/flux/actions';
@@ -61,6 +62,35 @@ describe('MessageStore', function () {
       }));
 
     describe('if a change has happened in the last 100ms', function () {
+      it('applies a click immediately and cancels pending keyboard focus', function () {
+        const threadChanged = { impactsCollection: (collection) => collection === 'thread' };
+        FocusedContentStore.trigger(threadChanged);
+        advanceClock(50);
+        FocusedContentStore.trigger(threadChanged);
+        expect((MessageStore._onApplyFocusChange as jasmine.Spy).callCount).toBe(1);
+
+        spyOn(FocusedContentStore, 'didFocusUsingClick').andReturn(true);
+        FocusedContentStore.trigger({ ...threadChanged, usingClick: true });
+        expect((MessageStore._onApplyFocusChange as jasmine.Spy).callCount).toBe(2);
+        advanceClock(100);
+        expect((MessageStore._onApplyFocusChange as jasmine.Spy).callCount).toBe(2);
+      });
+
+      it('opens an automatic replacement immediately while keyboard focus is pending', function () {
+        const threadChanged = { impactsCollection: (collection) => collection === 'thread' };
+        FocusedContentStore.trigger(threadChanged);
+        advanceClock(50);
+        FocusedContentStore.trigger(threadChanged);
+        const applyFocus = MessageStore._onApplyFocusChange as jasmine.Spy;
+        expect(applyFocus.callCount).toBe(1);
+
+        spyOn(FocusedContentStore, 'didFocusAutomatically').andReturn(true);
+        FocusedContentStore.trigger({ ...threadChanged, automatic: true });
+        expect(applyFocus.callCount).toBe(2);
+        advanceClock(100);
+        expect(applyFocus.callCount).toBe(2);
+      });
+
       it('should not apply immediately', function () {
         const noop = () => {};
         MessageStore._onFocusChangedTimer = setTimeout(noop, 100);
@@ -403,6 +433,108 @@ describe('MessageStore', function () {
         advanceClock(1000);
         expect(Actions.queueTask).toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('loading the displayed conversation', function () {
+    let focused: Thread;
+    let pending: ((messages: Message[]) => void)[];
+
+    beforeEach(function () {
+      MessageStore._setStoreDefaults();
+      focused = testThread;
+      pending = [];
+      spyOn(FocusedContentStore, 'focused').andCallFake(() => focused);
+      spyOn(DatabaseStore, 'findAll').andCallFake(() => ({
+        include() {
+          return this;
+        },
+        where() {
+          return this;
+        },
+        then(callback) {
+          return new Promise<Message[]>((resolve) => pending.push(resolve)).then(callback);
+        },
+      }));
+    });
+
+    afterEach(function () {
+      MessageStore._setStoreDefaults();
+    });
+
+    it('reads bodies once for the message and thread changes streamed together', async function () {
+      MessageStore._onApplyFocusChange();
+      pending[0]([testMessage1]);
+      await Promise.resolve();
+
+      const changedMessage = new Message({
+        ...testMessage1,
+        threadId: testThread.id,
+        body: 'Moved',
+      });
+      const changedThread = new Thread({ ...testThread, subject: 'Updated conversation' });
+      MessageStore._onDataChanged(
+        new DatabaseChangeRecord({
+          type: 'persist',
+          objectClass: 'Message',
+          objects: [changedMessage],
+          objectsRawJSON: [],
+        })
+      );
+      MessageStore._onDataChanged(
+        new DatabaseChangeRecord({
+          type: 'persist',
+          objectClass: 'Thread',
+          objects: [changedThread],
+          objectsRawJSON: [],
+        })
+      );
+      await Promise.resolve();
+      pending.slice(1).forEach((resolve) => resolve([changedMessage]));
+      await Promise.resolve();
+
+      expect(pending.length).toBe(2);
+      expect(MessageStore.thread()).toBe(changedThread);
+      expect(MessageStore.items()).toEqual([changedMessage]);
+    });
+
+    it('ignores the first load when the reader returns to the same conversation', async function () {
+      MessageStore._onApplyFocusChange();
+      focused = new Thread({ ...testThread, id: 'other' });
+      MessageStore._onApplyFocusChange();
+      focused = testThread;
+      MessageStore._onApplyFocusChange();
+
+      pending[2]([testMessage2]);
+      await Promise.resolve();
+      pending[1]([testMessage3]);
+      pending[0]([testMessage1]);
+      await Promise.resolve();
+
+      expect(MessageStore.items()).toEqual([testMessage2]);
+      expect(MessageStore.itemsLoading()).toBe(false);
+    });
+
+    it('keeps loading if a sync delta has already superseded the pending result', async function () {
+      MessageStore._onApplyFocusChange();
+      pending[0]([testMessage1]);
+      MessageStore._onDataChanged(
+        new DatabaseChangeRecord({
+          type: 'persist',
+          objectClass: 'Thread',
+          objects: [testThread],
+          objectsRawJSON: [],
+        })
+      );
+      await Promise.resolve();
+
+      expect(MessageStore.itemsLoading()).toBe(true);
+      expect(MessageStore.items()).toEqual([]);
+
+      pending[1]([testMessage2]);
+      await Promise.resolve();
+      expect(MessageStore.items()).toEqual([testMessage2]);
+      expect(MessageStore.itemsLoading()).toBe(false);
     });
   });
 

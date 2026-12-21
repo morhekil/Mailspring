@@ -71,7 +71,7 @@ describe('MultiselectListInteractionHandler', function () {
   describe('onClick', () =>
     it('should focus list items', function () {
       this.handler.onClick(this.item);
-      expect(this.onFocusItem).toHaveBeenCalledWith(this.item);
+      expect(this.onFocusItem).toHaveBeenCalledWith(this.item, true);
     }));
 
   describe('onMetaClick', function () {

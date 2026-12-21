@@ -106,10 +106,14 @@ class ThreadListDataSource extends ObservableListDataSource {
       'thread-list',
       subscription
     );
-    if (subscription.query()?.objectClass() !== Message.name) {
+    const showsIndividualMessages = subscription.query()?.objectClass() === Message.name;
+    if (!showsIndividualMessages) {
       $resultSetObservable = _flatMapJoiningMessages($resultSetObservable);
     }
-    super($resultSetObservable, subscription.replaceRange.bind(subscription));
+    // Keep four preceding pages available when scrolling individual messages back up.
+    super($resultSetObservable, (range) =>
+      subscription.replaceRange(range, showsIndividualMessages ? 200 : 0)
+    );
   }
 
   replaceQuery(query: ModelQuery<Row[]>) {

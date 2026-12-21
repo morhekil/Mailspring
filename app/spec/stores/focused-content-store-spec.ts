@@ -46,10 +46,14 @@ describe('FocusedContentStore', function () {
     it('should remember whether the app moved the focus or the user chose the item', function () {
       const otherThread = new Thread({ id: '456', accountId: TEST_ACCOUNT_ID });
       FocusedContentStore._onFocus({ collection: 'thread', item: null });
+      spyOn(FocusedContentStore, 'triggerAfterAnimationFrame');
+      const trigger = FocusedContentStore.triggerAfterAnimationFrame as jasmine.Spy;
       FocusedContentStore._onFocus({ collection: 'thread', item: testThread, automatic: true });
       expect(FocusedContentStore.didFocusAutomatically('thread')).toBe(true);
+      expect(trigger.mostRecentCall.args[0].automatic).toBe(true);
       FocusedContentStore._onFocus({ collection: 'thread', item: otherThread });
       expect(FocusedContentStore.didFocusAutomatically('thread')).toBe(false);
+      expect(trigger.mostRecentCall.args[0].automatic).toBeUndefined();
     });
 
     it('should treat an item the app focused as chosen when it is focused again', function () {
@@ -59,6 +63,18 @@ describe('FocusedContentStore', function () {
       FocusedContentStore._onFocus({ collection: 'thread', item: testThread });
       expect(FocusedContentStore.didFocusAutomatically('thread')).toBe(false);
       expect(FocusedContentStore.triggerAfterAnimationFrame).toHaveBeenCalled();
+    });
+
+    it('reports a click on the keyboard-selected row so the reader can open it immediately', function () {
+      FocusedContentStore._onFocus({ collection: 'thread', item: null });
+      FocusedContentStore._onFocus({ collection: 'thread', item: testThread });
+      spyOn(FocusedContentStore, 'triggerAfterAnimationFrame');
+
+      FocusedContentStore._onFocus({ collection: 'thread', item: testThread, usingClick: true });
+
+      expect(FocusedContentStore.didFocusUsingClick('thread')).toBe(true);
+      const trigger = FocusedContentStore.triggerAfterAnimationFrame as jasmine.Spy;
+      expect(trigger.mostRecentCall.args[0].usingClick).toBe(true);
     });
   });
 

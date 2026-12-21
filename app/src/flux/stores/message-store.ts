@@ -33,6 +33,8 @@ class _MessageStore extends MailspringStore {
   // yourself marks it read as usual.
   _keptUnreadIds = new Set<string>();
   _onFocusChangedTimer?: NodeJS.Timeout;
+  private _loadId = 0;
+  private _refreshScheduled = false;
 
   constructor() {
     super();
@@ -167,20 +169,34 @@ class _MessageStore extends MailspringStore {
         }
       }
 
-      this._fetchFromCache();
+      this._scheduleRefresh();
     }
 
     if (change.objectClass === Thread.name) {
       const updatedThread = change.objects.find((t) => t.id === this._thread.id);
       if (updatedThread) {
         this._thread = updatedThread;
-        this._fetchFromCache();
+        this._scheduleRefresh();
       }
     }
   }
 
-  _onFocusChanged(change: { impactsCollection: (collection: string) => boolean }) {
+  _onFocusChanged(change: {
+    impactsCollection: (collection: string) => boolean;
+    usingClick?: boolean;
+    automatic?: boolean;
+  }) {
     if (!change.impactsCollection('thread')) return;
+
+    // A click or automatic replacement can supersede pending keyboard navigation.
+    const clicked = change.usingClick && FocusedContentStore.didFocusUsingClick('thread');
+    const replaced = change.automatic && FocusedContentStore.didFocusAutomatically('thread');
+    if (clicked || replaced) {
+      clearTimeout(this._onFocusChangedTimer);
+      this._onFocusChangedTimer = null;
+      this._onApplyFocusChange();
+      return;
+    }
 
     // This implements a debounce that fires on the leading and trailing edge.
     //
@@ -342,20 +358,29 @@ class _MessageStore extends MailspringStore {
     delete this._itemsExpanded[item.id];
   }
 
-  _fetchFromCache(options = null) {
-    if (options == null) options = {};
+  _scheduleRefresh() {
+    if (this._refreshScheduled) return;
+    this._refreshScheduled = true;
+    const loadId = ++this._loadId;
+
+    // Sync can deliver Message and Thread deltas for the same change in one turn.
+    queueMicrotask(() => {
+      if (this._loadId === loadId) this._fetchFromCache();
+    });
+  }
+
+  _fetchFromCache() {
+    this._refreshScheduled = false;
+    const loadId = ++this._loadId;
     if (!this._thread) return;
 
-    const loadedThreadId = this._thread.id;
-
     const query = DatabaseStore.findAll<Message>(Message);
-    query.where({ threadId: loadedThreadId });
+    query.where({ threadId: this._thread.id });
     query.include(Message.attributes.body);
 
     return query.then((items) => {
-      // Check to make sure that our thread is still the thread we were
-      // loading items for. Necessary because this takes a while.
-      if (loadedThreadId !== this.threadId()) return;
+      // A newer load can be for the same conversation after a refresh or rapid return.
+      if (loadId !== this._loadId) return;
 
       this._items = items.filter((m) => !m.isHidden());
       this._items = this._sortItemsForDisplay(this._items);

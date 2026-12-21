@@ -15,6 +15,7 @@ import { MutableQuerySubscription } from './flux/models/mutable-query-subscripti
 import UnreadQuerySubscription from './flux/models/unread-query-subscription';
 import ModelQuery from './flux/models/query';
 import { StarredCategoryQuery, StarredThreadOrder } from './flux/models/starred-category-query';
+import { FolderMessageQuery } from './flux/models/folder-message-query';
 import { Thread } from './flux/models/thread';
 import { Message } from './flux/models/message';
 import { MessageCategoryMatcher } from './flux/models/message-category-matcher';
@@ -413,7 +414,7 @@ class CategoryMailboxPerspective extends MailboxPerspective {
     if (AppEnv.config.get('core.reading.showStarredConversationsFirst')) {
       order.unshift(Message.attributes.starred.descending());
     }
-    return DatabaseStore.findAll<Message>(Message)
+    return new FolderMessageQuery(DatabaseStore, this.accountIds)
       .where({ accountId: this.accountIds, draft: false })
       .where(new MessageCategoryMatcher(this.categories()))
       .order(order)

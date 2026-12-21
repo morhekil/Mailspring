@@ -9,7 +9,7 @@ import { MultiselectListProps } from './multiselect-list';
 
 export default class MultiselectListInteractionHandler {
   props: MultiselectListProps;
-  onFocusItem: (item: any) => void;
+  onFocusItem: MultiselectListProps['onFocusItem'];
   onSetCursorPosition: (item: any) => void;
 
   constructor(props: MultiselectListProps) {
@@ -35,7 +35,7 @@ export default class MultiselectListInteractionHandler {
   }
 
   onClick = (item: any) => {
-    this.onFocusItem(item);
+    this.onFocusItem(item, true);
   };
 
   onMetaClick = (item: any) => {

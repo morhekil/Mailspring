@@ -80,7 +80,7 @@ describe('MultiselectSplitInteractionHandler', function () {
   describe('onClick', () =>
     it('should focus the list item and indicate it was focused via click', function () {
       this.handler.onClick(this.item);
-      expect(this.onFocusItem).toHaveBeenCalledWith(this.item);
+      expect(this.onFocusItem).toHaveBeenCalledWith(this.item, true);
     }));
 
   describe('onMetaClick', function () {

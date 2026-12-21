@@ -14,6 +14,7 @@ export class QuerySubscription<T extends Model> {
   _callbacks: QuerySubscriptionCallback<T>[] = [];
   _lastResult: QuerySubscriptionResult<T> | undefined = undefined; // null is a valid result!
   _updateInFlight = false;
+  private _mustRefetchEntireRange = false;
   _queryFailureReported = false;
   _queuedChangeRecords = [];
   _queryVersion = 1;
@@ -195,6 +196,8 @@ export class QuerySubscription<T extends Model> {
 
   update({ mustRefetchEntireRange }: { mustRefetchEntireRange?: boolean } = {}) {
     this._updateInFlight = true;
+    // Scrolling can supersede an in-flight refresh before it repairs the cached offsets.
+    this._mustRefetchEntireRange ||= mustRefetchEntireRange === true;
 
     const desiredRange = this._query.range();
     const currentRange = this._set ? this._set.range() : null;
@@ -204,7 +207,7 @@ export class QuerySubscription<T extends Model> {
     // If we have a limited range, and changes don't require that we refetch
     // the entire range, just fetch the missing items. This is the path typically
     // used while scrolling.
-    if (hasNonInfiniteRange && !mustRefetchEntireRange) {
+    if (hasNonInfiniteRange && !this._mustRefetchEntireRange) {
       const missingRange = this._getMissingRange(desiredRange, currentRange);
       this._fetchRange(missingRange, {
         version: this._queryVersion,
@@ -222,6 +225,9 @@ export class QuerySubscription<T extends Model> {
   _getMissingRange = (desiredRange: QueryRange, currentRange: QueryRange) => {
     if (currentRange && !currentRange.isInfinite() && !desiredRange.isInfinite()) {
       const ranges = QueryRange.rangesBySubtracting(desiredRange, currentRange);
+      if (ranges.length === 0) {
+        return new QueryRange({ offset: desiredRange.offset, limit: 0 });
+      }
       return ranges.length === 1 ? ranges[0] : desiredRange;
     }
     return desiredRange;
@@ -252,7 +258,11 @@ export class QuerySubscription<T extends Model> {
       rangeQuery.background();
     }
 
-    DatabaseStore.run<T[] | string[]>(rangeQuery, { format: false }).then(
+    const fetch =
+      range.limit === 0
+        ? Promise.resolve([])
+        : DatabaseStore.run<T[] | string[]>(rangeQuery, { format: false });
+    fetch.then(
       async (results) => {
         if (this._queryVersion !== version) {
           return;
@@ -289,6 +299,7 @@ export class QuerySubscription<T extends Model> {
         for (const m of models) {
           this._set.updateModel(m);
         }
+        this._mustRefetchEntireRange = false;
         this._createResultAndTrigger();
       },
       (error) => {

@@ -399,9 +399,17 @@ export default class ModelQuery<T extends Model | Model[]> {
       return `SELECT${distinct} ${result} FROM \`${this._klass.name}\` WHERE \`id\` IN (${subSql}) ${order}`;
     }
 
+    const page = !this._includeJoinedData.length && this._orderedPageIdsSQL(order, limit);
+    if (page) {
+      return `SELECT${distinct} ${result} FROM \`${this._klass.name}\` WHERE \`id\` IN (${page}) ${order}`;
+    }
     return `SELECT${distinct} ${result} FROM \`${
       this._klass.name
     }\` ${this._whereClause()} ${order} ${limit}`;
+  }
+
+  protected _orderedPageIdsSQL(_order: string, _limit: string): string | null {
+    return null;
   }
 
   // If one of our matchers requires a join, and the attribute configuration lists
@@ -454,7 +462,7 @@ export default class ModelQuery<T extends Model | Model[]> {
     return innerSQL;
   }
 
-  _whereClause() {
+  _whereClause(firstCondition?: string) {
     const joins = [];
     this._matchers.forEach((c) => {
       const join = c.joinSQL(this._klass);
@@ -470,7 +478,7 @@ export default class ModelQuery<T extends Model | Model[]> {
       }
     });
 
-    const wheres = [];
+    const wheres = firstCondition ? [firstCondition] : [];
     this._matchers.forEach((c) => {
       const where = c.whereSQL(this._klass);
       if (where) {

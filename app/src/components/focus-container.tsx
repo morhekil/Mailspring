@@ -16,7 +16,8 @@ export default class FocusContainer extends React.Component<FocusContainerProps>
       focusedId: FocusedContentStore.focusedId(collection),
       keyboardCursor: FocusedContentStore.keyboardCursor(collection),
       keyboardCursorId: FocusedContentStore.keyboardCursorId(collection),
-      onFocusItem: (item: any) => Actions.setFocus({ collection, item }),
+      onFocusItem: (item: any, usingClick?: boolean) =>
+        Actions.setFocus({ collection, item, usingClick }),
       onSetCursorPosition: (item: any) => Actions.setCursorPosition({ collection, item }),
     };
   };
