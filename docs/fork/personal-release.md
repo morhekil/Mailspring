@@ -53,6 +53,8 @@ Choose **Not Now** if Mailspring offers to move the test app to Applications. Ve
 
 Run the renderer checks against the same built executable. The fixture creates separate temporary profiles and uses a local synthetic mailbox. Use the loopback transport to verify delivery.
 
+For upgrades, also launch with an isolated test profile seeded with the previous app's `compile-cache/less` directory. Confirm the main window and composer render after Mailspring refreshes the cached styles.
+
 ```sh
 MAILSPRING_E2E_EXECUTABLE="$app_executable" npm run test:e2e -- \
   app-launch.spec.ts thread-list.spec.ts compose.spec.ts

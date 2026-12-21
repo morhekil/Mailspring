@@ -5,6 +5,22 @@ import rtlcss from 'rtlcss';
 
 import { isRTL } from './intl';
 
+class SharedLessCache extends LessCache {
+  constructor(options: ConstructorParameters<typeof LessCache>[0]) {
+    super(options);
+  }
+
+  writeJson(filePath: string, data: object) {
+    try {
+      return super.writeJson(filePath, data);
+    } catch (error) {
+      // Another renderer can remove this cache after the parent directory is created.
+      // The compiled CSS remains usable when a cache write loses that race.
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+}
+
 // {LessCache} wrapper used by {ThemeManager} to read stylesheets.
 export default class LessCompileCache {
   lessSearchPaths: string[];
@@ -16,7 +32,7 @@ export default class LessCompileCache {
       path.join(resourcePath, 'static', 'style', 'base'),
     ];
 
-    this.cache = new LessCache({
+    this.cache = new SharedLessCache({
       cacheDir: path.join(configDirPath, 'compile-cache', isRTL ? 'less-rtl' : 'less'),
       fallbackDir: path.join(resourcePath, 'less-compile-cache'),
       importPaths: importPaths.concat(this.lessSearchPaths),
