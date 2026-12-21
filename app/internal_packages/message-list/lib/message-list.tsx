@@ -75,7 +75,7 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
   MINIFY_THRESHOLD = 3;
 
   _messageListEl: HTMLElement;
-  _selectionScrollTop?: number;
+  _followingSelection = false;
 
   constructor(props) {
     super(props);
@@ -102,10 +102,11 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
   }
 
   _revealSelection() {
-    this._selectionScrollTop = undefined;
+    this._stopFollowingSelection();
     if (!this.state.selectedMessageId || this.state.loading) return;
     const selected = this._scrollToSelection();
     if (!selected) return;
+    this._followingSelection = true;
     // Leave keyboard focus in the folder so the next arrow key still changes rows.
     const items = this._messageListEl.querySelectorAll(':scope > [role="listitem"]');
     this.setState({ focusedMessageIndex: Array.from(items).indexOf(selected) });
@@ -115,26 +116,18 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
     const selected = this._messageListEl?.querySelector<HTMLElement>(
       ':scope > [aria-current="true"]'
     );
-    if (selected) {
-      selected.scrollIntoView({ block: 'start' });
-      this._selectionScrollTop = this._messageWrapEl.scrollTop;
-    }
+    selected?.scrollIntoView({ block: 'start' });
     return selected;
   }
 
   _stopFollowingSelection = () => {
-    this._selectionScrollTop = undefined;
+    this._followingSelection = false;
   };
 
   // Earlier email frames resize asynchronously. Keep the chosen header in place
   // until the reader scrolls or interacts with the conversation.
   _onContentResize = () => {
-    if (this._selectionScrollTop === undefined) return;
-    if (this._messageWrapEl?.scrollTop === this._selectionScrollTop) {
-      this._scrollToSelection();
-    } else {
-      this._stopFollowingSelection();
-    }
+    if (this._followingSelection) this._scrollToSelection();
   };
 
   componentWillUnmount() {
@@ -522,6 +515,7 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
   };
 
   _onScrollByPage = (direction: number) => {
+    this._stopFollowingSelection();
     const height = (ReactDOM.findDOMNode(this._messageWrapEl) as HTMLElement).clientHeight;
     this._messageWrapEl.scrollTop += height * direction;
   };
@@ -671,6 +665,7 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
             onContentResize={this._onContentResize}
             onPointerDownCapture={this._stopFollowingSelection}
             onKeyDownCapture={this._stopFollowingSelection}
+            onWheelCapture={this._stopFollowingSelection}
             scrollbarTickProvider={SearchableComponentStore}
             scrollTooltipComponent={MessageListScrollTooltip}
             ref={(el) => {

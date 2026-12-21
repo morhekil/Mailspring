@@ -57,7 +57,10 @@ class _MessageStore extends MailspringStore {
   }
 
   selectedMessageId() {
-    return this._selectedMessage?.id;
+    const { threadId, selectedMessageId } = AppEnv.getWindowProps();
+    return (
+      this._selectedMessage?.id || (this.threadId() === threadId ? selectedMessageId : undefined)
+    );
   }
 
   threadId() {
@@ -265,7 +268,8 @@ class _MessageStore extends MailspringStore {
     // prompts (since this is a passive action vs. a user-triggered
     // action.)
     if (!this._thread) return;
-    const target = this._selectedMessage || this._thread;
+    const target = this._readTarget();
+    if (!target) return;
     if (this._lastMarkedAsReadId === target.id) return;
     if (target.unread && this._threadFocusedAutomatically && this._keptUnreadIds.has(target.id)) {
       return;
@@ -277,7 +281,7 @@ class _MessageStore extends MailspringStore {
       if (markAsReadDelay < 0) return;
 
       setTimeout(() => {
-        const current = this._selectedMessage || this._thread;
+        const current = this._readTarget();
         if (target.id !== current?.id || !current.unread) return;
         Actions.queueTask(
           TaskFactory.taskForInvertingUnread({
@@ -288,6 +292,12 @@ class _MessageStore extends MailspringStore {
         );
       }, markAsReadDelay);
     }
+  }
+
+  _readTarget() {
+    const messageId = this.selectedMessageId();
+    if (!messageId) return this._thread;
+    return this._selectedMessage || this._items.find((item) => item.id === messageId);
   }
 
   _onToggleAllMessagesExpanded() {
@@ -438,14 +448,15 @@ class _MessageStore extends MailspringStore {
     return items;
   }
 
-  _onPopoutThread(thread: Thread) {
+  _onPopoutThread(thread: Thread, selectedMessageId?: string) {
     return AppEnv.newWindow({
       title: false, // MessageList already displays the thread subject
       hidden: false,
-      windowKey: `thread-${thread.id}`,
+      windowKey: selectedMessageId ? `message-${selectedMessageId}` : `thread-${thread.id}`,
       windowType: 'thread-popout',
       windowProps: {
         threadId: thread.id,
+        selectedMessageId,
         perspectiveJSON: FocusedPerspectiveStore.current().toJSON(),
       },
     });
