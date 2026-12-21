@@ -4,6 +4,7 @@ import {
   MailboxPerspective,
   TaskFactory,
   Label,
+  Message,
   Folder,
   CategoryStore,
 } from 'mailspring-exports';
@@ -195,6 +196,82 @@ describe('MailboxPerspective', function mailboxPerspective() {
       expect(ids(folders, 10)).toEqual(all);
       expect([...ids(folders, 2), ...ids(folders, 2, 2), ...ids(folders, 2, 4)]).toEqual(all);
       expect(ids(MailboxPerspective.forCategory(custom), 10)).toEqual(['star-a', 'star-old']);
+    });
+  });
+
+  describe('folder messages', () => {
+    const inbox = new Folder({ id: 'inbox', accountId: 'a1', role: 'inbox', path: 'INBOX' });
+    const other = new Folder({ id: 'other', accountId: 'a2', role: 'inbox', path: 'INBOX' });
+    const sent = new Folder({ id: 'sent', accountId: 'a1', role: 'sent', path: 'Sent' });
+    let db: Sqlite3.Database;
+
+    beforeEach(() => {
+      db = new Sqlite3(':memory:');
+      db.exec(`
+        CREATE TABLE Message (id TEXT PRIMARY KEY, accountId TEXT, threadId TEXT, date INTEGER,
+          starred INTEGER, draft INTEGER, data TEXT);
+        INSERT INTO Message VALUES
+          ('old', 'a1', 'one', 1, 1, 0, '{"folders":{"inbox":2}}'),
+          ('reply', 'a1', 'one', 5, 0, 0, '{"folders":{"inbox":0,"sent":0}}'),
+          ('outgoing', 'a1', 'one', 6, 0, 0, '{"folders":{"sent":0}}'),
+          ('draft', 'a1', 'one', 7, 0, 1, '{"folders":{"inbox":4}}'),
+          ('other', 'a2', 'two', 5, 0, 0, '{"folders":{"other":0}}'),
+          ('middle', 'a1', 'three', 3, 0, 0, '{"folders":{"inbox":1}}');
+      `);
+    });
+    afterEach(() => db.close());
+
+    const ids = (folders: (Folder | Label)[], offset = 0, limit = 10) => {
+      const query = MailboxPerspective.forCategories(folders).folderMessagesQuery();
+      const sql = query.idsOnly().limit(limit).offset(offset).sql();
+      return db
+        .prepare(sql)
+        .all()
+        .map((row: { id: string }) => row.id);
+    };
+
+    it('orders individual messages before paging and includes each matching message once', () => {
+      expect(ids([inbox])).toEqual(['reply', 'middle', 'old']);
+      expect(ids([sent])).toEqual(['outgoing', 'reply']);
+      expect(ids([inbox, sent])).toEqual(['outgoing', 'reply', 'middle', 'old']);
+      expect(ids([inbox, other], 0, 1)).toEqual(['other']);
+      expect(ids([inbox, other], 1, 2)).toEqual(['reply', 'middle']);
+      AppEnv.config.set('core.reading.showStarredConversationsFirst', true);
+      expect(ids([inbox], 0, 1)).toEqual(['old']);
+    });
+
+    it('matches live placement changes including zero flags and keeps virtual views separate', () => {
+      const matchers = MailboxPerspective.forCategory(inbox).folderMessagesQuery().matchers();
+      const message = new Message({
+        id: 'm',
+        accountId: 'a1',
+        folders: { inbox: 0 },
+        draft: false,
+      });
+      expect(message.matches(matchers)).toBe(true);
+      message.folders = { sent: 0 };
+      expect(message.matches(matchers)).toBe(false);
+      expect(MailboxPerspective.forUnread([inbox]).folderMessagesQuery()).toBeNull();
+      expect(MailboxPerspective.forStarred(['a1']).folderMessagesQuery()).toBeNull();
+    });
+
+    it('resolves Gmail labels on the message in All Mail, scoped to its account', () => {
+      const gmail = new Label({ id: 'gmail', accountId: 'a1', role: 'inbox', path: 'INBOX' });
+      const travel = new Label({ id: 'travel', accountId: 'a1', path: "Kay's trips" });
+      spyOn(CategoryStore, 'getAllMailCategory').andReturn(new Folder({ id: 'all' }));
+      const data = { folders: { all: 0 }, labels: ['\\Inbox', travel.path] };
+      db.prepare("UPDATE Message SET data = ? WHERE id IN ('reply', 'other')").run(
+        JSON.stringify(data)
+      );
+      db.prepare("UPDATE Message SET data = ? WHERE id = 'old'").run(
+        JSON.stringify({ ...data, folders: { trash: 0 } })
+      );
+      expect(ids([gmail, other])).toEqual(['reply']);
+      expect(ids([travel])).toEqual(['reply']);
+      const message = new Message({ ...data, accountId: 'a1', id: 'reply', draft: false });
+      expect(
+        message.matches(MailboxPerspective.forCategory(gmail).folderMessagesQuery().matchers())
+      ).toBe(true);
     });
   });
 

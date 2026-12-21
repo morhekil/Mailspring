@@ -192,6 +192,7 @@ export class Message extends ModelWithMetadata {
       queryable: false,
       modelKey: 'folders',
     }),
+    labels: Attributes.Obj({ modelKey: 'labels' }),
 
     listUnsubscribe: Attributes.String({
       modelKey: 'listUnsubscribe',
@@ -228,6 +229,7 @@ export class Message extends ModelWithMetadata {
    * is not overwritten by a client that has never been told about it.
    */
   public folders?: { [folderId: string]: number };
+  public labels?: string[];
   public listUnsubscribe: string;
   public listUnsubscribePost: string;
 

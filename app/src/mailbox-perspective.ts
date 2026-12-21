@@ -16,6 +16,8 @@ import UnreadQuerySubscription from './flux/models/unread-query-subscription';
 import ModelQuery from './flux/models/query';
 import { StarredCategoryQuery, StarredThreadOrder } from './flux/models/starred-category-query';
 import { Thread } from './flux/models/thread';
+import { Message } from './flux/models/message';
+import { MessageCategoryMatcher } from './flux/models/message-category-matcher';
 import { Category } from './flux/models/category';
 import { Label } from './flux/models/label';
 import { Folder } from './flux/models/folder';
@@ -186,6 +188,10 @@ export class MailboxPerspective {
   }
 
   categoryThreadsQuery(): ModelQuery<Thread[]> | null {
+    return null;
+  }
+
+  folderMessagesQuery(): ModelQuery<Message[]> | null {
     return null;
   }
 
@@ -395,6 +401,18 @@ class CategoryMailboxPerspective extends MailboxPerspective {
         other.categories().map((c) => c.id)
       )
     );
+  }
+
+  folderMessagesQuery(): ModelQuery<Message[]> {
+    const order = [Message.attributes.date.descending(), Message.attributes.id.ascending()];
+    if (AppEnv.config.get('core.reading.showStarredConversationsFirst')) {
+      order.unshift(Message.attributes.starred.descending());
+    }
+    return DatabaseStore.findAll<Message>(Message)
+      .where({ accountId: this.accountIds, draft: false })
+      .where(new MessageCategoryMatcher(this.categories()))
+      .order(order)
+      .limit(0);
   }
 
   categoryThreadsQuery() {
@@ -613,6 +631,10 @@ class CategoryMailboxPerspective extends MailboxPerspective {
 }
 
 class UnreadMailboxPerspective extends CategoryMailboxPerspective {
+  folderMessagesQuery() {
+    return null;
+  }
+
   unread = true;
   name = localized('Unread');
   iconName = 'unread.png';
