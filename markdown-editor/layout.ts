@@ -1,4 +1,5 @@
 import type { MarkdownDocument, MarkdownElement, MarkdownLeaf, MarkdownNode } from './parser.ts';
+import type { Range } from './reveal.ts';
 
 /**
  * What the editor shows for a document. The texts of a layout, read in order, are the source:
@@ -18,6 +19,8 @@ export interface LayoutElement {
   /** The offset of the first character inside the element. */
   from: number;
   children: LayoutNode[];
+  /** The element gets the class `md-on` while the selection touches this range. */
+  reveal?: Range;
   style?: string;
   dom?: HTMLElement;
 }
@@ -61,7 +64,7 @@ class Builder {
       if (endsBlock) {
         blocks[blocks.length - 1].children.push(this.hidden(node));
       } else if (node.kind === 'quoteMarker' || node.kind === 'listMarker') {
-        line.push(this.syntax('md-mark', node));
+        line.push(this.syntax('md-mark', node, node));
       } else if (node.kind === 'indent') {
         line.push(this.hidden(node));
       } else {
@@ -141,12 +144,15 @@ class Builder {
     return parent.children.flatMap((node) => {
       switch (node.kind) {
         case 'marker':
+          return this.syntax('md-mark', node, parent);
         case 'quoteMarker':
-          return this.syntax('md-mark', node);
+          return this.syntax('md-mark', node, node);
         case 'indent':
           return this.hidden(node);
         case 'space':
-          return parent.kind === 'tableRow' ? this.syntax('md-mark', node) : this.text(node);
+          return parent.kind === 'tableRow'
+            ? this.syntax('md-mark', node, parent)
+            : this.text(node);
         case 'softBreak':
         case 'newline':
           return this.lineBreak(node);
@@ -170,8 +176,10 @@ class Builder {
     return text.text === '\n' ? [text] : [this.hidden(node), lineFiller(node.to)];
   }
 
-  private syntax(className: string, leaf: MarkdownLeaf): LayoutElement {
-    return element('span', `${className} md-syntax`, leaf.from, [this.text(leaf)]);
+  private syntax(className: string, leaf: MarkdownLeaf, { from, to }: Range): LayoutElement {
+    const syntax = element('span', `${className} md-syntax`, leaf.from, [this.text(leaf)]);
+    syntax.reveal = { from, to };
+    return syntax;
   }
 
   private hidden(leaf: MarkdownLeaf): LayoutElement {
