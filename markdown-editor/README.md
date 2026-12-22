@@ -27,7 +27,13 @@ Edits to the source files appear when you reload the page. Restart the server af
 - **Host** simulates another window saving the draft, and lists the edits, files and send requests that the editor passes on. Files you paste or drop appear under the message.
 - **Simulate send** and Cmd/Ctrl+Enter record a send request. Nothing is sent.
 
-The editor shows runs of spaces and tabs as you typed them. In the email they collapse to one space, except in code. The **Blank lines and tabs** draft shows this.
+### Where the email looks different
+
+These differences are known. The email matches what Mailspring's current composer sends in each case.
+
+- **Spaces and tabs.** The editor shows runs of them as you typed them. In the email they collapse to one space, except in code. The **Blank lines and tabs** draft shows this.
+- **Hebrew, Arabic and other right-to-left text.** The editor aligns each line, quote border and list by its own text. The email does not state a direction, so mail programs that assume left-to-right align these lines to the left and can put the final full stop on the wrong side. Quote borders in the email are always on the left. The **Languages and emoji** draft shows this.
+- **Link colour.** On a light background the editor uses a darker blue than Mailspring's message view, whose links are too faint to edit comfortably. Each mail program picks its own colour.
 
 ## Test it
 
