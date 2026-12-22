@@ -14,13 +14,13 @@ When you press **Send**, the message body becomes read-only and hides Markdown m
 
 ## Line breaks and spacing
 
-A single line break is a line break in the sent message, including in hard-wrapped text that you paste. Each blank line adds one empty line, and blocks have no margins of their own. The spacing is written into the HTML. [Known differences](../../markdown-editor/README.md#where-the-email-looks-different) between the editor and the sent message cover tabs, repeated spaces, right-to-left text and link colour.
+A single line break is a line break in the sent message, including in hard-wrapped text that you paste. Each blank line adds one empty line, and blocks have no margins of their own. The spacing is written into the HTML. When sending, Mailspring reduces automatic spacing before the signature to one blank line if it would otherwise add more. Blank lines you type at the end of the message still count. [Known differences](../../markdown-editor/README.md#where-the-email-looks-different) between the editor and the sent message cover tabs, repeated spaces, right-to-left text and link colour.
 
 The renderer supports paragraphs, headings, emphasis, lists, blockquotes, inline and fenced code, tables, strikethrough and explicit links. Raw HTML and image syntax stay as typed. Links accept HTTP, HTTPS and mailto destinations. [The parser notes](../../markdown-editor/PARSER.md) list the details.
 
 ## Drafts saved by the earlier renderer
 
-Earlier versions joined single line breaks into one line and put margins between blocks. Opening such a draft does not rewrite it. Until you change the text, Mailspring saves and sends the HTML that was already there, even after you change the subject or signature.
+Earlier versions joined single line breaks into one line and put margins between blocks. Opening such a draft does not rewrite it. Until you change the text, Mailspring saves and sends the existing message text as HTML, even after you change the subject or signature. The same automatic signature spacing applies when sending.
 
 The editor shows your source, so two lines in it can be one line in the saved HTML and in the sent message. The first change to the text renders the whole message again with the current rules.
 

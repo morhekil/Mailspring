@@ -308,9 +308,13 @@ test('Send commits the final keystroke once, with pasted and dropped attachments
 
     await expect.poll(() => sendTasks(configDir)).toHaveLength(1);
     const [{ saved, sent }] = sendTasks(configDir);
-    expect(sent.draft.body).toBe(
-      await asSent(mainWindow, replaceMarkdownBody('The **final** x', saved.body))
+    const signatureStart = saved.body.indexOf('<signature ');
+    expect(signatureStart).toBeGreaterThan(0);
+    const expectedBody = replaceMarkdownBody(
+      'The **final** x',
+      '<br>' + saved.body.slice(signatureStart)
     );
+    expect(sent.draft.body).toBe(await asSent(mainWindow, expectedBody));
     expect(sent.draft.body.match(/<strong>final<\/strong> x/g)).toHaveLength(1);
     expect(sent.draft.body).toContain('synthetic message');
     expect(sent.draft.files.map((file) => file.filename)).toEqual(['Pasted File', 'drop-note.txt']);

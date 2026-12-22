@@ -10,6 +10,7 @@ import { LocalizedErrorStrings } from '../../mailsync-process';
 import { localized } from '../../intl';
 import { AttributeValues } from '../models/model';
 import { Contact } from '../models/contact';
+import { splitMarkdownBody } from '../../components/composer-editor/markdown-body';
 import { ZERO_WIDTH_SPACE } from '../../components/composer-editor/plaintext';
 
 function applyExtensionTransforms(draft: Message, recipient: Contact) {
@@ -67,6 +68,13 @@ export class SendDraftTask extends Task {
       // Our editor uses zero-width spaces to differentiate between soft and hard newlines
       // when you're editing, and we don't want to send these characters.
       task.draft.body = task.draft.body.replace(new RegExp(ZERO_WIDTH_SPACE, 'g'), '');
+    } else {
+      const [authored, generated] = splitMarkdownBody(task.draft.body);
+      if (authored) {
+        // The Markdown block already ends the last line, so the signature needs one blank line.
+        task.draft.body =
+          authored + generated.replace(/^(?:\s*<br\s*\/?>){2,}\s*(?=<signature\b)/i, '<br>');
+      }
     }
 
     if (separateBodies) {
