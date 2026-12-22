@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { enter } from '../commands.ts';
+import { backspace, deleteForward, enter, lineBreak } from '../commands.ts';
 import type { Command } from '../edits.ts';
 import { parse } from '../parser.ts';
 
@@ -47,6 +47,7 @@ check(enter, [
   ['Enter on an empty item after a blank line', '- one\n\n- |', '- one\n\n|'],
   ['Enter on the only item leaves an empty draft', '- |', '|'],
   ['Enter on an empty number ends the list', '1. one\n2. |', '1. one\n\n|'],
+  ['Enter on an empty item after a CRLF line ending', '- one\r\n- |', '- one\r\n\n|'],
   ['Enter on an empty item in a quote', '> - one\n> - |', '> - one\n>\n> |'],
   [
     'Enter on an empty nested item returns to its parent',
@@ -63,3 +64,36 @@ test('text typed after ending a list is outside it', () => {
   const kinds = parse('- one\n\nx').children.map(({ kind }) => kind);
   assert.ok(kinds.includes('list') && kinds.includes('paragraph'));
 });
+
+check(lineBreak, [
+  ['a line break stays in the item', '- one|two', '- one\n  |two'],
+  ['a line break stays in a quoted item', '> 1. one|', '> 1. one\n>    |'],
+  ['a line break outside a list is ordinary', 'one|', 'nothing'],
+]);
+
+check(backspace, [
+  ['Backspace after a bullet removes it', '- |a', '|a'],
+  ['Backspace after a nested number removes it', '- a\n  1. |b', '- a\n  |b'],
+  ['Backspace after the first quote marker removes it', '> |a', '|a'],
+  ['Backspace after a nested quote marker removes that one', '> > |a', '> |a'],
+  ['Backspace joins a quoted line to the line above', '> a\n> |b', '> a|b'],
+  ['Backspace joins an indented line to the line above', '- a\n  |b', '- a|b'],
+  ['Backspace removes a blank line above', '> a\n>\n> |b', '> a\n> |b'],
+  ['Backspace removes a blank line in an item', '- a\n\n  |b', '- a\n  |b'],
+  ['Backspace joins across a CRLF line ending', '> a\r\n> |b', '> a|b'],
+  ['Backspace takes the first line of indented code out of it', 'a\n\n    |b', 'a\n\n|b'],
+  ['Backspace within a line is ordinary', '- a|b', 'nothing'],
+  ['Backspace next to a revealed marker is ordinary', '-| a', 'nothing'],
+  ['Backspace after a heading marker is ordinary', '# |a', 'nothing'],
+  ['Backspace at the start of a plain line is ordinary', 'a\n|b', 'nothing'],
+]);
+
+check(deleteForward, [
+  ['Delete joins the next item', '- a|\n- b', '- a|b'],
+  ['Delete joins the next quoted line', '> a|\n> b', '> a|b'],
+  ['Delete removes a blank quoted line', '> a|\n>\n> b', '> a|\n> b'],
+  ['Delete joins across a CRLF line ending', '> a|\r\n> b', '> a|b'],
+  ['Delete in front of a plain line is ordinary', 'a|\nb', 'nothing'],
+  ['Delete within a line is ordinary', '- |ab', 'nothing'],
+  ['Delete at the end is ordinary', '- a|', 'nothing'],
+]);

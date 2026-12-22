@@ -1,5 +1,5 @@
 import type { Command, Edit, Selection } from './edits.ts';
-import type { MarkdownDocument, MarkdownElement, MarkdownNode } from './parser.ts';
+import type { MarkdownDocument, MarkdownElement, MarkdownLeaf, MarkdownNode } from './parser.ts';
 
 type ListItem = MarkdownElement & { kind: 'listItem' };
 
@@ -18,19 +18,82 @@ export const enter: Command = (document, selection) => {
     const line = parent ? nextItem(source, parent) : endOfList(source, start, item);
     return insert(start, contentEnd(source, item), line);
   }
-  const inCode = path.some(({ kind }) => kind === 'codeBlock');
-  const line = inCode ? source.slice(item.from, contentStart(item)).replace(/./g, ' ') : null;
-  return insert(
-    from,
-    to,
-    `\n${line === null ? nextItem(source, item) : prefix(source, item) + line}`
-  );
+  if (path.some(({ kind }) => kind === 'codeBlock')) return lineBreak(document, selection);
+  return insert(from, to, `\n${nextItem(source, item)}`);
 };
+
+/** Starts a new line inside a list item. */
+export const lineBreak: Command = (document, selection) => {
+  const { from, to } = ordered(selection);
+  const item = pathTo(document, from).findLast((node) => node.kind === 'listItem');
+  if (!item || from < item.children[0].to) return null;
+  const { source } = document;
+  const indent = ' '.repeat(contentStart(item) - item.from);
+  return insert(from, to, `\n${prefix(source, item)}${indent}`);
+};
+
+/**
+ * Deletes backwards from the start of a line's text, where the browser would stop at the hidden
+ * syntax in front. Removes the marker if the line starts a list item, quote or indented code, and
+ * otherwise joins the line to the one above, or removes a blank line above.
+ */
+export const backspace: Command = (document, { head }) => {
+  const { source } = document;
+  const start = lineStart(source, head);
+  const leaves = linePrefix(document, start);
+  const marker = leaves.findLast(({ kind }) => kind !== 'indent');
+  if (!leaves.length || leaves.at(-1)!.to !== head) return null;
+
+  const path = pathTo(document, head);
+  if (path.some((node) => node.kind === 'codeBlock' && !node.fenced && node.from === head))
+    return insert(Math.max(leaves.at(-1)!.from, head - codeIndent), head, '');
+  if (marker && (marker.kind === 'listMarker' || path.some(startsQuote(marker))))
+    return insert(marker.from, head, '');
+
+  const above = lineAbove(source, start);
+  if (/[^\s>]/.test(source.slice(above, start)))
+    return insert(start - lineEnding(source, start - 1).length, head, '');
+  const cursor = head - start + above;
+  return { from: above, to: start, text: '', selection: { anchor: cursor, head: cursor } };
+};
+
+/** Deletes a line ending together with the hidden syntax in front of the next line's text. */
+export const deleteForward: Command = (document, { head }) => {
+  const ending = lineEnding(document.source, head);
+  const next = ending ? linePrefix(document, head + ending.length) : [];
+  return next.length ? insert(head, next.at(-1)!.to, '') : null;
+};
+
+const codeIndent = 4;
+
+const startsQuote = (marker: MarkdownLeaf) => (node: MarkdownElement) =>
+  node.kind === 'blockquote' && node.from === marker.from;
+
+/** The line ending that covers an offset. */
+function lineEnding(source: string, offset: number): string {
+  if (source.startsWith('\r\n', offset)) return '\r\n';
+  if (source[offset] === '\n' && source[offset - 1] === '\r') return '\r\n';
+  return /[\r\n]/.test(source[offset] ?? '') ? source[offset] : '';
+}
+
+/** The leaves in front of a line's text: quote and list markers, and indentation. */
+function linePrefix({ children }: MarkdownDocument, start: number): MarkdownLeaf[] {
+  const leaves: MarkdownLeaf[] = [];
+  const collect = (node: MarkdownNode): boolean => {
+    if (node.to <= start) return true;
+    if ('children' in node) return node.children.every(collect);
+    const isPrefix = /^(quoteMarker|listMarker|indent)$/.test(node.kind);
+    if (isPrefix) leaves.push(node);
+    return isPrefix;
+  };
+  children.every(collect);
+  return leaves;
+}
 
 /** A blank line has to follow the list, or text typed next would continue its last item. */
 function endOfList(source: string, start: number, item: ListItem): string {
   const before = prefix(source, item);
-  const previous = source.slice(lineStart(source, start - 1), start);
+  const previous = source.slice(lineAbove(source, start), start);
   return start === 0 || !/[^\s>]/.test(previous) ? before : `${before.trimEnd()}\n${before}`;
 }
 
@@ -61,6 +124,10 @@ function contentEnd(source: string, { from, to }: MarkdownNode): number {
 function lineStart(source: string, offset: number): number {
   const before = source.slice(0, Math.max(offset, 0));
   return Math.max(before.lastIndexOf('\n'), before.lastIndexOf('\r')) + 1;
+}
+
+function lineAbove(source: string, start: number): number {
+  return lineStart(source, start - lineEnding(source, start - 1).length);
 }
 
 /** The elements around an offset, from the outside in. */
