@@ -61,6 +61,27 @@ check(enter, [
   ['Enter on the line after a list is ordinary', '- a\n\n|', 'nothing'],
 ]);
 
+check(enter, [
+  ['Enter continues a quote', '> a|', '> a\n> |'],
+  ['Enter continues a nested quote', '> > a|\n>\n> b', '> > a\n> > |\n>\n> b'],
+  ['Enter moves the rest of a quoted line down', '> one| two', '> one\n> | two'],
+  ['Enter at the start of quoted text moves it down', '> a\n>\n> |b', '> a\n>\n> \n> |b'],
+  ['Enter replaces a selection in a quote', '> a^b\n> c|d', '> a\n> |d'],
+  ['Enter continues a quote that has no space after its markers', '>>a|', '>>a\n>> |'],
+  ['Enter after a line that continues a quote without its marker', '> a\nb|', '> a\nb\n> |'],
+  ['Enter after a line with too few markers', '> > a\n> b|', '> > a\n> b\n> > |'],
+  ['Enter in front of a line without its marker', '> a\n|b', '> a\n>\n> |b'],
+  ['Enter in front of a line with too few markers', '> > a\n> |b', '> > a\n> >\n> > |b'],
+  ['Enter between two quote markers keeps the outer one', '> > a\n> |> b', '> > a\n> \n> |> b'],
+  ['Enter continues a quote in a list item', '- > a|', '- > a\n  > |'],
+  ['Enter below a list in a quote continues the quote', '> - a\n>\n> b|', '> - a\n>\n> b\n> |'],
+  ['Enter in quoted code stays in the code', '> ```\n> a|\n> ```', '> ```\n> a\n> |\n> ```'],
+  ['Enter on an empty line of quoted code', '> ```\n> a\n> |', '> ```\n> a\n> \n> |'],
+  ['Enter after a quote is ordinary', '> a\n\n|', 'nothing'],
+  ['Enter below a quote with a blank last line is ordinary', '> a\n> \n|', 'nothing'],
+  ['Enter in front of a quote marker is ordinary', '> a\n|> b', 'nothing'],
+]);
+
 test('text typed after ending a list is outside it', () => {
   const kinds = parse('- one\n\nx').children.map(({ kind }) => kind);
   assert.ok(kinds.includes('list') && kinds.includes('paragraph'));

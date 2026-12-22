@@ -9,10 +9,12 @@ import {
 
 type ListItem = MarkdownElement & { kind: 'listItem' };
 
-/** Starts the next list item, or ends the list on an empty one. */
+/** Continues a quote, starts the next list item, or ends the list on an empty one. */
 export const enter: Command = (document, selection) => {
   const { source } = document;
   const { from, to } = ordered(selection);
+  const quoted = quotedLine(document, from);
+  if (quoted) return continueQuote(document, selection, quoted);
   const path = pathTo(document, from);
   const items = path.filter((node) => node.kind === 'listItem');
   const item = items.at(-1);
@@ -329,6 +331,49 @@ function shiftItem(
   return changes;
 }
 
+/** A line whose innermost container is a quote. */
+interface QuotedLine {
+  start: number;
+  /** What makes a new line continue the quote. */
+  prefix: string;
+  /** A paragraph can go on without some of its quote markers. */
+  lacksMarkers: boolean;
+}
+
+/** The line around an offset, if a new line at the offset belongs in a quote. */
+function quotedLine(document: MarkdownDocument, offset: number): QuotedLine | null {
+  const { source } = document;
+  const start = lineStart(source, offset);
+  const markers = linePrefix(document, start).filter(({ kind }) => kind === 'quoteMarker');
+  const passed = markers.filter(({ to }) => to <= offset);
+  const containers = elementsAt(document, Math.max(start, offset - 1)).filter(({ kind }) =>
+    /^(blockquote|listItem)$/.test(kind)
+  );
+  const quotes = containers.filter(({ kind }) => kind === 'blockquote');
+  // The quotes whose markers follow the offset move down with the text.
+  const quote = passed.length < markers.length ? quotes[passed.length - 1] : quotes.at(-1);
+  const inner = containers[containers.indexOf(quote!) + 1];
+  if (!quote || inner?.kind === 'listItem') return null;
+  const marks = source.slice(lineStart(source, quote.from), quote.children[0].to);
+  return {
+    start,
+    prefix: `${marks.replace(/[^>\s]/g, ' ')} `,
+    lacksMarkers: passed.length <= quotes.indexOf(quote),
+  };
+}
+
+function continueQuote(
+  { source }: MarkdownDocument,
+  selection: Selection,
+  { start, prefix, lacksMarkers }: QuotedLine
+): Edit {
+  const { from, to } = ordered(selection);
+  const hasText = /[^\s>]/.test(source.slice(start, from));
+  // Without its markers, an empty line would end the quote.
+  if (lacksMarkers && !hasText) return insert(start, to, `${prefix.trimEnd()}\n${prefix}`);
+  return insert(from, to, `\n${prefix}`);
+}
+
 /** The items whose own lines the selection reaches, leaving out items inside another of them. */
 function touchedItems(document: MarkdownDocument, selection: Selection): PlacedItem[] {
   const { source } = document;
@@ -487,6 +532,15 @@ function pathTo({ source, children }: MarkdownDocument, offset: number): Markdow
     path.push(inside);
     nodes = inside.children;
   }
+}
+
+/** The elements that hold the character at an offset, from the outside in. */
+function elementsAt({ children }: MarkdownDocument, offset: number): MarkdownElement[] {
+  const path: MarkdownElement[] = [];
+  const holds = (node: MarkdownNode): node is MarkdownElement =>
+    'children' in node && node.from <= offset && offset < node.to;
+  for (let node = children.find(holds); node; node = node.children.find(holds)) path.push(node);
+  return path;
 }
 
 function insert(from: number, to: number, text: string): Edit {

@@ -49,6 +49,24 @@ test('Shift+Enter stays in the item', async ({ page }) => {
   await expect(body(page).locator('li')).toHaveCount(1);
 });
 
+const reply = '> Worried.\n>\n> > Last year.|\n>\n> Can we start?\n\nafter';
+const quotes = (page: Page) => body(page).locator('blockquote');
+
+test('Enter continues a nested quote without splitting the quote around it', async ({ page }) => {
+  await start(page, reply);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('new');
+  expect(await marked(page)).toBe(reply.replace('|', '\n> > new|'));
+  await expect(quotes(page)).toHaveCount(2);
+  await expect(quotes(page).last()).toHaveText(/Last year\.\s*>\s*> new/);
+  await expectFaithful(page);
+  await page.keyboard.press(`${mod}+z`);
+  await page.keyboard.press(`${mod}+z`);
+  expect(await marked(page)).toBe(reply);
+  await page.keyboard.press(`${mod}+Shift+z`);
+  expect(await marked(page)).toBe(reply.replace('|', '\n> > |'));
+});
+
 const isMac = process.platform === 'darwin';
 for (const key of isMac ? ['Alt+Backspace', 'Meta+Backspace'] : ['Control+Backspace'])
   for (const [draft, result] of [
