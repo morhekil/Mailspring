@@ -29,6 +29,21 @@ test('empty lines have a line break for their height, and the first keeps off a 
   );
 });
 
+test('without text, the last empty line stands where a paragraph would', () => {
+  const line = '<div><br></div>\n';
+  const last = '<div style="margin-top:1em"><br></div>\n';
+  assert.equal(renderEmail(parse('\n')), line + last);
+  assert.equal(renderEmail(parse('\n\n')), line + line + last);
+  for (const [source, lines] of [
+    ['> ', last],
+    ['> \n> ', line + last],
+  ])
+    assert.match(
+      renderEmail(parse(source)),
+      new RegExp(`^<blockquote[^>]*>\n${lines}</blockquote>\n$`)
+    );
+});
+
 spaces('one blank line between blocks adds nothing', {
   'a\n\nb': 'ab',
   'a\r\n\r\nb': 'ab',

@@ -11,8 +11,11 @@ const headingMargin = { 1: '.67em', 2: '.83em', 3: '1em', 4: '1.33em', 5: '1.67e
 
 // Mail clients drop an element without content, but not a line break.
 const emptyLine = '<div><br></div>\n';
-/** Tables and rules have less space below them than other blocks, so this brings its own. */
-const emptyLineAfterBlock = '<div style="margin-top:1em"><br></div>\n';
+/**
+ * Has the margin of a paragraph. It follows a block, because tables and rules have less space below
+ * them than others, or stands where a paragraph would in a container without text.
+ */
+const spacedEmptyLine = '<div style="margin-top:1em"><br></div>\n';
 
 /** Renders the HTML fragment a writer sends. The host adds its wrapper, signature and quote. */
 export function renderEmail(document: MarkdownDocument): string {
@@ -150,7 +153,7 @@ export function renderEmail(document: MarkdownDocument): string {
 function withEmptyLines(nodes: MarkdownNode[], isListItem = false): (MarkdownElement | string)[] {
   const shown: (MarkdownElement | string)[] = [];
   const addEmptyLine = () =>
-    shown.push(typeof shown.at(-1) === 'object' ? emptyLineAfterBlock : emptyLine);
+    shown.push(typeof shown.at(-1) === 'object' ? spacedEmptyLine : emptyLine);
   let isSeparator = isListItem;
   const endBlankLine = () => {
     if (!isSeparator) addEmptyLine();
@@ -170,8 +173,10 @@ function withEmptyLines(nodes: MarkdownNode[], isListItem = false): (MarkdownEle
     }
   }
   if (hasPrefix) endBlankLine();
+  const hasBlock = shown.some((node) => typeof node === 'object');
   // At the end, the first blank line after the last block separates it from nothing.
-  if (!isSeparator && shown.some((node) => typeof node === 'object')) addEmptyLine();
+  if (hasBlock && !isSeparator) addEmptyLine();
+  if (!hasBlock && shown.length) shown[shown.length - 1] = spacedEmptyLine;
   return shown;
 }
 
