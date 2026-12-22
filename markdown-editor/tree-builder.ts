@@ -46,6 +46,12 @@ export class TreeBuilder {
       kind === 'definition'
         ? [{ kind: 'marker', from: 0, to: text.length }]
         : parseInline(text, this.blocks.references);
+    if (segments.length === 1) {
+      const { from } = segments[0];
+      this.takeLeaves(from, nodes);
+      for (const node of inline) nodes.push(moveNode(node, from));
+      return;
+    }
     const position: TextPosition = { segments, index: 0, start: 0 };
     for (const node of inline) this.placeNode(node, position, nodes);
   }
@@ -57,7 +63,7 @@ export class TreeBuilder {
     for (const child of node.children) this.placeNode(child, position, children);
     const { from } = children[0];
     const { to } = children[children.length - 1];
-    nodes.push(createElement({ kind: node.kind, from, to, children }, node.attributes));
+    nodes.push({ ...node, from, to, children } as MarkdownElement);
   }
 
   /** Splits a leaf wherever a line prefix or an escaped pipe interrupts it. */
@@ -94,6 +100,14 @@ export class TreeBuilder {
     this.takeLeaves(current.from, nodes);
     return current;
   }
+}
+
+/** Publishes a node of text that no line prefix interrupts. Copying it would only make garbage. */
+function moveNode(node: InlineNode, by: number): MarkdownNode {
+  node.from += by;
+  node.to += by;
+  if (node.children) for (const child of node.children) moveNode(child, by);
+  return node as MarkdownNode;
 }
 
 /** Assigning only existing attributes is measurably faster than spreading them into every node. */

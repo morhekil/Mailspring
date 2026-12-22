@@ -1,6 +1,6 @@
 import { parseCharacterReference } from './entities.ts';
 import { isAllowedUrl, normalizeLabel, parseAutolink, parseLabel, parseLinkTail } from './links.ts';
-import type { LinkTarget, References } from './links.ts';
+import type { References } from './links.ts';
 import type { LeafKind, MarkdownElement } from './parser.ts';
 
 type InlineElementKind = Extract<
@@ -15,8 +15,9 @@ export interface InlineNode {
   to: number;
   children?: InlineNode[];
   value?: string;
-  /** The element's own fields, copied to the published tree. */
-  attributes?: LinkTarget & { form: 'inline' | 'reference' | 'autolink' };
+  form?: 'inline' | 'reference' | 'autolink';
+  href?: string;
+  title?: string;
 }
 
 interface Bracket {
@@ -230,7 +231,9 @@ class InlineParser {
       kind: 'link',
       from,
       to: link.end,
-      attributes: { form: 'autolink', href: link.href, title: '' },
+      form: 'autolink',
+      href: link.href,
+      title: '',
       children,
     });
     this.position = link.end;
@@ -267,7 +270,9 @@ class InlineParser {
       kind: 'link',
       from,
       to: tail.end,
-      attributes: { form: tail.form, ...tail.target },
+      form: tail.form,
+      href: tail.target.href,
+      title: tail.target.title,
       children: [
         { kind: 'marker', from, to: from + 1 },
         ...nest(label, delimiters),
@@ -416,11 +421,13 @@ function nest(nodes: InlineNode[], delimiters: Delimiter[]): InlineNode[] {
       closed.delete(opener.closer);
       append(siblings, node);
     } else if (opener) {
-      siblings = [{ ...node, kind: 'marker' }];
+      node.kind = 'marker';
+      siblings = [node];
       open.push({ kind: opener.kind, children: siblings });
     } else if (closed.has(index)) {
       const element = open.pop()!;
-      element.children.push({ ...node, kind: 'marker' });
+      node.kind = 'marker';
+      element.children.push(node);
       siblings = open.length ? open[open.length - 1].children : root;
       siblings.push({ ...element, from: element.children[0].from, to: node.to });
     } else {
