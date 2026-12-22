@@ -1,0 +1,111 @@
+import { expect, test, type Page } from '@playwright/test';
+import {
+  body,
+  expectFaithful,
+  marked,
+  mod,
+  mountEditor,
+  select,
+  source,
+} from './editor-helpers.ts';
+
+/** Mounts a source with `|` at the cursor and `^` at the other end of a selection. */
+async function start(page: Page, text: string) {
+  await mountEditor(page, text.replace(/[|^]/g, ''));
+  await select(page, text);
+}
+
+const changes = (page: Page) => page.evaluate(() => window.changes.length);
+
+test('T7.5 Enter continues a bullet list and ends it on an empty item', async ({ page }) => {
+  await start(page, '- item|');
+  await page.keyboard.press('Enter');
+  expect(await marked(page)).toBe('- item\n- |');
+  await page.keyboard.type('two');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('after');
+  expect(await source(page)).toBe('- item\n- two\n\nafter');
+  await expect(body(page).locator('li')).toHaveCount(2);
+  await expect(body(page).locator('li', { hasText: 'after' })).toHaveCount(0);
+  await expectFaithful(page);
+});
+
+test('T7.5 Enter counts ordered items up and ends their list too', async ({ page }) => {
+  await start(page, '1. one|');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('two');
+  await page.keyboard.press('Enter');
+  expect(await marked(page)).toBe('1. one\n2. two\n3. |');
+  await page.keyboard.press('Enter');
+  expect(await marked(page)).toBe('1. one\n2. two\n\n|');
+});
+
+test('Shift+Enter stays in the item', async ({ page }) => {
+  await start(page, '- one|');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('two');
+  expect(await source(page)).toBe('- one\n  two');
+  await expect(body(page).locator('li')).toHaveCount(1);
+});
+
+test('T7.6 the bracket keys indent and outdent an item, and undo in one step', async ({ page }) => {
+  await start(page, '- one\n- two|');
+  await page.keyboard.press(`${mod}+]`);
+  expect(await marked(page)).toBe('- one\n  - two|');
+  await expect(body(page).locator('li li')).toHaveCount(1);
+  await page.keyboard.press(`${mod}+[`);
+  expect(await marked(page)).toBe('- one\n- two|');
+  await page.keyboard.press(`${mod}+z`);
+  expect(await source(page)).toBe('- one\n  - two');
+  expect(page.url()).toContain('/harness.html');
+});
+
+for (const [key, marker, tag] of [
+  ['b', '**', 'strong'],
+  ['i', '*', 'em'],
+]) {
+  test(`T7.7 ${key} wraps the selection in ${marker} and unwraps it again`, async ({ page }) => {
+    await start(page, 'a ^word| b');
+    await page.keyboard.press(`${mod}+${key}`);
+    expect(await marked(page)).toBe(`a ${marker}^word|${marker} b`);
+    await expect(body(page).locator(tag)).toContainText('word');
+    await page.keyboard.press(`${mod}+${key}`);
+    expect(await marked(page)).toBe('a ^word| b');
+    await expect(body(page).locator(tag)).toHaveCount(0);
+    expect(await changes(page)).toBe(2);
+    await page.keyboard.press(`${mod}+z`);
+    expect(await source(page)).toBe(`a ${marker}word${marker} b`);
+  });
+}
+
+test('T7.7 typing after the key on an empty selection gives bold text', async ({ page }) => {
+  await start(page, 'a |');
+  await page.keyboard.press(`${mod}+b`);
+  await page.keyboard.type('bold');
+  expect(await marked(page)).toBe('a **bold|**');
+});
+
+test('T7.8 K makes a link and puts the cursor where its address goes', async ({ page }) => {
+  await start(page, 'see ^the plan|');
+  await page.keyboard.press(`${mod}+k`);
+  expect(await marked(page)).toBe('see [the plan](|)');
+  await page.keyboard.type('https://example.com');
+  expect(await source(page)).toBe('see [the plan](https://example.com)');
+  await expect(body(page).locator('.md-link')).toHaveCount(1);
+});
+
+test('the keys do nothing while the editor is read-only', async ({ page }) => {
+  await start(page, '- one\n- ^two|');
+  await page.evaluate(() => window.editor.setReadOnly(true));
+  for (const key of [`${mod}+b`, `${mod}+i`, `${mod}+k`, `${mod}+]`, 'Enter'])
+    await page.keyboard.press(key);
+  expect(await source(page)).toBe('- one\n- two');
+  expect(await changes(page)).toBe(0);
+});
+
+test('a reversed selection keeps its direction', async ({ page }) => {
+  await start(page, 'a |word^ b');
+  await page.keyboard.press(`${mod}+b`);
+  expect(await marked(page)).toBe('a **|word^** b');
+});
