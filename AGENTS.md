@@ -6,6 +6,9 @@ update the list in the same commit. Describe the current behavior, including
 defaults and settings where relevant. Remove entries that upstream has adopted
 when you update the fork's base version.
 
+Read [Working on this fork](docs/fork/project-workflow.md) for shared checkout
+coordination, test isolation and release verification.
+
 ## Build and Development Commands
 
 ```bash
