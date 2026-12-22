@@ -318,6 +318,9 @@ parses('resolves reference links defined anywhere', {
   '[a]: http://e.com\n[a]: http://f.com\n===\n[a]':
     'definition[<[a]: http://e.com>] newline"\\n" definition[<[a]: http://f.com>] newline"\\n" ' +
     `paragraph["===" softBreak"\\n" ${reference})[<[> "a" <]>]]`,
+  '[a]: http://e.com\n|b|\n|-|':
+    'definition[<[a]: http://e.com>] newline"\\n" table(align=)[tableRow(header=true)' +
+    '[<|> tableCell["b"] <|>] newline"\\n" <|-|>]',
   '[a]: http://e.com\n"t" b [a]': `definition[<[a]: http://e.com>] newline"\\n" paragraph["\\"t\\" b " ${reference})[<[> "a" <]>]]`,
   '![a] ![b][a] [[a]]\n\n[a]: http://e.com': `paragraph["![a] ![b][a] [" ${reference})[<[> "a" <]>] "]"] newline"\\n" blank"\\n" definition[<[a]: http://e.com>]`,
 });

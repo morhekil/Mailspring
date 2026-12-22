@@ -175,13 +175,18 @@ export class BlockParser {
     this.table = null;
   }
 
+  /** The children of the innermost open container. */
+  private siblings(): Block[] {
+    return this.containers[this.containers.length - 1].children;
+  }
+
   /** Moves link definitions from the start of the open paragraph into blocks of their own. */
   private takeDefinitions() {
     const { paragraph } = this;
     if (paragraph?.kind !== 'paragraph' || !paragraph.segments.length) return;
     if (this.source[paragraph.from] !== '[') return;
     const text = blockText(this.source, paragraph.segments);
-    const siblings = this.containers[this.containers.length - 1].children;
+    const siblings = this.siblings();
     siblings.pop();
     let position = 0;
     let definition;
@@ -290,18 +295,19 @@ export class BlockParser {
     const row = align && readRow(this.source, header.from, header.to, align, true);
     if (!row || row.cellCount !== align.length) return false;
 
-    const siblings = this.containers[this.containers.length - 1].children;
-    paragraph.segments.pop();
-    if (paragraph.segments.length)
-      paragraph.to = paragraph.segments[paragraph.segments.length - 1].to;
-    else siblings.pop();
-    const table = createBlock('table', header.from, { align });
-    table.children.push(row.block);
-    siblings.push(table);
     const lineEnding = this.leaves.findLastIndex(({ from }) => from === header.to);
     this.leaves.splice(lineEnding, 0, ...row.leaves);
-
+    paragraph.segments.pop();
+    if (paragraph.segments.length) {
+      paragraph.to = paragraph.segments[paragraph.segments.length - 1].to;
+    } else {
+      this.siblings().pop();
+      this.paragraph = null;
+    }
     this.closeBlocks();
+    const table = createBlock('table', header.from, { align });
+    table.children.push(row.block);
+    this.siblings().push(table);
     this.table = table;
     this.take('indent');
     this.take('marker', this.lineTo);
