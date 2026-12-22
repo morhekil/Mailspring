@@ -23,21 +23,26 @@ the clipboard for writers.
 
 - **Changes.** `onChange` runs once per edit, undo or redo, before the key event returns. A shortcut
   such as Cmd+Enter therefore finds the last character in `getDocument()`.
-- **Keys.** Every keydown event bubbles to the host. The shortcuts that the editor uses have
-  `defaultPrevented` set. While an input method composes text, keydown events stop at the editor, so
-  that the Enter that accepts a word does not send the message.
+- **Keys.** Keydown events bubble to the host. `defaultPrevented` is set for formatting, links,
+  indenting, undo and redo, and for keys that go to either end of a line or of the draft. It is not
+  set for Cmd/Ctrl+A, C, X and V, because the browser handles these after the keydown event. A locked
+  draft leaves the keys that move the cursor to the browser too.
+- **Enter while composing.** While an input method composes text, keydown events stop at the editor,
+  so that the Enter that accepts a word does not send the message.
 - **Files.** `onFiles` runs once for each paste or drop of files, and the editor inserts nothing. Text
   that comes with a picture of itself, such as copied spreadsheet cells, is inserted instead. A locked
   editor ignores both.
 - **Focus.** `focus()` returns to the last selection. `focusEnd()` goes to the end of the draft and
   scrolls there.
 - **Another copy of the draft.** `replaceDocument` does not call `onChange`. It clears the undo
-  history, keeps the cursor at its offset, and drops what an input method is composing. It does
-  nothing if the source is the same, so a host can send back what `onChange` gave it.
+  history and drops what an input method is composing. The cursor stays at its offset, or goes to the
+  end of a shorter draft. If the source is the same, nothing happens, so a host can send back what
+  `onChange` gave it.
 - **Locking.** `setReadOnly(true)` keeps the focus, and writers can still select and copy the text. The
   editor keeps text that an input method is composing, so `onChange` can run before `setReadOnly`
   returns.
-- **Removal.** `destroy()` removes the element and its listeners. Calling it twice is safe.
+- **Removal.** `destroy()` removes the element and its listeners, and drops what an input method is
+  composing. Calling it twice is safe.
 
 ## How an edit works
 
@@ -57,8 +62,8 @@ An input method is the exception, because the browser does not let a page cancel
 browser writes to the page, and the source gets the result once, at `compositionend`. Anything else
 that changes the draft has to call `endComposition` first.
 
-An edit lays out only the blocks that it changes, and a cursor move looks only at the blocks that it
-touches. `tests/performance.spec.ts` measures both in a 150 KB draft.
+An edit runs `layout.ts` only for the blocks that it changes, and a cursor move looks only at the
+blocks that it touches. `tests/performance.spec.ts` measures both in a 150 KB draft.
 
 ## Chromium behaviour that the code works around
 
@@ -66,7 +71,7 @@ touches. `tests/performance.spec.ts` measures both in a 150 KB draft.
 |---|---|
 | Cannot show a cursor in hidden text, and moves it to the nearest visible place | `selection` keeps the source offsets until the browser's selection moves away from `shownAt` |
 | Ends a word or line deletion at visible text, which can be behind hidden Markdown or on another line | `deletion.ts` |
-| Leaves out hidden Markdown at both ends of Select All, of a triple-click and of a drag | `isSelectAll`, `outsideSyntax` |
+| Leaves out hidden Markdown at both ends of Select All, of a triple-click and of a drag, and on a click behind a line | `isSelectAll`, `outsideSyntax` |
 | Chooses the clicked node before the page hears of the click | Nothing shows or hides while the button is down. `selectAround` repeats a double or triple click after the text has moved |
 | Has an extra place for the cursor on each side of a table | `leaveTableEdge` |
 | Scrolls on Home and End on a Mac, and does not move the cursor | `jumps` |
@@ -75,6 +80,7 @@ touches. `tests/performance.spec.ts` measures both in a 150 KB draft.
 | Puts the cursor at the start when the focus comes from another field | The `focus` listener |
 | Changes a block's nodes while it composes, and deletes hidden Markdown next to a line that becomes empty | `view.forget` builds the block again |
 | Never reports the end of a composition whose text a script has replaced | `endComposition` |
+| Lays out all blank lines of a box again when a block in it changes | `view.ts` puts about 100 blocks in a box of their own, a `Group` |
 
 ## Tests
 
