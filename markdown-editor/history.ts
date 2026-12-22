@@ -1,4 +1,4 @@
-import type { Edit, Selection } from './edits.ts';
+import { cursorAt, rangeOf, type Edit, type Selection } from './edits.ts';
 
 /** One undo step: `inserted` stands at `from` in place of `removed`. */
 interface Step {
@@ -20,6 +20,9 @@ export class History {
   private undone: Step[] = [];
   private lastInput = '';
   private lastTime = 0;
+  /** The latest line breaks, while nothing has followed them but others and their removal. */
+  private lineBreaks: Step[] = [];
+  private removal: Edit | null = null;
 
   /** Takes an edit that is about to change `source`, and the `inputType` that caused it. */
   record(source: string, edit: Edit, before: Selection, input: string) {
@@ -35,9 +38,28 @@ export class History {
       const removed = source.slice(from, to);
       this.done.push({ from, removed, inserted: text, before, after: selection });
     }
+    if (edit.isLineBreak) this.lineBreaks.push(this.done.at(-1)!);
+    else if (edit !== this.removal) this.lineBreaks = [];
     this.undone = [];
     this.lastInput = input;
     this.lastTime = Date.now();
+  }
+
+  /** The edit with which Backspace removes a line break, if the cursor is where that left it. */
+  removeLineBreak(selection: Selection): Edit | null {
+    const step = this.lineBreaks.at(-1);
+    if (!step || !isSame(selection, step.after)) return null;
+    this.lineBreaks.pop();
+    const { from, removed, inserted, before } = step;
+    const wasCursor = before.anchor === before.head;
+    this.removal = {
+      from,
+      to: from + inserted.length,
+      // Text that was selected stays replaced, as with any other key.
+      text: wasCursor ? removed : '',
+      selection: cursorAt(rangeOf(before).from),
+    };
+    return this.removal;
   }
 
   undo(): Edit | null {
@@ -45,6 +67,7 @@ export class History {
     if (!step) return null;
     this.undone.push(step);
     this.lastInput = '';
+    this.lineBreaks = [];
     const { from, removed, inserted, before } = step;
     return { from, to: from + inserted.length, text: removed, selection: before };
   }
@@ -53,6 +76,7 @@ export class History {
     const step = this.undone.pop();
     if (!step) return null;
     this.done.push(step);
+    this.lineBreaks = [];
     const { from, removed, inserted, after } = step;
     return { from, to: from + removed.length, text: inserted, selection: after };
   }

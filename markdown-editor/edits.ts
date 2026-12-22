@@ -11,6 +11,8 @@ export interface Selection {
 export interface Edit extends Range {
   text: string;
   selection: Selection;
+  /** Backspace takes the edit back if it comes next. */
+  isLineBreak?: true;
 }
 
 /** What a key does to a document. `null` means that it has no special meaning here. */

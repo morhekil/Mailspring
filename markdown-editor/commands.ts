@@ -14,8 +14,9 @@ export const enter: Command = (document, selection) => {
   const { source } = document;
   const { from, to } = ordered(selection);
   const quoted = quotedLine(document, from);
-  if (quoted?.isEmpty && from === to) return leaveQuote(source, quoted, lineEnd(source, from));
-  if (quoted) return continueQuote(source, selection, quoted);
+  if (quoted?.isEmpty && from === to)
+    return asLineBreak(leaveQuote(source, quoted, lineEnd(source, from)));
+  if (quoted) return asLineBreak(continueQuote(source, selection, quoted));
   const path = pathTo(document, from);
   const items = path.filter((node) => node.kind === 'listItem');
   const item = items.at(-1);
@@ -37,7 +38,7 @@ export const enter: Command = (document, selection) => {
 export const lineBreak: Command = (document, selection) => {
   const { from, to } = ordered(selection);
   const quoted = quotedLine(document, from);
-  if (quoted) return continueQuote(document.source, selection, quoted);
+  if (quoted) return asLineBreak(continueQuote(document.source, selection, quoted));
   const item = pathTo(document, from).findLast((node) => node.kind === 'listItem');
   if (!item || from < item.children[0].to) return null;
   const { source } = document;
@@ -397,6 +398,8 @@ function continueQuote(
   if (lacksMarkers && !hasText) return insert(start, to, `${prefix.trimEnd()}\n${prefix}`);
   return insert(from, to, `\n${prefix}`);
 }
+
+const asLineBreak = (edit: Edit): Edit => ({ ...edit, isLineBreak: true });
 
 /** The items whose own lines the selection reaches, leaving out items inside another of them. */
 function touchedItems(document: MarkdownDocument, selection: Selection): PlacedItem[] {

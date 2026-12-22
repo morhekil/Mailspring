@@ -115,6 +115,60 @@ test('Backspace at the start of quoted text takes it out of one quote at a time'
   expect(await marked(page)).toBe('> > one\n>\n|two');
 });
 
+for (const [draft, ...keys] of [
+  [reply, 'Enter'],
+  [reply, 'Enter', 'Enter', 'Enter', 'Enter'],
+  [reply, 'Shift+Enter', 'Shift+Enter', 'Enter'],
+  ['> one| two', 'Enter'],
+  ['> one\ntw|o', 'Enter'],
+  ['> one\n|two', 'Enter'],
+  ['> ```\n> a|b\n> ```', 'Enter', 'Enter'],
+  ['- > a|', 'Enter', 'Enter'],
+])
+  test(`Backspace takes back ${keys.join(', ')} in ${JSON.stringify(draft)}`, async ({ page }) => {
+    await start(page, draft);
+    const states: string[] = [];
+    for (const key of keys) {
+      states.push(await marked(page));
+      await page.keyboard.press(key);
+    }
+    const last = await marked(page);
+    while (states.length) {
+      await page.keyboard.press('Backspace');
+      expect(await marked(page)).toBe(states.pop());
+    }
+    await expectFaithful(page);
+    await page.keyboard.press(`${mod}+z`);
+    expect(await marked(page)).toBe(last);
+    await page.keyboard.press(`${mod}+Shift+z`);
+    expect(await marked(page)).toBe(draft);
+  });
+
+test('Backspace leaves the quote once something else happened after Enter', async ({ page }) => {
+  await start(page, '> one|');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('x');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  expect(await marked(page)).toBe('> one\n\n|');
+});
+
+test('Backspace after Enter over a selection does not bring the selected text back', async ({
+  page,
+}) => {
+  await start(page, '> one ^two| three');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Backspace');
+  expect(await marked(page)).toBe('> one | three');
+});
+
+test('Backspace after Enter in a list still removes the new marker', async ({ page }) => {
+  await start(page, '> - one|');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Backspace');
+  expect(await marked(page)).toBe('> - one\n> |');
+});
+
 const isMac = process.platform === 'darwin';
 for (const key of isMac ? ['Alt+Backspace', 'Meta+Backspace'] : ['Control+Backspace'])
   for (const [draft, result] of [
