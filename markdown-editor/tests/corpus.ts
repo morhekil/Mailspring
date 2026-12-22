@@ -1,0 +1,113 @@
+/**
+ * Drafts compared with the frozen output of Mailspring's renderer in fixtures/current-renderer.json.
+ * After changing a source here, run `node tests/freeze-current-renderer.ts`.
+ */
+export const sameAsCurrent: Record<string, string> = {
+  'fresh mail':
+    'Hi Ana,\n\nThanks for the **quick** reply. Two things before *Friday*:\n\n1. Send the draft to ' +
+    '[the team](https://example.com/team?a=1&b=2 "Team page").\n2. Book the room.\n\n' +
+    'The numbers are in `report.csv`.\n\nBest,\nSam\n',
+  'long reply':
+    '> Can we move the launch?\n>\n> > It was planned for May.\n>\n> - budget\n> - venue\n\n' +
+    'Yes, with **one** condition:\n\n- the venue confirms\n  - in writing\n  - by Monday\n- legal agrees\n\n' +
+    '## Next steps\n\n| Who | What | When |\n|:--|:-:|--:|\n| Ana | *venue* | Mon |\n| Ben | `legal` | Tue |\n\n' +
+    '---\n\nMore in [the notes][n] or <https://example.com/notes>.\n\n[n]: https://example.com/n (Notes)\n',
+  'technical mail':
+    'Run this:\n\n```sh\nnpm test -- --watch\n\n  echo "<done>" && exit\n```\n\nor\n\n    make all\n    ' +
+    '\n      make check\n\nThen ~~restart~~ reload. Use \\*.ts, not `*.js`.\n',
+  'pasted text with tabs and blank lines': 'a\tb  \n\n\n\n\tcode\ttab\n\n\n\nend   \n\n',
+  'Windows line endings': 'a\r\nb\r\n\r\n- c\r\n- d\r\n\r\n```\r\ne\r\n```\r\n',
+  emphasis:
+    '*a* _b_ **c** __d__ ***e*** *f **g** h* **i *j* k** a_b_c a*b*c **a **b** ** c** *a**b*** _a__b_',
+  'unfinished emphasis': '**text and *more and _this and ~~that and `code',
+  strikethrough: '~~a~~ ~b~ ~~~c ~~d **e**~~ ~~f',
+  'inline code': '`a` ``b ` c`` `` ` `` ` ` `d  e` ```f`g``` \\`h`',
+  links:
+    '[a](http://e.com) [b](https://e.com) [c](mailto:a@b.c) [d](HTTPS://E.com) [e](<http://e.com/a b>) ' +
+    "[f](http://e.com 't') [g](http://e.com/(h)) [**i** `j`](http://e.com) [](http://e.com)",
+  'international links':
+    '[a](https://пример.рф/путь?q=é#ü) [b](https://e.com/%C3%A9%20x) [c](https://e.com/a%zz)',
+  'blocked links':
+    '[a](javascript:alert) [b](file:///x) [c](data:text/html,x) [d](/e) [f](g.html) [h](ftp://i)',
+  'raw HTML':
+    '<b>a</b> <!-- c -->\n\n<div>\n<p>d</p>\n</div>\n\n<img src=x onerror="alert(1)">\n<script>e</script>',
+  'bare addresses': 'https://e.com www.e.com a@b.c',
+  'task list': '- [ ] a\n- [x] b',
+  'numbered headings': '# a\n## b ##\n### *c*\n#### d #e\n##### f\n###### g\n####### h\n#i\n#',
+  'underlined headings': 'a\n===\n\nb *c*\n---\n\ntext\n--\n\nd\n\n===',
+  'bullet lists': '- a\n- b\n\n* c\n* d\n\n+ e\n- f',
+  'ordered lists': '1. a\n1. b\n1. c\n\n5) d\n9) e\n\ntext\n1. f\n\ntext\n2. g',
+  'nested lists':
+    '- a\n  - b\n    - c\n      1. d\n      2. e\n- f\n\n1. g\n   - h\n\n     i\n2. j',
+  'loose lists': '- a\n\n- b\n\n  c\n- d',
+  'list after a paragraph': 'text\n- a\n- b\ntext',
+  'blocks in lists': '- a\n\n  > b\n\n      c\n\n  ```\n  d\n  ```\n\n  # e\n-\n- f',
+  quotes: '> a\nb\n> c\n\n> d\n\n>e\n>> f\n> g\n\n> - h\n>   i\n> 1. j\n\n> ```\n> k\n> ```\nl',
+  'fenced code':
+    '```\na\n```\n~~~js x\nb\n~~~\n````\n```\n````\n```&amp;\n```\n   ```\n   c\n  d\n   ```',
+  'unclosed fence': 'a\n\n```\nb\n\nc\n',
+  'indented code': '    a\n\n\n      b\n\tc\n\ntext\n    d',
+  rules: '---\n***\n_ _ _\n- - -\n--\n\n- a\n---',
+  tables:
+    '|a|b|c|d|\n|-|:-|-:|:-:|\n|1|2|3|4|\n|1|2|\n|1|2|3|4|5|\n\na | b\\|c | `d\\|e`\n--|--|--\n**f** | [g](http://e.com) | \n\n|h|\n|-|',
+  'near-tables': 'a|b\n-|-|-\n\na\n-|-\n\n|a|b|\n|-|x|\n\n|a|\n\n|-|',
+  escapes:
+    '\\!\\"\\#\\$\\%\\&\\\'\\(\\)\\*\\+\\,\\-\\.\\/\\:\\;\\<\\=\\>\\?\\@\\[\\\\\\]\\^\\_\\`\\{\\|\\}\\~ \\a \\1 \\é',
+  'character references':
+    '&amp; &lt; &gt; &copy; &nbsp; &#42; &#x2A; &#0; &amp &unknown; &mdash;&hellip;',
+  'reference links':
+    '[a][x] [x][] [x] [X] [a][y] [y] *[x]*\n\n[x]: http://e.com "t"\n[x]: http://f.com\n\n> [z]: http://g.com\n\n[z]',
+  'blocked definition': '[x]: javascript:alert\n\n[x] [a][x]',
+  'hard breaks': 'a  \nb\\\nc   \n   d \ne\\\n\nf  ',
+  scripts: 'שלום **עולם**\n\n你好，**世界**。 👩‍👧 *e\u0301*',
+};
+
+/** Drafts that intentionally render differently, with the reason and the new output. */
+export const differentFromCurrent: Record<string, { source: string; html: string }> = {
+  'images stay literal instead of an exclamation mark and a link': {
+    source: '![a](https://e.com/i.png)',
+    html: '<p style="margin:1em 0">![a](https://e.com/i.png)</p>\n',
+  },
+  'blocked links stay exactly as typed, markers in the label included': {
+    source: '[**a**](file:///x) [b](/x&amp;y)',
+    html: '<p style="margin:1em 0">[**a**](file:///x) [b](/x&amp;amp;y)</p>\n',
+  },
+  'blocked angle-bracket addresses stay exactly as typed': {
+    source: '<file:*a*>',
+    html: '<p style="margin:1em 0">&lt;file:*a*&gt;</p>\n',
+  },
+  'a link without a destination is text': {
+    source: '[a]()',
+    html: '<p style="margin:1em 0">[a]()</p>\n',
+  },
+  'links never nest': {
+    source: '[a <http://e.com>](http://f.com)',
+    html: '<p style="margin:1em 0">[a <a href="http://e.com">http://e.com</a>](http://f.com)</p>\n',
+  },
+  'an autolink shows its address as typed': {
+    source: '<http://e.com/%C3%A9>',
+    html: '<p style="margin:1em 0"><a href="http://e.com/%C3%A9">http://e.com/%C3%A9</a></p>\n',
+  },
+  'names outside HTML 4 stay literal': {
+    source: '&check;',
+    html: '<p style="margin:1em 0">&amp;check;</p>\n',
+  },
+  'code drops the indentation of continuation lines': {
+    source: '`a\n   b`',
+    html: '<p style="margin:1em 0"><code>a b</code></p>\n',
+  },
+  'a heading or list marker wins over a table': {
+    source: '# a|b\n-|-',
+    html: '<h1 style="margin:.67em 0">a|b</h1>\n<p style="margin:1em 0">-|-</p>\n',
+  },
+  'text after a definition continues its quote, as after any other text': {
+    source: '> [a]: http://e.com\nb',
+    html:
+      '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
+      '<p style="margin:1em 0">b</p>\n</blockquote>\n',
+  },
+  'two blank lines do not split a list after an empty item': {
+    source: '-\n\n\n- a',
+    html: '<ul style="margin:1em 0">\n<li></li>\n<li>\n<p style="margin:1em 0">a</p>\n</li>\n</ul>\n',
+  },
+};
