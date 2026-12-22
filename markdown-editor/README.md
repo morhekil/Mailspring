@@ -35,7 +35,9 @@ Use Cmd on a Mac and Ctrl elsewhere.
 |---|---|
 | Enter in a list | Starts the next item. On an empty item it ends the list, or returns to the outer one |
 | Shift+Enter in a list | Starts a new line in the same item |
-| Backspace at the start of an item or quote | Removes its marker |
+| Backspace at the start of an item or quote | Removes its marker. The keys that delete the word or line before the cursor do the same there |
+| Keys that delete a word or a line | Stay on the line. A bold phrase or link with hidden Markdown is deleted whole, or the deletion stops beside it. At the edge of a line only the line break goes |
+| Cmd/Ctrl+A | Selects the whole draft with its hidden Markdown, so typing over it leaves nothing behind |
 | Cmd/Ctrl+] and Cmd/Ctrl+[ | Indent and outdent the selected items with everything in them. The first item of a list has nothing to go under, so it stays |
 | Cmd/Ctrl+B and Cmd/Ctrl+I | Add bold or italics to the selection, or remove them when it is exactly the formatted text. Selecting only part of a bold phrase changes nothing |
 | Cmd/Ctrl+K | Makes a link of the selection and puts the cursor where the address goes |
