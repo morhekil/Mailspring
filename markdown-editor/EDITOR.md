@@ -1,0 +1,101 @@
+# Editor
+
+```ts
+import { mount } from './editor.ts';
+import { renderEmail } from './email.ts';
+
+const editor = mount(element, {
+  source: 'Hello **Ana**',
+  label: 'Message body',
+  spellcheck: true,
+  readOnly: false,
+  onChange: (document) => save(document.source),
+  onFiles: (files) => attach(files),
+});
+renderEmail(editor.getDocument());
+```
+
+`mount` adds an editable element to `element`. The page also needs [editor.css](editor.css). This file
+is for people who embed the editor or change it. [README.md](README.md#keys) describes the keys and
+the clipboard for writers.
+
+## What a host can rely on
+
+- **Changes.** `onChange` runs once per edit, undo or redo, before the key event returns. A shortcut
+  such as Cmd+Enter therefore finds the last character in `getDocument()`.
+- **Keys.** Every keydown event bubbles to the host. The shortcuts that the editor uses have
+  `defaultPrevented` set. While an input method composes text, keydown events stop at the editor, so
+  that the Enter that accepts a word does not send the message.
+- **Files.** `onFiles` runs once for each paste or drop of files, and the editor inserts nothing.
+- **Focus.** `focus()` returns to the last selection. `focusEnd()` goes to the end of the draft and
+  scrolls there.
+- **Another copy of the draft.** `replaceDocument` does not call `onChange`. It clears the undo
+  history, keeps the cursor at its offset, and drops what an input method is composing. It does
+  nothing if the source is the same, so a host can send back what `onChange` gave it.
+- **Locking.** `setReadOnly(true)` keeps the focus, and writers can still select and copy the text. The
+  editor keeps text that an input method is composing, so `onChange` can run before `setReadOnly`
+  returns.
+- **Removal.** `destroy()` removes the element and its listeners. Calling it twice is safe.
+
+## How an edit works
+
+Every character of the source is in a text node of the editable element, in order, so its
+`textContent` is the source. Hidden Markdown is there with `display: none`. That makes a position on
+the page a position in the source, and nothing that the writer typed can go missing.
+
+1. The editor cancels the browser's own edit in `beforeinput`.
+2. A command turns the key into an `Edit`: a range of the source, its new text and the selection.
+3. `parse` reads the new source and `layout.ts` describes the elements to show for it.
+4. `view.ts` changes the DOM nodes that differ. The others stay, with their spelling marks.
+5. The editor sets the selection, scrolls to the cursor and calls `onChange`.
+
+Moving the cursor only adds or removes the class `md-on`, which shows the Markdown around it.
+
+An input method is the exception, because the browser does not let a page cancel its edits. The
+browser writes to the page, and the source gets the result once, at `compositionend`. Anything else
+that changes the draft has to call `endComposition` first.
+
+An edit lays out only the blocks that it changes, and a cursor move looks only at the blocks that it
+touches. `tests/performance.spec.ts` measures both in a 150 KB draft.
+
+## Chromium behaviour that the code works around
+
+| What Chromium does | Where the editor deals with it |
+|---|---|
+| Cannot show a cursor in hidden text, and moves it to the nearest visible place | `selection` keeps the source offsets until the browser's selection moves away from `shownAt` |
+| Ends a word or line deletion at visible text, which can be behind hidden Markdown or on another line | `deletion.ts` |
+| Leaves out hidden Markdown at both ends of Select All, of a triple-click and of a drag | `isSelectAll`, `outsideSyntax` |
+| Chooses the clicked node before the page hears of the click | Nothing shows or hides while the button is down. `selectAround` repeats a double or triple click after the text has moved |
+| Has an extra place for the cursor on each side of a table | `leaveTableEdge` |
+| Scrolls on Home and End on a Mac, and does not move the cursor | `jumps` |
+| Moves the cursor to the next line when the end of a wrapped line is selected again | The editor does not set a selection that is already there |
+| Does not scroll to a selection that a script makes | `scrollToCursor` |
+| Puts the cursor at the start when the focus comes from another field | The `focus` listener |
+| Changes a block's nodes while it composes, and deletes hidden Markdown next to a line that becomes empty | `view.forget` builds the block again |
+| Never reports the end of a composition whose text a script has replaced | `endComposition` |
+
+## Tests
+
+`tests/editor-*.spec.ts` run in Chromium. In their helpers, `|` marks the cursor and `^` the other end
+of a selection: `select(page, 'a **^bold|** b')` selects a word, and `marked(page)` returns the source
+with the same marks.
+
+The tests compose text through the DevTools protocol. Opening another tab in the same window ends
+such a composition early, in any text field, so give each test its own browser context, as Playwright
+does by default. Check a real input method, the spelling menu and VoiceOver by hand: the tests do not
+reach them.
+
+## Files
+
+| File | Responsibility |
+|---|---|
+| `editor.ts` | `mount`: events, selection, focus and input methods |
+| `commands.ts` | What Enter, Backspace, Delete and the shortcut keys change |
+| `deletion.ts` | What the keys that delete a character, a word or a line remove |
+| `clipboard.ts` | What a copy takes along, and what a paste or drop brings |
+| `history.ts` | Undo and redo steps |
+| `edits.ts` | The types of selections, edits and commands |
+| `layout.ts` | The elements and classes for a document |
+| `view.ts` | The DOM of a layout, and positions in it for source offsets |
+| `reveal.ts` | When Markdown shows |
+| `editor.css` | Type, spacing and colours, and how Markdown is hidden |
