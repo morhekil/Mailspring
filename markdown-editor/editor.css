@@ -1,0 +1,14 @@
+.md-editor {
+  font-size: 14.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.md-editor p {
+  margin: 1em 0;
+}
+
+.md-editor .md-hidden {
+  display: none;
+}
