@@ -169,3 +169,24 @@ test('links in the email view go nowhere', async ({ page, context }) => {
   await expect(frame.locator('a').first()).toBeVisible();
   expect(context.pages()).toHaveLength(1);
 });
+
+test('forced colours still show the selected tab and the focused message', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await openBlank(page);
+  const underline = (name: string) =>
+    page
+      .getByRole('tab', { name, exact: true })
+      .evaluate((tab) => getComputedStyle(tab).borderBottomColor);
+  const canvas = await page.evaluate(() => {
+    document.body.style.borderColor = 'Canvas';
+    return getComputedStyle(document.body).borderBottomColor;
+  });
+  expect(await underline('Source')).not.toBe(canvas);
+  expect(await underline('Email')).toBe(canvas);
+
+  const outline = () =>
+    page.locator('#composer').evaluate((composer) => getComputedStyle(composer).outlineStyle);
+  expect(await outline()).toBe('solid');
+  await page.getByRole('button', { name: 'Simulate send' }).focus();
+  expect(await outline()).toBe('none');
+});
