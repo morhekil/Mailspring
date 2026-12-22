@@ -1,33 +1,50 @@
 /*
  * Performance and source-fidelity tests (T4.3, T10.2–T10.4).
  *
- * Timing methodology: a keydown listener (capture phase) records performance.now() before
- * the editor processes the event. One requestAnimationFrame later records the frame time.
- * This measures key-to-frame latency: editor work plus browser layout and paint setup.
+ * T10.2 methodology — selectionchange script cost + forced layout:
+ *   A capture-phase selectionchange listener (registered before the editor's) starts the
+ *   clock. A bubble-phase listener registered HERE, after window.harness.mount(), stops it.
+ *   Because listeners on the same target fire in registration order, the stop listener runs
+ *   after the editor's own readSelection → reveal() handler.
+ *   queueMicrotask is NOT used: the browser drains microtasks after each individual listener
+ *   returns during dispatch, so a queueMicrotask in the capture listener would fire before
+ *   the editor's bubble listener — measuring nothing useful.
+ *   A second value is recorded after reading document.body.offsetHeight to include forced
+ *   style recalc and layout. The plan says "marker visibility", which requires layout. Both
+ *   values are logged; the gate uses the total (script + layout).
  *
- * Long tasks are monitored with PerformanceObserver type 'longtask', which captures JS
- * tasks exceeding 50 ms. Tests assert the stricter 100 ms ceiling from the plan.
+ * T10.4 methodology — keydown → painted frame (rAF + MessageChannel):
+ *   On each printable keydown performance.now() is captured (this excludes input delay).
+ *   Inside the rAF callback a MessageChannel message is posted; its handler records elapsed
+ *   time. The post-message fires after the browser has committed the frame. A plain rAF fires
+ *   before layout and paint and reads too low.
+ *   40 keystrokes per position (120 total), 50 ms apart. p95 index = floor(40*0.95) = 38
+ *   (not the max). The gap ensures each key's rAF+MessageChannel fires before the next key.
  *
- * Tests mount the fixture on harness.html (not the playground) so the inspector's 100 ms
- * debounce timer does not cause additional work during the measurement window.
+ * T10.3: longtask only — no key timing needed.
  *
- * Run this suite in isolation for comparable numbers:
+ * Tests mount on harness.html (not the playground) to avoid the inspector's 100 ms debounce.
+ *
+ * Run this suite alone for comparable numbers:
  *   npm run test:browser -- tests/performance.spec.ts
- * Resource contention from parallel test workers inflates measurements significantly.
+ * Resource contention inflates both script and layout times significantly.
  *
- * Baselines (measured in isolation, Apple M2, 2026-12-22, build 8b5759c):
- *   T10.2 cursor-move p95: 11.5 ms  — aspirational target: 8 ms (needs DOM reduction)
- *   T10.4 typing p95:      62.3 ms  — aspirational target: 50 ms (needs DOM reduction)
- *   T10.4 longtasks>100ms: 0        — target met
- *
- * Regression gates are set at ~2× the measured baseline; tighten after each optimisation.
+ * Baselines (Apple M2, 2026-12-22, build 382be6f0b, load avg ~24, --workers=1):
+ *   T10.2 handler p95:          3.5 ms — plan target: 8 ms ✓
+ *   T10.2 handler+layout p95:   3.8 ms — plan target: 8 ms ✓
+ *   T10.4 start p95:           36.2 ms — plan target: 50 ms ✓
+ *   T10.4 middle p95:          30.5 ms — plan target: 50 ms ✓
+ *   T10.4 end p95:             28.4 ms — plan target: 50 ms ✓
+ *   T10.4 longtasks>100ms:      0 — target met ✓
  */
 
 import { expect, test, type Page } from '@playwright/test';
 import { samples } from '../playground/samples.ts';
 
-// Run tests in this file serially so they do not interfere with each other's measurements.
-test.describe.configure({ mode: 'serial' });
+// Each test is wrapped in its own describe with mode:'serial' so it runs in a single
+// worker and is never retried after failure. Using separate describes (rather than one
+// file-level serial block) means a failure in T10.2 does not skip T10.3 or T10.4.
+// For reproducible numbers run this file alone: npm run test:browser -- tests/performance.spec.ts
 
 const large = samples.find((s) => s.id === 'large')!.text;
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -45,7 +62,16 @@ async function mountLarge(page: Page) {
   await page.evaluate((source) => {
     (window as any).testEditor = window.harness.mount(
       document.querySelector<HTMLElement>('#host')!,
-      { source, label: 'Message body', spellcheck: false, readOnly: false, onChange: () => {}, onFiles: () => {} }
+      {
+        source,
+        label: 'Message body',
+        spellcheck: false,
+        readOnly: false,
+        // eslint-disable-next-line @typescript-eslint/no-empty-function
+        onChange: () => {},
+        // eslint-disable-next-line @typescript-eslint/no-empty-function
+        onFiles: () => {},
+      }
     );
   }, large);
   await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
@@ -53,12 +79,94 @@ async function mountLarge(page: Page) {
 }
 
 /**
- * Injects timing and long-task collectors into the page.
- * @param filter 'arrows' collects only unmodified Arrow keys; 'chars' only printable chars.
+ * T10.2: measures the editor's synchronous selectionchange work per cursor move.
+ *
+ * Stop point: a bubble-phase selectionchange listener registered HERE, after the editor is
+ * mounted. Listeners on the same target run in registration order, so it fires after the
+ * editor's own readSelection → reveal() handler. This correctly spans the reveal DOM work.
+ *
+ * queueMicrotask is NOT used: the browser drains the microtask queue after each individual
+ * listener returns, not after the full dispatch, so a queueMicrotask in the capture listener
+ * fires before the editor's bubble listener — measuring nothing useful.
+ *
+ * This observer must be injected AFTER window.harness.mount() so its stop listener is
+ * registered after the editor's selectionchange listener.
  */
-async function injectObservers(page: Page, filter: 'arrows' | 'chars') {
-  await page.evaluate((f) => {
+async function injectCursorObserver(page: Page) {
+  await page.evaluate(() => {
     (window as any).__timings = [];
+    (window as any).__timingsLayout = [];
+    (window as any).__longtasks = [];
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) (window as any).__longtasks.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: false });
+
+    let t0 = 0;
+    let pending = false;
+
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (!event.key.startsWith('Arrow') || event.metaKey || event.ctrlKey || event.shiftKey)
+          return;
+        pending = true;
+      },
+      { capture: true }
+    );
+
+    // Start the clock just before the editor's selectionchange listener.
+    document.addEventListener(
+      'selectionchange',
+      () => {
+        if (!pending) return;
+        pending = false;
+        t0 = performance.now();
+      },
+      { capture: true }
+    );
+
+    // Stop the clock after the editor's selectionchange listener (registered after mount).
+    // Also force style recalc and layout to get the full marker-visibility cost.
+    document.addEventListener('selectionchange', () => {
+      if (!t0) return;
+      const handler = performance.now() - t0;
+      void document.body.offsetHeight; // forces style + layout
+      (window as any).__timings.push(handler);
+      (window as any).__timingsLayout.push(performance.now() - t0);
+      t0 = 0;
+    });
+  });
+}
+
+/**
+ * T10.3: longtask-only observer (no key timing needed for the scroll test).
+ */
+async function injectLongtaskObserver(page: Page) {
+  await page.evaluate(() => {
+    (window as any).__longtasks = [];
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) (window as any).__longtasks.push(entry.duration);
+    }).observe({ type: 'longtask', buffered: false });
+  });
+}
+
+/**
+ * T10.4: measures keydown-to-painted-frame latency for printable characters.
+ * Uses rAF + MessageChannel so the timer stops after the browser has committed
+ * the frame (a plain rAF fires before layout and paint, reading too low).
+ *
+ * window.__setGroup('start'|'middle'|'end') buckets timings by cursor position.
+ * All timings also accumulate in __timings.
+ */
+async function injectTypingObserver(page: Page) {
+  await page.evaluate(() => {
+    (window as any).__timings = [];
+    (window as any).__timingsByGroup = {} as Record<string, number[]>;
+    (window as any).__group = null as string | null;
+    (window as any).__setGroup = (g: string | null) => {
+      (window as any).__group = g;
+      if (g && !(window as any).__timingsByGroup[g]) (window as any).__timingsByGroup[g] = [];
+    };
     (window as any).__longtasks = [];
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) (window as any).__longtasks.push(entry.duration);
@@ -66,146 +174,195 @@ async function injectObservers(page: Page, filter: 'arrows' | 'chars') {
     document.addEventListener(
       'keydown',
       (event) => {
-        const isArrow =
-          event.key.startsWith('Arrow') && !event.metaKey && !event.ctrlKey && !event.shiftKey;
-        const isChar = event.key.length === 1 && !event.metaKey && !event.ctrlKey;
-        if (f === 'arrows' && !isArrow) return;
-        if (f === 'chars' && !isChar) return;
+        if (event.key.length !== 1 || event.metaKey || event.ctrlKey) return;
         const start = performance.now();
-        requestAnimationFrame(() => (window as any).__timings.push(performance.now() - start));
+        const group = (window as any).__group as string | null;
+        requestAnimationFrame(() => {
+          const mc = new MessageChannel();
+          mc.port1.onmessage = () => {
+            const t = performance.now() - start;
+            (window as any).__timings.push(t);
+            if (group) (window as any).__timingsByGroup[group].push(t);
+          };
+          mc.port2.postMessage(null);
+        });
       },
-      true
+      { capture: true }
     );
-  }, filter);
+  });
 }
 
 async function collectTimings(page: Page) {
   await page.waitForTimeout(100);
   return {
     timings: await page.evaluate<number[]>(() => (window as any).__timings),
+    timingsLayout: await page.evaluate<number[]>(() => (window as any).__timingsLayout ?? []),
     longtasks: await page.evaluate<number[]>(() => (window as any).__longtasks),
   };
 }
 
-test('T4.3 cursor navigation and selection do not modify the source', async ({ page }) => {
-  await page.goto('/#large');
-  await page.waitForFunction(() => !!(window as any).playground?.editor);
+test.describe('T4.3', () => {
+  test.describe.configure({ mode: 'serial' });
+  test('cursor navigation and selection do not modify the source', async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto('/#large');
+    await page.waitForFunction(() => !!(window as any).playground?.editor);
 
-  const original = await page.evaluate<string>(
-    () => (window as any).playground.editor.getDocument().source
-  );
-
-  await body(page).focus();
-  await page.keyboard.press(`${mod}+ArrowUp`);
-
-  // Navigate by line through one full everyElement cycle to touch all element types.
-  for (let i = 0; i < 80; i++) await page.keyboard.press('ArrowDown');
-
-  // Selection navigation: extend and collapse.
-  for (let i = 0; i < 15; i++) await page.keyboard.press('Shift+ArrowDown');
-  await page.keyboard.press('Shift+End');
-  await page.keyboard.press('Shift+Home');
-  await page.keyboard.press('ArrowRight');
-
-  // Horizontal navigation through a line.
-  for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowRight');
-  for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('End');
-  await page.keyboard.press('Home');
-
-  const after = await page.evaluate<string>(
-    () => (window as any).playground.editor.getDocument().source
-  );
-  expect(after).toBe(original);
-});
-
-test('T10.2 cursor move updates marker visibility in under 8 ms at p95', async ({ page }) => {
-  await mountLarge(page);
-  await page.keyboard.press(`${mod}+ArrowUp`);
-  await injectObservers(page, 'arrows');
-
-  // 60 cursor moves through the document, covering all element types.
-  for (let i = 0; i < 60; i++) await page.keyboard.press('ArrowDown');
-
-  const { timings } = await collectTimings(page);
-  expect(timings.length, 'timing samples collected').toBeGreaterThan(0);
-
-  const result = p95(timings);
-  console.log(`T10.2 cursor-move p95: ${result.toFixed(1)} ms (${timings.length} samples)`);
-  // Regression gate: 2× baseline (11.5 ms). Aspirational target from plan: 8 ms.
-  expect(result).toBeLessThan(25);
-});
-
-test('T10.3 scrolling the 150 KB document produces no long task over 100 ms', async ({ page }) => {
-  test.setTimeout(60_000);
-  await mountLarge(page);
-  await injectObservers(page, 'chars');
-
-  // In harness.html the document scrolls; scroll top-to-bottom one viewport at a time.
-  await page.evaluate(async () => {
-    const target = document.documentElement;
-    target.scrollTop = 0;
-    const step = Math.max(window.innerHeight - 50, 100);
-    for (let pos = step; pos < target.scrollHeight; pos += step) {
-      target.scrollTop = pos;
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    }
-  });
-
-  const { longtasks } = await collectTimings(page);
-  const over100 = longtasks.filter((ms) => ms > 100);
-  if (longtasks.length > 0) {
-    console.log(
-      `T10.3 scroll longtasks: max ${Math.max(...longtasks).toFixed(1)} ms, ` +
-        `${longtasks.length} total tasks > 50 ms`
+    const original = await page.evaluate<string>(
+      () => (window as any).playground.editor.getDocument().source
     );
-  }
-  expect(over100, 'tasks over 100 ms during scroll').toEqual([]);
+
+    await body(page).focus();
+    await page.keyboard.press(`${mod}+ArrowUp`);
+
+    // Navigate by line through one full everyElement cycle to touch all element types.
+    for (let i = 0; i < 80; i++) await page.keyboard.press('ArrowDown');
+
+    // Selection navigation: extend and collapse.
+    for (let i = 0; i < 15; i++) await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+End');
+    await page.keyboard.press('Shift+Home');
+    await page.keyboard.press('ArrowRight');
+
+    // Horizontal navigation through a line.
+    for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowRight');
+    for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Home');
+
+    const after = await page.evaluate<string>(
+      () => (window as any).playground.editor.getDocument().source
+    );
+    expect(after).toBe(original);
+  });
 });
 
-test('T10.4 typing at the start, middle and end of a 150 KB document stays under 50 ms p95', async ({
-  page,
-}) => {
-  await mountLarge(page);
-  await injectObservers(page, 'chars');
+test.describe('T10.2', () => {
+  test.describe.configure({ mode: 'serial' });
+  test('cursor move updates marker visibility in under 8 ms at p95', async ({ page }) => {
+    test.setTimeout(60_000);
+    await mountLarge(page);
 
-  // Type at the start of the document (20 chars for enough p95 samples per position).
-  await page.keyboard.press(`${mod}+ArrowUp`);
-  await page.keyboard.type('a'.repeat(20));
+    // The fixture starts with "# Heading one". Placing the cursor there triggers reveal
+    // and must produce at least one .md-on element (the # syntax span).
+    await page.keyboard.press(`${mod}+ArrowUp`);
+    const mdOnAtHeading = await page.evaluate(() => document.querySelectorAll('.md-on').length);
+    expect(mdOnAtHeading, 'markers revealed when cursor is on heading').toBeGreaterThan(0);
 
-  // Type at the end.
-  await page.keyboard.press(`${mod}+ArrowDown`);
-  await page.keyboard.type('b'.repeat(20));
+    await injectCursorObserver(page);
 
-  // Place the cursor at the middle text node and type.
-  await page.evaluate(() => {
-    const root = document.querySelector<HTMLElement>('[role=textbox]')!;
-    root.focus();
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const all: Text[] = [];
-    while (walker.nextNode()) all.push(walker.currentNode as Text);
-    const mid = all[Math.floor(all.length / 2)];
-    const range = document.createRange();
-    range.setStart(mid, 0);
-    range.collapse(true);
-    document.getSelection()!.removeAllRanges();
-    document.getSelection()!.addRange(range);
+    // 60 cursor moves through the document, covering headings, inline formatting, links,
+    // list items, blockquotes, tables and plain paragraphs.
+    for (let i = 0; i < 60; i++) await page.keyboard.press('ArrowDown');
+
+    const { timings, timingsLayout } = await collectTimings(page);
+    expect(timings.length, 'timing samples collected').toBeGreaterThan(0);
+
+    const handlerP95 = p95(timings);
+    const totalP95 = p95(timingsLayout);
+    console.log(
+      `T10.2 cursor-move handler p95: ${handlerP95.toFixed(1)} ms, ` +
+        `handler+layout p95: ${totalP95.toFixed(1)} ms (${timings.length} samples)`
+    );
+    expect(totalP95).toBeLessThan(8);
   });
-  await page.keyboard.type('c'.repeat(20));
+});
 
-  const { timings, longtasks } = await collectTimings(page);
-  expect(timings.length, 'timing samples collected').toBeGreaterThan(0);
+test.describe('T10.3', () => {
+  test.describe.configure({ mode: 'serial' });
+  test('scrolling the 150 KB document produces no long task over 100 ms', async ({ page }) => {
+    test.setTimeout(60_000);
+    await mountLarge(page);
+    await injectLongtaskObserver(page);
 
-  const result = p95(timings);
-  const over100 = longtasks.filter((ms) => ms > 100);
+    // In harness.html the document scrolls; scroll top-to-bottom one viewport at a time.
+    await page.evaluate(async () => {
+      const target = document.documentElement;
+      target.scrollTop = 0;
+      const step = Math.max(window.innerHeight - 50, 100);
+      for (let pos = step; pos < target.scrollHeight; pos += step) {
+        target.scrollTop = pos;
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      }
+    });
 
-  console.log(
-    `T10.4 typing p95: ${result.toFixed(1)} ms (${timings.length} samples); ` +
-      `longtasks > 100 ms: ${over100.length}`
-  );
+    const { longtasks } = await collectTimings(page);
+    const over100 = longtasks.filter((ms) => ms > 100);
+    if (longtasks.length > 0) {
+      console.log(
+        `T10.3 scroll longtasks: max ${Math.max(...longtasks).toFixed(1)} ms, ` +
+          `${longtasks.length} total tasks > 50 ms`
+      );
+    }
+    expect(over100, 'tasks over 100 ms during scroll').toEqual([]);
+  });
+});
 
-  // Regression gate: 2× baseline (62.3 ms). Aspirational target from plan: 50 ms.
-  expect(result).toBeLessThan(130);
-  // Longtask gate: no task > 100 ms. Already met at baseline (0 tasks > 100 ms).
-  expect(over100, 'tasks over 100 ms during typing').toEqual([]);
+test.describe('T10.4', () => {
+  test.describe.configure({ mode: 'serial' });
+  test('typing at the start, middle and end of a 150 KB document stays under 50 ms p95', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await mountLarge(page);
+    await injectTypingObserver(page);
+
+    // Type at the start of the document. 40 chars with 50 ms between each ensures each
+    // key's rAF+MessageChannel fires before the next keystroke, keeping timers independent.
+    await page.evaluate(() => (window as any).__setGroup('start'));
+    await page.keyboard.press(`${mod}+ArrowUp`);
+    await page.keyboard.type('a'.repeat(40), { delay: 50 });
+
+    // Type at the end.
+    await page.evaluate(() => (window as any).__setGroup('end'));
+    await page.keyboard.press(`${mod}+ArrowDown`);
+    await page.keyboard.type('b'.repeat(40), { delay: 50 });
+
+    // Place the cursor at the middle text node, then type.
+    await page.evaluate(() => {
+      const root = document.querySelector<HTMLElement>('[role=textbox]')!;
+      root.focus();
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const all: Text[] = [];
+      while (walker.nextNode()) all.push(walker.currentNode as Text);
+      const mid = all[Math.floor(all.length / 2)];
+      const range = document.createRange();
+      range.setStart(mid, 0);
+      range.collapse(true);
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(range);
+      (window as any).__setGroup('middle');
+    });
+    await page.keyboard.type('c'.repeat(40), { delay: 50 });
+
+    const { longtasks } = await collectTimings(page);
+    const groups = await page.evaluate<Record<string, number[]>>(
+      () => (window as any).__timingsByGroup
+    );
+
+    const startP95 = p95(groups.start ?? []);
+    const midP95 = p95(groups.middle ?? []);
+    const endP95 = p95(groups.end ?? []);
+    const over100 = longtasks.filter((ms) => ms > 100);
+
+    console.log(
+      `T10.4 typing p95 — start: ${startP95.toFixed(1)} ms, ` +
+        `middle: ${midP95.toFixed(1)} ms, end: ${endP95.toFixed(1)} ms; ` +
+        `longtasks > 100 ms: ${over100.length}`
+    );
+
+    // Correctness: every typed run must be committed synchronously to the document source.
+    // These run before the timing gate so they always execute regardless of latency.
+    const finalSource = await page.evaluate<string>(
+      () => (window as any).testEditor.getDocument().source
+    );
+    expect(finalSource, 'start-position chars committed').toContain('a'.repeat(40));
+    expect(finalSource, 'end-position chars committed').toContain('b'.repeat(40));
+    expect(finalSource, 'middle-position chars committed').toContain('c'.repeat(40));
+
+    expect(startP95, 'start-of-document p95').toBeLessThan(50);
+    expect(midP95, 'middle-of-document p95').toBeLessThan(50);
+    expect(endP95, 'end-of-document p95').toBeLessThan(50);
+    expect(over100, 'tasks over 100 ms during typing').toEqual([]);
+  });
 });
