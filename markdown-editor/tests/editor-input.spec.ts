@@ -120,3 +120,32 @@ test('the clipboard uses a selection that the browser has not announced yet', as
   expect(copied).toEqual(['one **two** three', '**two**']);
   expect(await page.evaluate(() => window.changes)).toEqual(['one  three', 'new']);
 });
+
+for (const [draft, retyped] of [
+  ['^Hi| Maya', 'Hello| Maya'],
+  ['- ^Hi| Maya', '- Hello| Maya'],
+  ['one\n\n> ^Hi| Maya', 'one\n\n> Hello| Maya'],
+  ['one\n^two| three', 'one\nHello| three'],
+]) {
+  test(`retyping the first word of ${JSON.stringify(draft)}`, async ({ page }) => {
+    await mountEditor(page, draft.replace(/[\^|]/g, ''));
+    await select(page, draft);
+    await page.keyboard.press('Backspace');
+    await page.waitForTimeout(50);
+    await page.keyboard.type('Hello');
+    expect(await marked(page)).toBe(retyped);
+    await expectFaithful(page);
+  });
+}
+
+test('undo selects the hidden syntax that was selected before', async ({ page }) => {
+  await mountEditor(page, '- one\n\ntwo');
+  await body(page).focus();
+  await page.keyboard.press(`${mod}+a`);
+  await page.keyboard.type('x');
+  expect(await source(page)).toBe('x');
+  await page.keyboard.press(`${mod}+z`);
+  await page.waitForTimeout(50);
+  await page.keyboard.type('y');
+  expect(await source(page)).toBe('y');
+});

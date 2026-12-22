@@ -19,6 +19,11 @@ import { View } from './view.ts';
 const hasCommandKey = ({ metaKey, ctrlKey }: KeyboardEvent) =>
   metaKey !== ctrlKey && (metaKey || !/Mac/.test(navigator.platform));
 
+const selectedNodes = () => {
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = document.getSelection()!;
+  return [anchorNode, anchorOffset, focusNode, focusOffset] as const;
+};
+
 export interface EditorOptions {
   source: string;
   /** The accessible name of the text box. */
@@ -77,11 +82,16 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   /** The range that an input method is replacing. */
   let composition: Range | null = null;
 
-  /** Follows the browser's selection while it is inside the editor. */
+  /** Where the page shows `selection`, which is only close if an end is in hidden text. */
+  let shownAt = selectedNodes();
+
+  /** Follows the browser's selection when it moves inside the editor. */
   function readSelection() {
-    if (composition) return;
-    const { anchorNode, anchorOffset, focusNode, focusOffset } = document.getSelection()!;
-    if (!root.contains(anchorNode) || !root.contains(focusNode)) return;
+    const nodes = selectedNodes();
+    const [anchorNode, anchorOffset, focusNode, focusOffset] = nodes;
+    if (composition || !root.contains(anchorNode) || !root.contains(focusNode)) return;
+    if (nodes.every((value, i) => value === shownAt[i])) return;
+    shownAt = nodes;
     selection = {
       anchor: view.offsetAt(anchorNode!, anchorOffset),
       head: view.offsetAt(focusNode!, focusOffset),
@@ -129,6 +139,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     if (!isHeld) return;
     isHeld = false;
     readSelection();
+    reveal();
   }
   const releases = ['pointerup', 'pointercancel', 'contextmenu'];
   for (const type of releases) window.addEventListener(type, release);
@@ -141,6 +152,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
 
   function showSelection({ anchor, head }: Selection) {
     document.getSelection()!.setBaseAndExtent(...view.positionAt(anchor), ...view.positionAt(head));
+    shownAt = selectedNodes();
   }
 
   /** Applies an edit as an undo step. `input` lets a run of typing become a single step. */
