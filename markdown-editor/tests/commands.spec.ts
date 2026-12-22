@@ -163,13 +163,23 @@ for (const [draft, ...keys] of [
     expect(await marked(page)).toBe(draft);
   });
 
-test('Backspace leaves the quote once something else happened after Enter', async ({ page }) => {
+test('Backspace removes an empty quoted line once something else happened after Enter', async ({
+  page,
+}) => {
   await start(page, '> one|');
   await page.keyboard.press('Enter');
   await page.keyboard.type('x');
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Backspace');
-  expect(await marked(page)).toBe('> one\n\n|');
+  expect(await marked(page)).toBe('> one|');
+});
+
+test('Backspace removes a blank quoted line that Up reached', async ({ page }) => {
+  await start(page, '> > one\n> > \n> > |two');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Backspace');
+  expect(await marked(page)).toBe('> > one|\n> > two');
+  await expectFaithful(page);
 });
 
 test('Backspace after Enter over a selection does not bring the selected text back', async ({

@@ -40,6 +40,7 @@ Use Cmd on a Mac and Ctrl elsewhere.
 | Backspace right after Enter or Shift+Enter outside a list | Takes that key back, so the text and the cursor are where they were. Press it again to take back the Enter before that. Selected text that Enter replaced stays deleted |
 | Backspace at the start of a list item | Removes its marker |
 | Backspace at the start of quoted text | Takes the line out of one quote |
+| Backspace on a blank quoted line | Removes the line. On the first line of a quote it removes one `>` |
 | Keys that delete the word or line before the cursor | Do the same as Backspace in these places |
 | Keys that delete a word or a line | Stay on the line. A bold phrase or link with hidden Markdown is deleted whole, or the deletion stops beside it. At the edge of a line only the line break goes |
 | Home and End, or Cmd+Left and Cmd+Right on a Mac | Go to the start and end of the line on screen, past Markdown hidden at its end. Ctrl+A and Ctrl+E do the same on a Mac |

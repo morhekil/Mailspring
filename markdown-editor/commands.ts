@@ -52,8 +52,8 @@ export const lineBreak: Command = (document, selection) => {
 };
 
 /**
- * Deletes backwards from the start of a line's text, where the browser would stop at the hidden
- * syntax in front. Takes the line out of its innermost quote, or removes the marker if it starts a
+ * Removes a blank quoted line. Otherwise deletes backwards from the start of a line's text, where the
+ * browser would stop at the hidden syntax in front. Takes the line out of its innermost quote, or removes the marker if it starts a
  * list item or indented code. Otherwise joins it to the line above, or removes a blank line above.
  */
 export const backspace: Command = (document, { head }) => {
@@ -61,19 +61,23 @@ export const backspace: Command = (document, { head }) => {
   const start = lineStart(source, head);
   const leaves = linePrefix(document, start);
   const marker = leaves.findLast(({ kind }) => kind !== 'indent');
-  const quoted = quotedLine(document, head);
-  if (quoted?.isEmpty) return leaveQuote(source, quoted, lineEnd(source, head));
+  const end = lineEnd(source, head);
+  const blank = quotedLine(document, end);
+  if (blank?.isEmpty) {
+    if (blank.quote.from >= start) return leaveQuote(source, blank, end);
+    return insert(endAbove(source, start), end, '');
+  }
   if (!leaves.length || leaves.at(-1)!.to !== head) return null;
 
   const path = pathTo(document, head);
   if (path.some((node) => node.kind === 'codeBlock' && !node.fenced && node.from === head))
     return insert(Math.max(leaves.at(-1)!.from, head - codeIndent), head, '');
+  const quoted = quotedLine(document, head);
   if (quoted && !quoted.isInCode) return leaveQuote(source, quoted, head);
   if (marker?.kind === 'listMarker') return insert(marker.from, head, '');
 
   const above = lineAbove(source, start);
-  if (/[^\s>]/.test(source.slice(above, start)))
-    return insert(start - lineEnding(source, start - 1).length, head, '');
+  if (/[^\s>]/.test(source.slice(above, start))) return insert(endAbove(source, start), head, '');
   const cursor = head - start + above;
   return { from: above, to: start, text: '', selection: { anchor: cursor, head: cursor } };
 };
@@ -569,9 +573,10 @@ function lineEnd(source: string, offset: number): number {
   return offset + source.slice(offset).match(/^[^\r\n]*/)![0].length;
 }
 
-function lineAbove(source: string, start: number): number {
-  return lineStart(source, start - lineEnding(source, start - 1).length);
-}
+const lineAbove = (source: string, start: number) => lineStart(source, endAbove(source, start));
+
+/** The end of the line above, in front of its line ending. */
+const endAbove = (source: string, start: number) => start - lineEnding(source, start - 1).length;
 
 /** The elements around an offset, from the outside in. */
 function pathTo({ source, children }: MarkdownDocument, offset: number): MarkdownElement[] {
