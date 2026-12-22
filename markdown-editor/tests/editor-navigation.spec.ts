@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   marked,
+  mod,
   mountEditor,
   select,
   selectedRange,
@@ -60,18 +61,23 @@ for (const [home, end] of lineKeys) {
     });
   }
 
-  test(`${home} again reaches the marker in front of the text`, async ({ page }) => {
-    await mountInPane(page, '> - one');
-    await select(page, '> - on|e');
-    expect(await shown(page)).not.toContain('-');
-    const stops = [];
-    for (let i = 0; i < 4; i++) {
-      await press(page, home);
-      stops.push(await line(page));
-    }
-    expect(stops).toEqual(['> - |one', '> |- one', '|> - one', '|> - one']);
-    expect(await shown(page)).toContain('>');
-  });
+  for (const [draft, atText, atMarker] of [
+    ['> - on|e', '> - |one', '> |- one'],
+    ['- > on|e', '- > |one', '|- > one'],
+    ['> > on|e', '> > |one', '> > |one'],
+  ])
+    test(`${home} again shows only list markers in ${JSON.stringify(draft)}`, async ({ page }) => {
+      await mountInPane(page, draft.replace('|', ''));
+      await select(page, draft);
+      const stops = [];
+      for (let i = 0; i < 3; i++) {
+        await press(page, home);
+        stops.push(await line(page));
+        expect(await shown(page)).not.toContain('>');
+      }
+      expect(stops).toEqual([atText, atMarker, atMarker]);
+      expect((await shown(page)).includes('-')).toBe(draft.includes('-'));
+    });
 
   test(`Shift extends the selection with ${home} and ${end}`, async ({ page }) => {
     await mountInPane(page, 'one two **three**');
@@ -102,6 +108,53 @@ for (const [home, end] of lineKeys) {
     expect(stop - start).toBeLessThan(60);
   });
 }
+
+// Only the source of typed text tells where the cursor is, because hidden markers have no width.
+for (const [draft, keys, typed] of [
+  ['> > a\n> b|', [documentStart], '> > xa\n> b'],
+  ['> - a|', [documentStart], '> x- a'],
+  ['> > ab|', ['Home', 'Home'], '> > xab'],
+  ['> |a', ['ArrowLeft'], '> xa'],
+  ['a|\n> > b', ['ArrowRight'], 'a\n> > xb'],
+  ['a\n> > |b', ['ArrowLeft'], 'ax\n> > b'],
+  ['> a\n> \n> |b', ['ArrowUp'], '> a\n> x\n> b'],
+  ['> a\n>|\n> b', ['ArrowDown'], '> a\n>\n> xb'],
+  ['> a\n> |b', ['Shift+ArrowLeft'], '> axb'],
+  ['> a|\n> b', ['Shift+ArrowRight'], '> axb'],
+  ['> ab|c', ['Shift+Home', 'Shift+Home'], '> xc'],
+  ['> ab|c', [`Shift+${documentStart}`], '> xc'],
+  ['> a\n> |b', [`${mod}+a`], 'x'],
+] as const)
+  test(`typing after ${keys.join(' and ')} in ${JSON.stringify(draft)} leaves the quote markers in front`, async ({
+    page,
+  }) => {
+    await mountEditor(page, draft.replace('|', ''));
+    await select(page, draft);
+    for (const key of keys) await press(page, key);
+    await page.keyboard.type('x');
+    expect(await source(page)).toBe(typed);
+  });
+
+test('the first cursor in a draft is behind its quote markers', async ({ page }) => {
+  await mountEditor(page, '> > a');
+  await page.evaluate(() => window.editor.focus());
+  await page.keyboard.type('x');
+  expect(await source(page)).toBe('> > xa');
+
+  await mountEditor(page, 'a');
+  await select(page, '|a');
+  await page.evaluate(() => window.editor.replaceDocument('> b'));
+  await page.keyboard.type('x');
+  expect(await source(page)).toBe('> xb');
+});
+
+test('up and down keep their column in quotes', async ({ page }) => {
+  const draft = 'aaaaaaaaaa|\n> bbbbbbbbbb\n> \n> > cccccccccc\n>\n\ndddddddddd';
+  await mountEditor(page, draft.replace('|', ''));
+  await select(page, draft);
+  for (let i = 0; i < 6; i++) await press(page, 'ArrowDown');
+  expect(await marked(page)).toBe(`${draft.replace('|', '')}|`);
+});
 
 test('Ctrl+A and Ctrl+E go to the edges of the line on a Mac', async ({ page }) => {
   test.skip(!isMac, 'Ctrl+A selects everything elsewhere');

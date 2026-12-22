@@ -163,12 +163,14 @@ test('T3.14 numbers are drawn as the mail counts them', () => {
   assert.equal(shown('1. a\n9.| b'), '1. a\n9. b');
 });
 
-test('T3.15 a quote marker is raw only while a cursor is at it', () => {
-  assert.equal(shown('> a|\n> b'), 'a\nb');
-  assert.equal(shown('> a\n>| b'), 'a\n> b');
-  assert.equal(shown('> a\n|> b'), 'a\n> b');
+test('T3.15 quote markers and the space behind them never show, but a list marker there does', () => {
+  assert.equal(shown('> a\n>| b'), 'a\nb');
+  assert.equal(shown('> a\n|> b'), 'a\nb');
+  assert.equal(shown('> a\n>\n> |'), 'a');
+  assert.equal(shown('> a\n>  |\n> b'), 'a b');
+  assert.equal(shown('> >| a'), 'a');
   assert.equal(shown('^> a\n> b|'), 'a\nb');
-  assert.equal(shown('> >| a'), '> a');
+  assert.equal(shown('> - a\n> -| b'), '\n• a\n- b');
 });
 
 test('fences appear while the selection touches the code, indented code has nothing to reveal', () => {

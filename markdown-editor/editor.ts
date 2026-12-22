@@ -145,13 +145,42 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     if (nodes.every((value, i) => value === shownAt[i])) return;
     const last = shownAt;
     shownAt = nodes;
-    selection = {
+    const read = {
       anchor: view.offsetAt(anchorNode!, anchorOffset),
       head: view.offsetAt(focusNode!, focusOffset),
     };
+    selection = outsideQuoteMarkers(read);
     if (isSelectAll()) return select({ anchor: 0, head: current.to });
-    if (!held && isBesideTable(focusNode!, focusOffset)) leaveTableEdge(last);
-    else reveal();
+    if (held) return void reveal();
+    if (isBesideTable(focusNode!, focusOffset)) return leaveTableEdge(last);
+    if (selection === read) reveal();
+    else select(selection);
+  }
+
+  /** Quote markers never show, so a selection only starts or ends among them if it is everything. */
+  function outsideQuoteMarkers(next: Selection): Selection {
+    const { from, to } = rangeOf(next);
+    if (from === 0 && to === current.to) return next;
+    const anchor = behindQuoteMarkers(next.anchor);
+    const head = behindQuoteMarkers(next.head);
+    return anchor === next.anchor && head === next.head ? next : { anchor, head };
+  }
+
+  /**
+   * Passes the quote markers that an offset is in front of or between, up to the text or a list
+   * marker. More than one space behind a marker is the writer's, and the cursor can stand in it.
+   */
+  function behindQuoteMarkers(offset: number): number {
+    const { source } = current;
+    let hasPassed = false;
+    for (const { kind, to } of linePrefix(current, lineStart(source, offset))) {
+      if (kind === 'listMarker' && offset <= to) break;
+      if (kind === 'quoteMarker' && offset <= to) {
+        hasPassed = true;
+        offset = /[ \t]/.test(source[to] ?? '') ? to + 1 : to;
+      } else if (kind === 'indent' && hasPassed) offset = to;
+    }
+    return offset;
   }
 
   /** Goes to the stop that the text has here, or past it if that is where the cursor came from. */
@@ -281,9 +310,9 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   for (const type of releases) window.addEventListener(type, release);
 
   function select(next: Selection) {
-    selection = next;
+    selection = outsideQuoteMarkers(next);
     reveal();
-    showSelection(next);
+    showSelection(selection);
   }
 
   function showSelection({ anchor, head }: Selection) {
@@ -374,7 +403,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
 
   /**
    * The edge of a line's text, if only hidden syntax separates it from an offset. Repeating the key
-   * at the start of the text goes on to the list or quote marker in front of it.
+   * at the start of the text goes on to the list marker in front of it.
    */
   function lineEdge(offset: number, isRepeated: boolean): number {
     const { source } = current;
@@ -382,7 +411,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     const prefix = linePrefix(current, start);
     const textStart = prefix.at(-1)?.to ?? start;
     if (isRepeated && offset <= textStart) {
-      const marker = prefix.findLast(({ kind, from }) => kind !== 'indent' && from < offset);
+      const marker = prefix.findLast(({ kind, from }) => kind === 'listMarker' && from < offset);
       return marker?.from ?? offset;
     }
     // Text typed after the backslash of a hard break would undo the break.

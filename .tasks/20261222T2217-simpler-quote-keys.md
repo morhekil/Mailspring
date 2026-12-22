@@ -14,7 +14,8 @@ The keys now follow the behaviour that the editor agent observed in the installe
 - Done: Enter, Shift+Enter, Backspace, Delete, `>`, one undo step per level, empty items in quoted lists, and the parser and email, where only written `>` markers set the level.
 - `tests/quote-levels.test.ts` checks each key at 24,576 cursor places against a model of the rules. `tests/quote-list-keys.test.ts` covers lists and code.
 - Done: text typed below a quoted list stays outside the item (9257aa1ec), as observed in Lettera.
-- Open: hidden quote markers and navigation (editor agent), the browser regression file and the final full run (QA).
+- Done: quote markers never show, and the cursor and the ends of a selection stay behind them.
+- Open: the browser regression file and the final full run (QA).
 - Done: Shift+Enter is a plain line break in lists too, so the new line leaves the list and the quote.
 - Done: a line below an item of any list belongs to the item only if it is indented to the item's text (94977048d). The user decided that lists match Lettera too.
 

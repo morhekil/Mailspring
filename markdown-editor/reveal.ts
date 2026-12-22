@@ -12,7 +12,7 @@ export interface RevealState {
 
 /** Where the selection has to be for an element's syntax to appear. */
 export interface Reveal extends Range {
-  /** Line markers ignore ranges, so selecting a list leaves its bullets drawn. */
+  /** List markers ignore ranges, so selecting a list leaves its bullets drawn. */
   cursorOnly?: boolean;
 }
 

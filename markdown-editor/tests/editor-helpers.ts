@@ -125,10 +125,12 @@ export async function paintedCaret(page: Page) {
     const context = canvas.getContext('2d')!;
     context.drawImage(bitmap, 0, 0);
     const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
-    const rows: number[] = [];
+    const pixels: number[] = [];
     for (let i = 0; i < data.length; i += 4)
-      if (data[i] === 255 && data[i + 1] === 0 && data[i + 2] === 0)
-        rows.push(Math.floor(i / 4 / bitmap.width));
-    return rows.length ? { top: rows[0], bottom: rows.at(-1)! + 1 } : null;
+      if (data[i] === 255 && data[i + 1] === 0 && data[i + 2] === 0) pixels.push(i / 4);
+    if (!pixels.length) return null;
+    const rows = pixels.map((pixel) => Math.floor(pixel / bitmap.width));
+    const left = Math.min(...pixels.map((pixel) => pixel % bitmap.width));
+    return { left, top: rows[0], bottom: rows.at(-1)! + 1 };
   }, Array.from(image));
 }

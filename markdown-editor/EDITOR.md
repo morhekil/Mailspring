@@ -56,7 +56,9 @@ the page a position in the source, and nothing that the writer typed can go miss
 4. `view.ts` changes the DOM nodes that differ. The others stay, with their spelling marks.
 5. The editor sets the selection, scrolls to the cursor and calls `onChange`.
 
-Moving the cursor only adds or removes the class `md-on`, which shows the Markdown around it.
+Moving the cursor only adds or removes the class `md-on`, which shows the Markdown around it. Quote
+markers never show, because the borders stand for them. So `outsideQuoteMarkers` keeps the cursor and the
+ends of a selection behind them, except when the whole draft is selected.
 
 An input method is the exception, because the browser does not let a page cancel its edits. The
 browser writes to the page, and the source gets the result once, at `compositionend`. Anything else
@@ -88,6 +90,7 @@ is taller than in the email, because its fence always shows.
 | Does not scroll to a selection that a script makes | `scrollToCursor` |
 | Measures nothing for a cursor between an element and the line ending behind it | `cursorRect` |
 | Puts the cursor at the start when the focus comes from another field | The `focus` listener |
+| Can put the cursor in front of hidden Markdown at the start of a line | `outsideQuoteMarkers` moves it behind quote markers |
 | Reports a cursor move only after the next key, if that one is quick | `keydown` reads the selection first |
 | Changes a block's nodes while it composes, and deletes hidden Markdown next to a line that becomes empty | `view.forget` builds the block again |
 | Never reports the end of a composition whose text a script has replaced | `endComposition` |
@@ -98,7 +101,8 @@ is taller than in the email, because its fence always shows.
 `tests/editor-*.spec.ts` run in Chromium. In their helpers, `|` marks the cursor and `^` the other end
 of a selection: `select(page, 'a **^bold|** b')` selects a word, and `marked(page)` returns the source
 with the same marks. `paintedCaret(page)` looks for the caret in a screenshot, because Chromium can
-have a cursor without painting one.
+have a cursor without painting one. Next to hidden Markdown, `marked(page)` does not tell where the
+next character goes, so type one and compare the source.
 
 The tests compose text through the DevTools protocol. Opening another tab in the same window ends
 such a composition early, in any text field, so give each test its own browser context, as Playwright

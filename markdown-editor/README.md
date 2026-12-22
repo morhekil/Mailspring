@@ -43,7 +43,7 @@ Use Cmd on a Mac and Ctrl elsewhere.
 | Keys that delete the word or line before the cursor | Do the same as Backspace in these places |
 | Keys that delete a word or a line | Stay on the line. A bold phrase or link with hidden Markdown is deleted whole, or the deletion stops beside it. At the edge of a line only the line break goes |
 | Home and End, or Cmd+Left and Cmd+Right on a Mac | Go to the start and end of the line on screen, past Markdown hidden at its end. Ctrl+A and Ctrl+E do the same on a Mac |
-| Home again at the start of an item or quote | Goes in front of its marker and shows it. With several markers, each press passes one more |
+| Home again at the start of a list item | Goes in front of its marker and shows it. With several list markers, each press passes one more |
 | Cmd+Up and Cmd+Down on a Mac, Ctrl+Home and Ctrl+End elsewhere | Go to the very start and end of the draft. If it starts with a list, the cursor lands in front of the first marker |
 | Shift with any of the keys above that move the cursor | Extends the selection |
 | Cmd/Ctrl+A | Selects the whole draft with its hidden Markdown, so typing over it leaves nothing behind |
@@ -55,7 +55,7 @@ Use Cmd on a Mac and Ctrl elsewhere.
 
 #### How quotes work
 
-The keys work as in Lettera. **The level of a line is the number of `>` in front of it**, and it shows as that many borders. No key changes the level of another line, unless it joins the two.
+The keys work as in Lettera. **The level of a line is the number of `>` in front of it**, and it shows as that many borders. These `>` never show, and the cursor goes straight to the text behind them. No key changes the level of another line, unless it joins the two.
 
 - **Enter** keeps the level if the line has text, wherever the cursor is. On a blank quoted line it removes one `>`. When the last `>` goes and the line above is quoted, it also leaves an empty line in between.
 - **Backspace at the start of a line** compares the line with the one above. A deeper line loses one `>`. Any other line joins the one above and takes its level.
@@ -107,7 +107,7 @@ The clipboard holds Markdown as plain text, never as formatted text.
 - **Copying a whole label** takes its Markdown along: selecting all of a bold phrase copies `**phrase**`, and selecting all of a link's text copies `[text](address)`. Selecting all the text on a list item's first line copies its `- ` or `1. ` too.
 - **Copying a whole heading** takes its `#` along, or the line of `=` or `-` under it. This also works when the selection goes on into the blocks after the heading. Part of a heading is copied alone.
 - **Selecting past a label with the mouse** includes its hidden Markdown. If you triple-click a line that ends in a link, or drag from the text before a bold word to its end, typing replaces the address or the `**` too. A drag that goes past a heading includes its `#`.
-- **Any other selection** is copied exactly. Part of a label is copied alone. The text of a quote is copied without its first `>`, unless the selection starts in front of it.
+- **Any other selection** is copied exactly. Part of a label is copied alone. The text of a quote is copied without its first `>`, unless the selection starts above the quote or is the whole draft.
 - **Cut and drag** remove what they copy. Typing, deleting or pasting over a label alone replaces the selected text only, so a link keeps its address.
 - **Paste** inserts plain text, even when the clipboard also has formatted text. Windows line endings become `\n`. Tabs, spaces and blank lines stay as they are.
 - **Files and copied images** go to the host, and no text is inserted. Cells copied from a spreadsheet come with a picture of themselves, and are pasted as text.

@@ -42,6 +42,18 @@ for (const draft of [
     }
   });
 
+for (const draft of ['> |', '> a\n> |', '> a\n>|\n> b', '> > a\n> > |\n> b', '- > a\n  > |'])
+  test(`the caret on a blank quoted line is where its text starts in ${JSON.stringify(draft)}`, async ({
+    page,
+  }) => {
+    await mountEditor(page, draft.replace('|', ''));
+    await select(page, draft);
+    const caret = await paintedCaret(page);
+    await page.keyboard.type('x');
+    await page.keyboard.press('Home');
+    expect(caret).toEqual(await paintedCaret(page));
+  });
+
 /** The height of the editor, where each block in it starts, and where the caret shows. */
 async function look(page: Page) {
   const places = await body(page).evaluate((root) => {

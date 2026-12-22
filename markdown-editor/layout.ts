@@ -242,7 +242,10 @@ class Builder {
   private blankSource(node: MarkdownLeaf, line: LayoutNode[], from: number): LayoutElement {
     const { source } = this;
     const cursor = node.from + source.slice(node.from, node.to).search(/[\r\n]|$/);
-    if (cursor > node.from) line.push(this.text({ ...node, to: cursor }));
+    // Only quote markers can be in front, and the first space behind them belongs to them.
+    const start = line.length ? Math.min(node.from + 1, cursor) : node.from;
+    if (start > node.from) line.push(this.hidden({ ...node, to: start }));
+    if (cursor > start) line.push(this.text({ ...node, from: start, to: cursor }));
     const blank = this.blankLine(from, line, cursor);
     if (cursor < node.to) blank.children.push(this.hidden({ ...node, from: cursor }));
     return blank;
@@ -294,14 +297,17 @@ class Builder {
     return nodes;
   }
 
-  /** Adds syntax from the start of a line. The space after a marker shows and hides with it. */
+  /**
+   * Adds syntax from the start of a line. The borders stand for the quote markers, which never show.
+   * The space after a list marker shows and hides with it.
+   */
   private addPrefix(line: LayoutNode[], leaf: MarkdownLeaf) {
     const last = line[line.length - 1];
-    if (leaf.kind !== 'indent') {
+    if (leaf.kind === 'listMarker') {
       const marker = this.syntax(leaf, { ...range(leaf), cursorOnly: true });
       marker.className += ' md-prefix';
       line.push(marker);
-    } else if (last && !isText(last) && last.reveal?.cursorOnly) {
+    } else if (leaf.kind === 'indent' && last && !isText(last) && last.reveal?.cursorOnly) {
       last.children.push(this.text(leaf));
     } else line.push(this.hidden(leaf));
   }

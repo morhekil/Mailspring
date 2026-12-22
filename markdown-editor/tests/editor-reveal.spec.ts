@@ -52,6 +52,19 @@ test('T3.21 one arrow key press crosses a hidden marker', async ({ page }) => {
   expect(await source(page)).toBe(text);
 });
 
+test('quote markers show nowhere, with the cursor beside them or with everything selected', async ({
+  page,
+}) => {
+  const text = '> > a\n> b\n>\n> \n> - c';
+  await mountEditor(page, text);
+  await select(page, `|${text}`);
+  for (const key of ['Home', ...Array(8).fill('ArrowRight'), `${mod}+a`]) {
+    await page.keyboard.press(key);
+    expect(await lines(page), key).not.toContainEqual(expect.stringContaining('>'));
+  }
+  await expectFaithful(page);
+});
+
 test('the cursor stops on every blank line and on a drawn rule', async ({ page }) => {
   const text = 'a\n\n\nb\n\n---\n\nc';
   await mountEditor(page, text);

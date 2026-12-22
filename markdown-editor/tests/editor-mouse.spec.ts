@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { body, marked, mountEditor, selectedRange, shown } from './editor-helpers.ts';
+import { body, marked, mountEditor, selectedRange, shown, source } from './editor-helpers.ts';
 
 /** The first visible place where a text is drawn. */
 const boxOf = (page: Page, text: string) =>
@@ -58,6 +58,7 @@ for (const [draft, text, selected] of [
   ['**x** y *`z`*\n\nb', 'y', '^**x** y *`z`*|\n\nb'],
   ['one\ntwo\nthree', 'two', 'one\n^two|\nthree'],
   ['> one **x** two\n\nb', 'x', '> ^one **x** two|\n\nb'],
+  ['> one\n> > two x\n> three', 'x', '> one\n> > ^two x|\n> three'],
   ['a\n\n```\none x\ntwo\n```\n\nb', 'x', 'a\n\n```\n^one x|\ntwo\n```\n\nb'],
 ]) {
   test(`triple-clicking ${JSON.stringify(draft)} selects one line`, async ({ page }) => {
@@ -167,6 +168,20 @@ for (const [draft, text, clicked] of [
     expect(await marked(page)).toBe(clicked.replace('|', 'x|'));
   });
 }
+
+for (const [place, x, y, typed] of [
+  ['in front of quoted text', 1, 0, 'a\n> \n> xquoted'],
+  ['on a quote border', -14, 0, 'a\n> \n> xquoted'],
+  ['on a blank quoted line', 40, -22, 'a\n> x\n> quoted'],
+  ['on the border of a blank quoted line', -14, -22, 'a\n> x\n> quoted'],
+] as const)
+  test(`typing after a click ${place} leaves the quote markers in front`, async ({ page }) => {
+    await mountEditor(page, 'a\n> \n> quoted');
+    const text = await boxOf(page, 'quoted');
+    await page.mouse.click(text.left + x, text.y + y);
+    await page.keyboard.type('x');
+    expect(await source(page)).toBe(typed);
+  });
 
 test('clicking behind the text of a table cell leaves the bold word', async ({ page }) => {
   const header = '| A wide first column | C |\n|---|---|\n';
