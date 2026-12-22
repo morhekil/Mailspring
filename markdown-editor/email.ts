@@ -13,7 +13,8 @@ export function renderEmail(document: MarkdownDocument): string {
 
   const leaf = ({ kind, from, to, value }: MarkdownLeaf): string => {
     if (kind === 'text') return escapeHtml(value ?? source.slice(from, to));
-    return kind === 'softBreak' ? '<br>\n' : '';
+    if (kind === 'softBreak') return '<br>\n';
+    return kind === 'newline' ? ' ' : '';
   };
 
   const element = (node: MarkdownElement): string => {
@@ -26,6 +27,8 @@ export function renderEmail(document: MarkdownDocument): string {
         return `<em>${content(node.children)}</em>`;
       case 'strikethrough':
         return `<s>${content(node.children)}</s>`;
+      case 'code':
+        return `<code>${content(node.children)}</code>`;
       case 'link': {
         const title = node.title && ` title="${escapeHtml(node.title)}"`;
         return `<a href="${escapeHtml(node.href)}"${title}>${content(node.children)}</a>`;

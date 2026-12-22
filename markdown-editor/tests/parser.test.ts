@@ -80,3 +80,12 @@ parses('strikes text between double tildes only', {
   'x ~~~a~~~ b': 'paragraph["x ~" strikethrough[<~~> "a" <~~>] "~ b"]',
   'a ~~*b~~ c*': 'paragraph["a " strikethrough[<~~> "*b" <~~>] " c*"]',
 });
+
+parses('keeps inline code verbatim', {
+  '`a *b* \\` c': 'paragraph[code[<`> "a *b* \\\\" <`>] " c"]',
+  '``a ` b`` `` ` ``': 'paragraph[code[<``> "a ` b" <``>] " " code[<`` > "`" < ``>]]',
+  '`  ` `a\nb`': 'paragraph[code[<`> "  " <`>] " " code[<`> "a" newline"\\n" "b" <`>]]',
+  '`a ``b *c*': 'paragraph["`a ``b " emphasis[<*> "c" <*>]]',
+  '*a `b* c`': 'paragraph["*a " code[<`> "b* c" <`>]]',
+  '[a `](http://e.com)`': 'paragraph["[a " code[<`> "](http://e.com)" <`>]]',
+});

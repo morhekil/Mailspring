@@ -232,7 +232,8 @@ class TreeBuilder {
         const { from, to, end } = segments[index];
         const start = from + offset - segmentStart;
         if (start === to) {
-          nodes.push({ kind: node.kind as LeafKind, from: to, to: end });
+          const kind = node.kind === 'text' ? 'newline' : (node.kind as LeafKind);
+          nodes.push({ kind, from: to, to: end });
           this.next++;
           offset++;
         } else {

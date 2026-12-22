@@ -39,8 +39,10 @@ interface Delimiter {
   closer?: number;
 }
 
-const plainText = /[^\n*_~[\]]+/y;
+const plainText = /[^\n*_~[\]`]+/y;
 const delimiterRun = /\*+|_+|~+/y;
+const backtickRun = /`+/y;
+const backtickRuns = /`+/g;
 const trailingSpace = /[ \t]+$/;
 const whitespace = /\s/;
 const punctuation = /[\p{P}\p{S}]/u;
@@ -55,6 +57,7 @@ class InlineParser {
   private nodes: InlineNode[] = [];
   private delimiters: Delimiter[] = [];
   private brackets: Bracket[] = [];
+  private backticks: Map<number, number[]> | null = null;
 
   constructor(text: string) {
     this.text = text;
@@ -78,6 +81,8 @@ class InlineParser {
       case '_':
       case '~':
         return this.parseDelimiterRun();
+      case '`':
+        return this.parseCode();
       case '[':
         this.brackets.push({ node: this.nodes.length, delimiters: this.delimiters.length });
         return this.push('text', this.position + 1);
@@ -96,6 +101,42 @@ class InlineParser {
   private push(kind: LeafKind, to: number) {
     this.nodes.push({ kind, from: this.position, to });
     this.position = to;
+  }
+
+  private parseCode() {
+    const from = this.position;
+    const openerEnd = this.matchEnd(backtickRun);
+    const width = openerEnd - from;
+    const closers = this.backticksByWidth().get(width)!;
+    while (closers[closers.length - 1] < openerEnd) closers.pop();
+    const closer = closers.pop();
+    if (closer === undefined) return this.push('text', openerEnd);
+
+    const content = this.text.slice(openerEnd, closer);
+    // The padding lets code start or end with a backtick. The mail drops it.
+    const padding = /^[ \n][^]*[ \n]$/.test(content) && /[^ \n]/.test(content) ? 1 : 0;
+    const contentFrom = openerEnd + padding;
+    const contentTo = closer - padding;
+    const children: InlineNode[] = [
+      { kind: 'marker', from, to: contentFrom },
+      { kind: 'text', from: contentFrom, to: contentTo },
+      { kind: 'marker', from: contentTo, to: closer + width },
+    ];
+    this.nodes.push({ kind: 'code', from, to: closer + width, children });
+    this.position = closer + width;
+  }
+
+  /** Backtick runs by width, last first, so finding closers takes linear time overall. */
+  private backticksByWidth(): Map<number, number[]> {
+    if (!this.backticks) {
+      this.backticks = new Map();
+      for (const { index, 0: run } of [...this.text.matchAll(backtickRuns)].reverse()) {
+        const runs = this.backticks.get(run.length);
+        if (runs) runs.push(index);
+        else this.backticks.set(run.length, [index]);
+      }
+    }
+    return this.backticks;
   }
 
   private closeBracket() {
