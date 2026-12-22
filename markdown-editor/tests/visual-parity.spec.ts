@@ -303,3 +303,17 @@ test('a touched table shows one line for each source line', async ({ page }) => 
   const { height } = (await table.boundingBox())!;
   expect(height).toBeCloseTo(3 * 21.75, 0);
 });
+
+test('a revealed list marker takes the place of the drawn one', async ({ page }) => {
+  await showBoth(page, 'Alpha\n\n- bravo\n\n9. charlie\n10. delta');
+  const lefts = async () => (await measure(page, ['bravo', 'charlie', 'delta'])).editor;
+  const drawn = await lefts();
+  for (const text of ['bravo', 'charlie', 'delta']) {
+    await clickText(page, text);
+    // The second press goes from the text to the marker in front of it.
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Home');
+    await expect(page.locator('.md-prefix.md-on')).toHaveCount(1);
+    expect((await lefts()).map(({ left }) => left)).toEqual(drawn.map(({ left }) => left));
+  }
+});
