@@ -116,9 +116,13 @@ test('the Apple Mail send key sends the last character typed, with its generated
 
     await expect.poll(() => sendTasks(configDir)).toHaveLength(1);
     const [{ saved, sent }] = sendTasks(configDir);
-    expect(sent.draft.body).toBe(
-      await asSent(mainWindow, replaceMarkdownBody(`${source}!`, saved.body))
+    const signatureStart = saved.body.indexOf('<signature ');
+    expect(signatureStart).toBeGreaterThan(0);
+    const expectedBody = replaceMarkdownBody(
+      `${source}!`,
+      '<br>' + saved.body.slice(signatureStart)
     );
+    expect(sent.draft.body).toBe(await asSent(mainWindow, expectedBody));
     expect(sent.draft.body).toContain('one<br>');
     expect(sent.draft.body).toContain('gmail_quote');
   } finally {
