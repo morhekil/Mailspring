@@ -41,6 +41,16 @@ Use Cmd on a Mac and Ctrl elsewhere.
 | Cmd/Ctrl+K | Makes a link of the selection and puts the cursor where the address goes |
 | Tab and Shift+Tab | Leave the editor |
 
+### Copy, cut and paste
+
+The clipboard holds Markdown as plain text, never as formatted text.
+
+- **Copying a whole label** takes its Markdown along: selecting all of a bold phrase copies `**phrase**`, and selecting all of a link's text copies `[text](address)`. Selecting all the text on a list item's first line copies its `- ` or `1. ` too.
+- **Any other selection** is copied exactly. Part of a label is copied alone, and so is the text of a heading or a quote without its `#` or `>`.
+- **Cut and drag** remove what they copy. Typing, deleting or pasting over a label replaces the selected text only, so a link keeps its address.
+- **Paste** inserts plain text, even when the clipboard also has formatted text. Windows line endings become `\n`. Tabs, spaces and blank lines stay as they are.
+- **Files and copied images** go to the host, and no text is inserted. Cells copied from a spreadsheet come with a picture of themselves, and are pasted as text.
+
 ### Where the email looks different
 
 These differences are known. The email matches what Mailspring's current composer sends in each case.
