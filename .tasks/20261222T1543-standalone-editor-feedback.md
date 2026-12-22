@@ -48,6 +48,11 @@ Dragging from `## Budget` through the table to the next paragraph leaves `##` ou
 
 Oleg decided that pressing Enter several times must leave visible space in the email too, not only in the editor. At d34fcec51 the email drops extra blank lines.
 
+- Every blank line the writer adds keeps its space, including the first one at the end of a draft or quote.
+- The space matches the height of those lines in the editor.
+- An empty draft stays an empty email.
+- This assumes nothing about how Mailspring adds a signature. That belongs to Stage 3.
+
 ## Done when
 
 - Each problem has a test that failed before its fix.
