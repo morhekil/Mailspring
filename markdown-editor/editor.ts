@@ -427,13 +427,12 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     const isCursor = selected.from === selected.to;
     const isDeletion = inputType.startsWith('delete');
     if (isDeletion && !isCursor) return replacement(selected, '');
-    const lineBreak = inputType.endsWith('Backward') ? history.removeLineBreak(selection) : null;
-    const edit = lineBreak ?? inputCommands[inputType]?.(current, selection);
+    const edit = inputCommands[inputType]?.(current, selection);
     if (edit) return edit;
     if (isDeletion)
       return replacement(deletedRange(current, selected.from, inputType, targetOf(event)), '');
     if (inputType === 'insertParagraph' || inputType === 'insertLineBreak')
-      return { ...replacement(selected, '\n'), isLineBreak: true };
+      return replacement(selected, '\n');
     const text = event.data ?? event.dataTransfer?.getData('text/plain');
     return text ? replacement(inputType === 'insertText' ? selected : targetOf(event), text) : null;
   }

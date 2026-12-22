@@ -113,45 +113,21 @@ test('Backspace takes a line that is deeper than the one above out of one quote 
   await expectFaithful(page);
 });
 
-for (const [draft, ...keys] of [
-  [reply, 'Enter'],
-  [reply, 'Enter', 'Enter', 'Enter', 'Enter'],
-  ['> > one\n> > |two', 'Enter', 'Enter', 'Enter', 'Enter'],
-  ['> one| two', 'Enter'],
-  ['> one\ntw|o', 'Enter'],
-  ['> one\n|two', 'Enter'],
-  ['> ```\n> a|b\n> ```', 'Enter', 'Enter'],
-  ['- > a|', 'Enter', 'Enter'],
-])
-  test(`Backspace takes back ${keys.join(', ')} in ${JSON.stringify(draft)}`, async ({ page }) => {
+for (const [draft, keys, result] of [
+  ['> > one|', ['Enter', 'Backspace'], '> > one|'],
+  ['> > one|', ['Enter', 'Enter', 'Backspace'], '> > one|'],
+  ['> > one|', ['Enter', 'Enter', 'Enter', 'Backspace'], '> > one\n|'],
+  ['> one|two', ['Enter', 'Backspace'], '> one|two'],
+  ['> one|two', ['Shift+Enter', 'Backspace'], '> one|two'],
+  ['one|two', ['Enter', 'Enter', 'Backspace', 'Backspace'], 'one|two'],
+  ['> ```\n> a|b\n> ```', ['Enter', 'Backspace'], '> ```\n> a|b\n> ```'],
+] as const)
+  test(`${keys.join(', ')} in ${JSON.stringify(draft)}`, async ({ page }) => {
     await start(page, draft);
-    const states: string[] = [];
-    for (const key of keys) {
-      states.push(await marked(page));
-      await page.keyboard.press(key);
-    }
-    const last = await marked(page);
-    while (states.length) {
-      await page.keyboard.press('Backspace');
-      expect(await marked(page)).toBe(states.pop());
-    }
+    for (const key of keys) await page.keyboard.press(key);
+    expect(await marked(page)).toBe(result);
     await expectFaithful(page);
-    await page.keyboard.press(`${mod}+z`);
-    expect(await marked(page)).toBe(last);
-    await page.keyboard.press(`${mod}+Shift+z`);
-    expect(await marked(page)).toBe(draft);
   });
-
-test('Backspace removes an empty quoted line once something else happened after Enter', async ({
-  page,
-}) => {
-  await start(page, '> one|');
-  await page.keyboard.press('Enter');
-  await page.keyboard.type('x');
-  await page.keyboard.press('Backspace');
-  await page.keyboard.press('Backspace');
-  expect(await marked(page)).toBe('> one|');
-});
 
 test('Backspace takes text out of its quotes and then joins it to the one above', async ({
   page,
@@ -171,6 +147,16 @@ test('Backspace takes text out of its quotes and then joins it to the one above'
     expect(await marked(page)).toBe(expected);
   }
   await expectFaithful(page);
+  // The two empty lines come back together, like other characters deleted without a pause.
+  for (const expected of [
+    '> > one\n|two',
+    '> > one\n\n\n|two',
+    '> > one\n\n\n> |two',
+    '> > one\n\n\n> > |two',
+  ]) {
+    await page.keyboard.press(`${mod}+z`);
+    expect(await marked(page)).toBe(expected);
+  }
 });
 
 test('Backspace removes a blank quoted line that Up reached', async ({ page }) => {

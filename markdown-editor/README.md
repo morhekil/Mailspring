@@ -37,7 +37,6 @@ Use Cmd on a Mac and Ctrl elsewhere.
 | Shift+Enter in a list | Starts a new line in the same item |
 | Enter in a quote | Starts a new line at the same level. On a blank quoted line it leaves one quote |
 | Shift+Enter in a quote | Starts a new line outside the quote. The text behind the cursor moves there |
-| Backspace right after Enter or Shift+Enter outside a list | Takes that key back, so the text and the cursor are where they were. Press it again to take back the Enter before that. Selected text that Enter replaced stays deleted |
 | Backspace at the start of a list item | Removes its marker |
 | Backspace at the start of a quoted line | Takes the line out of one quote if it is deeper than the line above. Otherwise it joins the line above and takes its level |
 | Keys that delete the word or line before the cursor | Do the same as Backspace in these places |
@@ -47,7 +46,7 @@ Use Cmd on a Mac and Ctrl elsewhere.
 | Cmd+Up and Cmd+Down on a Mac, Ctrl+Home and Ctrl+End elsewhere | Go to the very start and end of the draft. If it starts with a list, the cursor lands in front of the first marker |
 | Shift with any of the keys above that move the cursor | Extends the selection |
 | Cmd/Ctrl+A | Selects the whole draft with its hidden Markdown, so typing over it leaves nothing behind |
-| Cmd/Ctrl+Z, and with Shift | Undoes an edit, and redoes it. Characters typed without a pause of more than a second are undone together. Ctrl+Y also redoes, except on a Mac |
+| Cmd/Ctrl+Z, and with Shift | Undoes an edit, and redoes it. Characters typed without a pause of more than a second are undone together, but each change of the quote level is undone on its own. Ctrl+Y also redoes, except on a Mac |
 | Cmd/Ctrl+] and Cmd/Ctrl+[ | Indent and outdent the selected items with everything in them. The first item of a list has nothing to go under, so it stays |
 | Cmd/Ctrl+B and Cmd/Ctrl+I | Add bold or italics to the selection, or remove them when it is exactly the formatted text. Selecting only part of a bold phrase changes nothing |
 | Cmd/Ctrl+K | Makes a link of the selection and puts the cursor where the address goes |

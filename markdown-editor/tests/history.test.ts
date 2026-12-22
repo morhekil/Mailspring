@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
-import { cursorAt, rangeOf, replacement, type Edit, type Selection } from '../edits.ts';
+import { cursorAt, replacement, type Edit, type Selection } from '../edits.ts';
 import { History } from '../history.ts';
 
 /** A text whose edits are recorded. States are written with `|` at the cursor, `^` at the anchor. */
@@ -16,26 +16,10 @@ class Draft {
     this.selection = { anchor, head };
   }
 
-  edit(from: number, to: number, text: string, run = '') {
-    const edit = replacement({ from, to }, text);
+  edit(from: number, to: number, text: string, run = '', changesLevel?: true) {
+    const edit: Edit = { ...replacement({ from, to }, text), changesLevel };
     this.history.record(this.source, edit, this.selection, run);
     this.apply(edit);
-  }
-
-  /** Continues a quote, or another line break. */
-  lineBreak(text = '\n> ') {
-    const { from, to } = rangeOf(this.selection);
-    const edit: Edit = { ...replacement({ from, to }, text), isLineBreak: true };
-    this.history.record(this.source, edit, this.selection, 'insertParagraph');
-    this.apply(edit);
-  }
-
-  /** Removes the line break before the cursor, if it was made last. */
-  removeLineBreak(): string {
-    const edit = this.history.removeLineBreak(this.selection);
-    if (!edit) return 'nothing';
-    this.history.record(this.source, edit, this.selection, 'deleteContentBackward');
-    return this.apply(edit);
   }
 
   type(text: string) {
@@ -168,41 +152,13 @@ test('typing after an undo does not join the step before it', () => {
   assert.equal(draft.undo(), 'a|');
 });
 
-test('line breaks are removed one by one, back to where the first was made', () => {
-  const draft = new Draft('> a| b');
-  draft.lineBreak();
-  draft.lineBreak();
-  assert.equal(draft.removeLineBreak(), '> a\n> | b');
-  draft.lineBreak();
-  assert.equal(draft.removeLineBreak(), '> a\n> | b');
-  assert.equal(draft.removeLineBreak(), '> a| b');
-  assert.equal(draft.removeLineBreak(), 'nothing');
-  assert.equal(draft.undo(), '> a\n> \n> | b');
-});
-
-test('a line break cannot be removed after another edit, undo or redo', () => {
-  const draft = new Draft('> a|');
-  draft.lineBreak();
-  draft.type('b');
+test('a change of the quote level is a step of its own among other deletions', () => {
+  const draft = new Draft('\n> > |a');
+  draft.edit(3, 5, '', 'deleteContentBackward', true);
+  draft.edit(1, 3, '', 'deleteContentBackward', true);
   draft.backspace(1);
-  assert.equal(draft.removeLineBreak(), 'nothing');
-  draft.lineBreak();
-  draft.undo();
-  draft.redo();
-  assert.equal(draft.removeLineBreak(), 'nothing');
-});
-
-test('a line break cannot be removed from another place', () => {
-  const draft = new Draft('> a|');
-  draft.lineBreak();
-  draft.selection = cursorAt(1);
-  assert.equal(draft.removeLineBreak(), 'nothing');
-  draft.selection = cursorAt(6);
-  assert.equal(draft.removeLineBreak(), '> a|');
-});
-
-test('removing a line break leaves the text that it replaced out', () => {
-  const draft = new Draft('> a^b|c');
-  draft.lineBreak();
-  assert.equal(draft.removeLineBreak(), '> a|c');
+  assert.equal(draft.state, '|a');
+  assert.equal(draft.undo(), '\n|a');
+  assert.equal(draft.undo(), '\n> |a');
+  assert.equal(draft.undo(), '\n> > |a');
 });

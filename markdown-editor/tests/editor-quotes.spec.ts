@@ -1,5 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
-import { body, expectFaithful, marked, mountEditor, select, source } from './editor-helpers.ts';
+import {
+  body,
+  expectFaithful,
+  marked,
+  mod,
+  mountEditor,
+  select,
+  source,
+} from './editor-helpers.ts';
 
 const reply = `Before
 
@@ -69,13 +77,13 @@ async function resting(page: Page) {
 const whole = [["I'm worri", 'Last year', 'Can we st']];
 const split = [["I'm worri", 'Last year'], ['Can we st']];
 
-// Enter on a blank line leaves the quote, so there the border parts until Backspace.
-for (const [name, cursor, key, borders] of [
-  ['at the end of the nested quote', 'half an hour.|', 'Enter', [whole, whole, split]],
-  ['on the blank line below it', 'half an hour.\n>|', 'Enter', [split, split]],
-  ['at the start of the text below that', '> |Can we', 'Enter', [whole, whole, whole]],
+// Enter on a blank line leaves one quote, and the border parts where the last one goes.
+for (const [name, cursor, borders] of [
+  ['at the end of the nested quote', 'half an hour.|', [whole, whole, split]],
+  ['on the blank line below it', 'half an hour.\n>|', [split, split]],
+  ['at the start of the text below that', '> |Can we', [whole, whole, whole]],
 ] as const)
-  test(`Backspace takes back each ${key} ${name}, with the border`, async ({ page }) => {
+  test(`the border follows each Enter ${name}, and each undo`, async ({ page }) => {
     await mountEditor(page, reply);
     const opened = await resting(page);
     await select(page, reply.replace(cursor.replace('|', ''), cursor));
@@ -83,14 +91,14 @@ for (const [name, cursor, key, borders] of [
     expect(states[0].borders).toEqual(whole);
 
     for (const [i, expected] of borders.entries()) {
-      await page.keyboard.press(key);
+      await page.keyboard.press('Enter');
       states.push({ text: await marked(page), borders: await outerBorders(page) });
-      expect(states[i + 1].borders, `after ${key} ${i + 1}`).toEqual(expected);
+      expect(states[i + 1].borders, `after Enter ${i + 1}`).toEqual(expected);
       const [cursorLine] = states[i + 1].text.match(/^.*\|/m)!;
       await expectBordersAtCursor(page, cursorLine.split('>').length - 1);
     }
     for (const state of states.slice(0, -1).reverse()) {
-      await page.keyboard.press('Backspace');
+      await page.keyboard.press(`${mod}+z`);
       expect({ text: await marked(page), borders: await outerBorders(page) }).toEqual(state);
     }
     expect(await source(page)).toBe(reply);

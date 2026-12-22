@@ -17,9 +17,8 @@ export const enter: Command = (document, selection) => {
   const { source } = document;
   const { from, to } = ordered(selection);
   const line = quoteLine(document, from);
-  if (line?.isBlank && from === to) return asLineBreak(leaveBlankLine(document, line));
-  if (line && !line.isInList)
-    return asLineBreakOrNull(breakLine(selection, line, samePrefix(source, line)));
+  if (line?.isBlank && from === to) return leaveBlankLine(document, line);
+  if (line && !line.isInList) return breakLine(selection, line, samePrefix(source, line));
   const path = pathTo(document, from);
   const items = path.filter((node) => node.kind === 'listItem');
   const item = items.at(-1);
@@ -46,7 +45,7 @@ export const lineBreak: Command = (document, selection) => {
   if (line && !line.isInList) {
     const outside = markersBefore(document.source, line.markers[0].from);
     const next = line.isInCode ? samePrefix(document.source, line) : outside;
-    return asLineBreakOrNull(breakLine(selection, line, next));
+    return breakLine(selection, line, next);
   }
   const item = pathTo(document, from).findLast((node) => node.kind === 'listItem');
   if (!item || from < item.children[0].to) return null;
@@ -66,30 +65,35 @@ export const backspace: Command = (document, { head }) => {
   const start = lineStart(source, head);
   const leaves = linePrefix(document, start);
   const line = quoteLine(document, head);
-  const prefixEnd = leaves.at(-1)?.to ?? start;
-  const textStart = line?.isBlank ? line.end : prefixEnd;
-  const cursor = line && head <= line.textStart ? textStart : head;
-  if (cursor !== textStart) return null;
+  const isBehindQuote = !!line && head <= line.textStart;
+  const cursor = isBehindQuote ? line.textStart : head;
+  if (!isBehindQuote && cursor !== (leaves.at(-1)?.to ?? start)) return null;
 
   const path = pathTo(document, cursor);
   if (path.some((node) => node.kind === 'codeBlock' && !node.fenced && node.from === cursor))
     return insert(Math.max(leaves.at(-1)!.from, cursor - codeIndent), cursor, '');
-  const marker = leaves.findLast(({ kind }) => kind !== 'indent');
+  const marker = leaves.findLast(({ kind, from }) => kind !== 'indent' && from < cursor);
   if (marker?.kind === 'listMarker') return insert(marker.from, cursor, '');
 
   const above = lineAbove(source, start);
   const level = line?.markers.length ?? 0;
   const markersAbove = start > 0 ? quoteMarkers(document, above) : [];
-  const startsItem = leaves.some(({ kind }) => kind === 'listMarker');
+  const startsItem = leaves.some(({ kind, from }) => kind === 'listMarker' && from < cursor);
   if (marker && (startsItem || level > markersAbove.length))
-    return insert(start, cursor, withSpace(source.slice(start, marker.from)));
+    return {
+      ...insert(start, cursor, withSpace(source.slice(start, marker.from))),
+      changesLevel: true,
+    };
   if (start === 0) return null;
-  if (!isBlank(document, above))
-    return leaves.length || level !== markersAbove.length
-      ? insert(endAbove(source, start), cursor, '')
+  const changesLevel = level !== markersAbove.length;
+  if (!isBlankLine(document, above))
+    return leaves.length || changesLevel
+      ? { ...insert(endAbove(source, start), cursor, ''), changesLevel }
       : null;
-  if (level < markersAbove.length)
-    return insert(above, cursor, withSpace(source.slice(above, markersAbove.at(-1)!.to)));
+  if (changesLevel) {
+    const before = withSpace(source.slice(above, markersAbove.at(-1)!.to));
+    return { ...insert(above, cursor, before), changesLevel };
+  }
   if (!leaves.length) return null;
   const moved = cursor - (start - above);
   return { from: above, to: start, text: '', selection: { anchor: moved, head: moved } };
@@ -382,16 +386,16 @@ function quoteLine(document: MarkdownDocument, offset: number): QuoteLine | null
   if (!markers.length) return null;
   const { to } = markers.at(-1)!;
   const end = lineEnd(source, offset);
-  const textStart = /[ \t]/.test(source[to] ?? '') ? to + 1 : to;
   const path = elementsAt(document, Math.max(to, offset) - 1);
   const isInCode = path.some(({ kind }) => kind === 'codeBlock');
+  const isBlank = !isInCode && !source.slice(to, end).trim();
   const container = path.findLast(({ kind }) => /^(blockquote|listItem)$/.test(kind));
   return {
     start,
     end,
     markers,
-    textStart,
-    isBlank: !isInCode && !source.slice(to, end).trim(),
+    textStart: isBlank ? end : to + (/[ \t]/.test(source[to] ?? '') ? 1 : 0),
+    isBlank,
     isInCode,
     isInList: container?.kind === 'listItem',
   };
@@ -427,16 +431,13 @@ function leaveBlankLine(document: MarkdownDocument, { start, end, markers }: Quo
 const withSpace = (before: string) => before.replace(/>$/, '> ');
 
 /** Whether a line has nothing except quote markers and spaces. */
-function isBlank(document: MarkdownDocument, start: number): boolean {
+function isBlankLine(document: MarkdownDocument, start: number): boolean {
   const { source } = document;
   const leaves = linePrefix(document, start);
   const textStart = leaves.at(-1)?.to ?? start;
   const isInList = leaves.some(({ kind }) => kind === 'listMarker');
   return !isInList && !source.slice(textStart, lineEnd(source, textStart)).trim();
 }
-
-const asLineBreak = (edit: Edit): Edit => ({ ...edit, isLineBreak: true });
-const asLineBreakOrNull = (edit: Edit | null) => edit && asLineBreak(edit);
 
 /** The items whose own lines the selection reaches, leaving out items inside another of them. */
 function touchedItems(document: MarkdownDocument, selection: Selection): PlacedItem[] {

@@ -187,6 +187,9 @@ check(backspace, [
   ['Backspace on a deeper line below a blank one', '> a\n>\n> > |b', '> a\n>\n> |b'],
   ['Backspace removes a marker without a space', '>>|a', '> |a'],
   ['Backspace joins lines of the same level', '> > a\n> > |b\n> > c', '> > a|b\n> > c'],
+  ['Backspace keeps a space in front of the text', '> a\n> | b', '> a| b'],
+  ['Backspace joins text behind a wide indent', '> a\n>   |b', '> a|b'],
+  ['Backspace in front of a bullet joins the line', '> a\n> |- b', '> a|- b'],
   ['Backspace joins text to a deeper line', '> > a\n> |b', '> > a|b'],
   ['Backspace joins plain text to a quoted line', '> > a\n|b', '> > a|b'],
   ['Backspace removes a blank line of the same level', '> a\n>\n> |b', '> a\n> |b'],
@@ -208,6 +211,11 @@ check(backspace, [
   ['Backspace joins a quoted line in a list item', '- > a\n  > |b', '- > a|b'],
   ['Backspace on a quote at the start of an item', '- > |a', '- |a'],
   ['Backspace on a quote at the start of the next item', '- > a\n- > |b', '- > a\n- |b'],
+  [
+    'Backspace on a quote in the next item of a quoted list',
+    '> - > a\n> - > |b',
+    '> - > a\n> - |b',
+  ],
   ['Backspace on a quote below the text of an item', '- a\n  > |b', '- a\n  |b'],
   ['Backspace joins text of an item to a quote in it', '- > a\n  |b', '- > a|b'],
   ['Backspace joins a line of an item in a quote', '> - a\n>   |b', '> - a|b'],
@@ -356,4 +364,19 @@ test('bold wraps each selected table cell', () => {
   const edit = bold(parse(source), { anchor: 0, head: source.length })!;
   const result = source.slice(0, edit.from) + edit.text + source.slice(edit.to);
   assert.equal(result, '| **a** | **b** |\n| - | - |\n| **c** | **d** |');
+});
+
+test('an edit says whether it changes the quote level of a line', () => {
+  const changesLevel = (command: Command, marked: string) => {
+    const head = marked.indexOf('|');
+    const edit = command(parse(marked.replace('|', '')), { anchor: head, head });
+    return edit?.changesLevel ?? false;
+  };
+  assert.equal(changesLevel(backspace, '> |a'), true);
+  assert.equal(changesLevel(backspace, '> > a\n> |b'), true);
+  assert.equal(changesLevel(backspace, '> a\n|b'), true);
+  assert.equal(changesLevel(backspace, '> a\n>\n|b'), true);
+  assert.equal(changesLevel(backspace, '> a\n> |b'), false);
+  assert.equal(changesLevel(backspace, '> a\n>\n> |b'), false);
+  assert.equal(changesLevel(backspace, '> - |a'), false);
 });
