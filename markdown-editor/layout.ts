@@ -41,6 +41,10 @@ const inlineTags: Partial<Record<MarkdownNode['kind'], string>> = {
   code: 'code',
 };
 
+/** The blocks that Unicode reserves for right-to-left scripts, such as Hebrew and Arabic. */
+const rightToLeft =
+  /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+
 class Builder {
   private source: string;
   /** What reveals the source of the table being laid out. */
@@ -90,9 +94,11 @@ class Builder {
       element(tag, className, from, [...line, ...this.inline(node)]);
     switch (node.kind) {
       case 'blockquote':
-        return container('blockquote');
-      case 'list':
-        return container(node.ordered ? 'ol' : 'ul', node.tight ? 'md-tight' : '');
+        return { ...container('blockquote'), style: this.direction(node) };
+      case 'list': {
+        const list = container(node.ordered ? 'ol' : 'ul', node.tight ? 'md-tight' : '');
+        return { ...list, style: this.direction(node) };
+      }
       case 'listItem':
         return this.listItem(node, line, from);
       case 'table': {
@@ -121,6 +127,21 @@ class Builder {
         return content('p', 'md-definition');
       default:
         return content('p');
+    }
+  }
+
+  /** Puts a quote's border and a list's markers on the side where its first letter belongs. */
+  private direction(node: MarkdownElement): string | undefined {
+    const letter = this.firstLetter(node);
+    return letter && `direction:${rightToLeft.test(letter) ? 'rtl' : 'ltr'}`;
+  }
+
+  private firstLetter(node: MarkdownNode): string | undefined {
+    if (!('children' in node))
+      return node.kind === 'text' ? this.text(node).text.match(/\p{L}/u)?.[0] : undefined;
+    for (const child of node.children) {
+      const letter = this.firstLetter(child);
+      if (letter) return letter;
     }
   }
 

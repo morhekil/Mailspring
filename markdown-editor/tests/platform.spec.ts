@@ -63,7 +63,7 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
-test('T9.3 lines follow the direction of their text', async ({ page }) => {
+test('T9.3 lines, quotes and lists follow the direction of their text', async ({ page }) => {
   await page.goto('/harness.html');
   const measure = (dir: string) =>
     page.evaluate((dir) => {
@@ -73,7 +73,8 @@ test('T9.3 lines follow the direction of their text', async ({ page }) => {
       host.style.width = '500px';
       const ignore = () => undefined;
       window.harness.mount(host, {
-        source: 'Latin.\n\nעברית.\nmixed.\n\n> ציטוט.\n\n- פריט.\n\n# כותרת.',
+        source:
+          'Latin.\n\nעברית.\nmixed.\n\n> ציטוט.\n\n- פריט.\n\n# כותרת.\n\n> quoted.\n\n- listed.\n\n> - רשימה.',
         label: 'Message body',
         spellcheck: false,
         readOnly: false,
@@ -98,7 +99,15 @@ test('T9.3 lines follow the direction of their text', async ({ page }) => {
           sides[line] = `${side}, reads ${stop.left > word.left + 1 ? 'ltr' : 'rtl'}`;
         }
       }
-      return sides;
+      const boxes = Array.from(root.querySelectorAll('blockquote, ul'), (box) => {
+        const style = getComputedStyle(box);
+        const isLeft = style.borderLeftWidth === '2px' || style.paddingLeft === '40px';
+        return `${box.tagName} ${isLeft ? 'left' : 'right'}`;
+      });
+      const bullets = Array.from(root.querySelectorAll('.md-bullet'), (bullet) =>
+        getComputedStyle(bullet, '::before').left === '0px' ? 'left' : 'right'
+      );
+      return { sides, boxes, bullets };
     }, dir);
   const sides = {
     'Latin.': 'left, reads ltr',
@@ -107,7 +116,19 @@ test('T9.3 lines follow the direction of their text', async ({ page }) => {
     'ציטוט.': 'right, reads rtl',
     'פריט.': 'right, reads rtl',
     'כותרת.': 'right, reads rtl',
+    'quoted.': 'left, reads ltr',
+    'listed.': 'left, reads ltr',
+    'רשימה.': 'right, reads rtl',
   };
-  expect(await measure('ltr')).toEqual(sides);
-  expect(await measure('rtl')).toEqual(sides);
+  const boxes = [
+    'BLOCKQUOTE right',
+    'UL right',
+    'BLOCKQUOTE left',
+    'UL left',
+    'BLOCKQUOTE right',
+    'UL right',
+  ];
+  const bullets = ['right', 'left', 'right'];
+  expect(await measure('ltr')).toEqual({ sides, boxes, bullets });
+  expect(await measure('rtl')).toEqual({ sides, boxes, bullets });
 });
