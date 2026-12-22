@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Markdown editor test harness</title>
+    <link rel="stylesheet" href="/editor.css" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        background: light-dark(#fff, #1e1f21);
+        color: light-dark(#231f20, #e6e6e6);
+        font-family: Helvetica, Arial, sans-serif;
+      }
+    </style>
+    <script type="module" src="/playground/harness.ts"></script>
+  </head>
+  <body>
+    <button id="before">Before</button>
+    <div id="host"></div>
+    <button id="after">After</button>
+  </body>
+</html>
