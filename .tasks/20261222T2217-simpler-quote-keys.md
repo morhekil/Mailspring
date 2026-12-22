@@ -5,7 +5,11 @@ priority: high
 created_at: 2026-12-22T22:17:18+11:00
 ---
 
-User feedback on the standalone Markdown editor, reproduced in headless Chromium at 1eb5e96ff. The rules below are a proposal. **Do not implement them before the user agrees.**
+User feedback on the standalone Markdown editor, reproduced in headless Chromium at 1eb5e96ff.
+
+**Paused.** The user now wants the keys to match the installed Lettera app, so the rules below are to be replaced. Wait for the new rules before changing code or expected results. Nobody is to operate Lettera.
+
+Built from the rules below so far: Enter (bc64aaed3), Backspace on a blank quoted line (cfe5c9cb3) and separators with Backspace (the commit before this note). Not built: Delete, the unit test for the checks in the table, and the text of "How quotes work" in the README.
 
 `|` is the cursor. The draft has no final newline:
 
@@ -64,7 +68,7 @@ Four of the 159 cases in `tests/commands.test.ts` state the old behaviour and wo
 
 ## Done when
 
-- The user has agreed to the rules.
+- The keys follow the new rules.
 - Both reported sequences pass as browser tests with real keys and clicks, checking the source, the level and the visible text after every press.
 - The checks in the table run as a unit test, together with lists and code in quotes.
 - "How quotes work" and the key table in `markdown-editor/README.md` state the rules.
