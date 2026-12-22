@@ -35,7 +35,12 @@ Use Cmd on a Mac and Ctrl elsewhere.
 |---|---|
 | Enter in a list | Starts the next item. On an empty item it ends the list, or returns to the outer one |
 | Shift+Enter in a list | Starts a new line in the same item |
-| Backspace at the start of an item or quote | Removes its marker. The keys that delete the word or line before the cursor do the same there |
+| Enter in a quote | Continues the quote at the same depth. On an empty quoted line it leaves one quote |
+| Shift+Enter in a quote | Continues the quote at the same depth, also on an empty line |
+| Backspace right after Enter or Shift+Enter | Takes the key back: the draft and the cursor are as they were. Repeat it to take back several. After Enter in a list it removes the new marker instead |
+| Backspace at the start of a list item | Removes its marker |
+| Backspace at the start of quoted text | Takes the line out of one quote |
+| Keys that delete the word or line before the cursor | Do the same as Backspace in these places |
 | Keys that delete a word or a line | Stay on the line. A bold phrase or link with hidden Markdown is deleted whole, or the deletion stops beside it. At the edge of a line only the line break goes |
 | Home and End, or Cmd+Left and Cmd+Right on a Mac | Go to the start and end of the line on screen, past Markdown hidden at its end. Ctrl+A and Ctrl+E do the same on a Mac |
 | Home again at the start of an item or quote | Goes in front of its marker and shows it. With several markers, each press passes one more |
@@ -48,13 +53,23 @@ Use Cmd on a Mac and Ctrl elsewhere.
 | Cmd/Ctrl+K | Makes a link of the selection and puts the cursor where the address goes |
 | Tab and Shift+Tab | Leave the editor. Coming back returns to the last cursor position or selection, unless you click somewhere else in the draft |
 
+#### How quotes work
+
+- **To write a second paragraph in a quote**, press Shift+Enter twice. Enter twice leaves the quote.
+- **Leaving a quote adds a blank line** below quoted text. Markdown reads text directly below a quoted paragraph as part of it, even without a `>` ([CommonMark calls this laziness](https://spec.commonmark.org/0.31.2/#block-quotes)). In a nested quote the blank line keeps the `>` of the outer quote, so the outer quote stays whole.
+- **In a code block inside a quote**, Enter always adds a line of code, and Backspace at the start of a line joins it to the one above. Close the block with its three backticks to leave it.
+- **A list inside a quote** follows the list rules, and a quote inside a list item follows the quote rules.
+
+[Typora](https://support.typora.io/Markdown-Reference/#blockquotes) and [CodeMirror](https://github.com/codemirror/lang-markdown/blob/main/src/commands.ts) also add the `>` for you. CodeMirror leaves a quote only after two empty quoted lines. Here one is enough, as in a list.
+
 ### Copy, cut and paste
 
 The clipboard holds Markdown as plain text, never as formatted text.
 
 - **Copying a whole label** takes its Markdown along: selecting all of a bold phrase copies `**phrase**`, and selecting all of a link's text copies `[text](address)`. Selecting all the text on a list item's first line copies its `- ` or `1. ` too.
-- **Selecting past a label with the mouse** includes its hidden Markdown. If you triple-click a line that ends in a link, or drag from the text before a bold word to its end, typing replaces the address or the `**` too.
-- **Any other selection** is copied exactly. Part of a label is copied alone, and so is the text of a heading or a quote without its `#` or `>`.
+- **Copying a whole heading** takes its `#` along, or the line of `=` or `-` under it. This also works when the selection goes on into the blocks after the heading. Part of a heading is copied alone.
+- **Selecting past a label with the mouse** includes its hidden Markdown. If you triple-click a line that ends in a link, or drag from the text before a bold word to its end, typing replaces the address or the `**` too. A drag that goes past a heading includes its `#`.
+- **Any other selection** is copied exactly. Part of a label is copied alone. The text of a quote is copied without its first `>`, unless the selection starts in front of it.
 - **Cut and drag** remove what they copy. Typing, deleting or pasting over a label alone replaces the selected text only, so a link keeps its address.
 - **Paste** inserts plain text, even when the clipboard also has formatted text. Windows line endings become `\n`. Tabs, spaces and blank lines stay as they are.
 - **Files and copied images** go to the host, and no text is inserted. Cells copied from a spreadsheet come with a picture of themselves, and are pasted as text.
