@@ -27,6 +27,8 @@ Edits to the source files appear when you reload the page. Restart the server af
 - **Host** simulates another window saving the draft, and lists the edits, files and send requests that the editor passes on. Files you paste or drop appear under the message.
 - **Simulate send** and Cmd/Ctrl+Enter record a send request. Nothing is sent.
 
+The editor shows runs of spaces and tabs as you typed them. In the email they collapse to one space, except in code. The **Blank lines and tabs** draft shows this.
+
 ## Test it
 
 Run these from `markdown-editor/`.
