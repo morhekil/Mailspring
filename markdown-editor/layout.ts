@@ -1,9 +1,12 @@
 import type { MarkdownDocument, MarkdownElement, MarkdownLeaf, MarkdownNode } from './parser.ts';
-import type { Range } from './reveal.ts';
+import type { Reveal } from './reveal.ts';
 
 /**
  * What the editor shows for a document. The texts of a layout, read in order, are the source:
  * syntax that is not shown is present and carries a class that hides it.
+ *
+ * - `md-hidden` is structure that never shows, such as the line ending after a paragraph.
+ * - `md-syntax` shows while the element also has `md-on`.
  */
 export type LayoutNode = LayoutText | LayoutElement;
 
@@ -19,13 +22,17 @@ export interface LayoutElement {
   /** The offset of the first character inside the element. */
   from: number;
   children: LayoutNode[];
-  /** The element gets the class `md-on` while the selection touches this range. */
-  reveal?: Range;
+  /** The element has the class `md-on` while the selection reveals this range. */
+  reveal?: Reveal;
   style?: string;
   dom?: HTMLElement;
 }
 
 export const isText = (node: LayoutNode): node is LayoutText => 'text' in node;
+
+export function layout(document: MarkdownDocument): LayoutElement[] {
+  return new Builder(document.source).document(document);
+}
 
 const inlineTags: Partial<Record<MarkdownNode['kind'], string>> = {
   strong: 'strong',
@@ -34,12 +41,10 @@ const inlineTags: Partial<Record<MarkdownNode['kind'], string>> = {
   code: 'code',
 };
 
-export function layout(document: MarkdownDocument): LayoutElement[] {
-  return new Builder(document.source).document(document);
-}
-
 class Builder {
   private source: string;
+  /** What reveals the source of the table being laid out. */
+  private table: Reveal | null = null;
 
   constructor(source: string) {
     this.source = source;
@@ -47,9 +52,10 @@ class Builder {
 
   document({ children, to }: MarkdownDocument): LayoutElement[] {
     const blocks = this.blocks(children, []);
-    const last = children[children.length - 1];
-    const openCode = last?.kind === 'codeBlock';
-    if (!last || (/[\r\n]$/.test(this.source) && !openCode)) blocks.push(this.blankLine(to, []));
+    const endsInCode = children[children.length - 1]?.kind === 'codeBlock';
+    if (!this.source || (/[\r\n]$/.test(this.source) && !endsInCode))
+      blocks.push(this.blankLine(to, [], to));
+    joinBlankLines(blocks);
     return blocks;
   }
 
@@ -60,24 +66,24 @@ class Builder {
   private blocks(nodes: MarkdownNode[], line: LayoutNode[]): LayoutElement[] {
     const blocks: LayoutElement[] = [];
     for (const node of nodes) {
-      const endsBlock = node.kind === 'newline' && !line.length;
-      if (endsBlock) {
+      if (node.kind === 'quoteMarker' || node.kind === 'listMarker' || node.kind === 'indent') {
+        this.addPrefix(line, node);
+      } else if (node.kind === 'newline' && !line.length) {
         blocks[blocks.length - 1].children.push(this.hidden(node));
-      } else if (node.kind === 'quoteMarker' || node.kind === 'listMarker') {
-        line.push(this.syntax(node, node));
-      } else if (node.kind === 'indent') {
-        line.push(this.hidden(node));
       } else {
-        blocks.push('children' in node ? this.block(node, line) : this.leafLine(node, line));
+        const from = line.length ? line[0].from : node.from;
+        if ('children' in node) blocks.push(this.block(node, line, from));
+        else if (node.kind === 'marker') blocks.push(this.delimiterRow(node, line, from));
+        else blocks.push(this.blankSource(node, line, from));
         line = [];
       }
     }
-    if (line.length) blocks.push(this.blankLine(line[0].from, line));
+    if (line.length) blocks.push(this.blankLine(line[0].from, line, end(line)));
+    joinBlankLines(blocks);
     return blocks;
   }
 
-  private block(node: MarkdownElement, line: LayoutNode[]): LayoutElement {
-    const from = line.length ? line[0].from : node.from;
+  private block(node: MarkdownElement, line: LayoutNode[], from: number): LayoutElement {
     const container = (tag: string, className = '') =>
       element(tag, className, from, this.blocks(node.children, line));
     const content = (tag: string, className = '') =>
@@ -87,16 +93,14 @@ class Builder {
         return container('blockquote');
       case 'list':
         return container(node.ordered ? 'ol' : 'ul', node.tight ? 'md-tight' : '');
-      case 'listItem': {
-        const marker = element('span', 'md-bullet', from, []);
-        marker.style = `counter-set:list-item ${node.number}`;
-        const isEmpty = !node.children.some((child) => 'children' in child);
-        const blocks = this.blocks(node.children, line);
-        if (isEmpty) blocks[0].className = 'md-line';
-        return element('li', '', from, [marker, ...blocks]);
+      case 'listItem':
+        return this.listItem(node, line, from);
+      case 'table': {
+        this.table = revealRange(node);
+        const table = container('table', this.table ? '' : 'md-on');
+        if (this.table) table.reveal = this.table;
+        return table;
       }
-      case 'table':
-        return container('table');
       case 'tableRow':
         return content('tr');
       case 'heading':
@@ -105,7 +109,8 @@ class Builder {
         return content('pre');
       case 'rule': {
         const rule = content('div', 'md-rule');
-        rule.children.push(lineFiller(node.to));
+        rule.reveal = range(node);
+        rule.children.push(filler(node.to));
         return rule;
       }
       case 'definition':
@@ -115,71 +120,105 @@ class Builder {
     }
   }
 
-  /** A blank line, or the row of dashes in a table. */
-  private leafLine(node: MarkdownLeaf, line: LayoutNode[]): LayoutElement {
-    const from = line.length ? line[0].from : node.from;
-    if (node.kind === 'marker')
-      return element('div', 'md-mark md-syntax', from, [...line, this.text(node)]);
-    const ending = this.source.slice(node.from, node.to).search(/[\r\n]|$/);
-    const spaces = { ...node, to: node.from + ending };
-    if (ending) line.push(this.text(spaces));
-    const blank = this.blankLine(from, line, spaces.to);
-    if (spaces.to < node.to) blank.children.push(this.hidden({ ...node, from: spaces.to }));
+  private listItem(
+    node: MarkdownElement & { kind: 'listItem' },
+    line: LayoutNode[],
+    from: number
+  ): LayoutElement {
+    const bullet = element('span', 'md-bullet', from, []);
+    bullet.style = `counter-set:list-item ${node.number}`;
+    bullet.reveal = { ...range(node.children[0]), cursorOnly: true };
+    const blocks = this.blocks(node.children, line);
+    if (!node.children.some((child) => 'children' in child)) blocks[0].className = 'md-line';
+    return element('li', '', from, [bullet, ...blocks]);
+  }
+
+  /** The row of dashes under a table's header. */
+  private delimiterRow(node: MarkdownLeaf, line: LayoutNode[], from: number): LayoutElement {
+    const row = this.syntax(node, this.table);
+    return { ...row, tag: 'div', from, children: [...line, ...row.children] };
+  }
+
+  private blankSource(node: MarkdownLeaf, line: LayoutNode[], from: number): LayoutElement {
+    const { source } = this;
+    const cursor = node.from + source.slice(node.from, node.to).search(/[\r\n]|$/);
+    if (cursor > node.from) line.push(this.text({ ...node, to: cursor }));
+    const blank = this.blankLine(from, line, cursor);
+    if (cursor < node.to) blank.children.push(this.hidden({ ...node, from: cursor }));
     return blank;
   }
 
-  private blankLine(from: number, line: LayoutNode[], cursor = this.end(line, from)) {
-    const isLast = cursor === this.source.length;
-    const className = isLast ? 'md-blank md-tail' : 'md-blank';
-    return element('div', className, from, [...line, lineFiller(cursor)]);
-  }
-
-  private end(line: LayoutNode[], from: number): number {
-    const last = line[line.length - 1];
-    if (!last) return from;
-    return isText(last) ? last.from + last.text.length : this.end(last.children, last.from);
+  private blankLine(from: number, line: LayoutNode[], cursor: number): LayoutElement {
+    const className = cursor === this.source.length ? 'md-blank md-tail' : 'md-blank';
+    const blank = element('div', className, from, [...line, filler(cursor)]);
+    blank.reveal = { from, to: cursor };
+    return blank;
   }
 
   private inline(parent: MarkdownElement): LayoutNode[] {
-    const reveal = revealRange(parent);
-    return parent.children.flatMap((node) => {
+    const inTable = parent.kind === 'tableRow' || parent.kind === 'tableCell';
+    const reveal = inTable ? this.table : revealRange(parent);
+    const nodes: LayoutNode[] = [];
+    for (const node of parent.children) {
       switch (node.kind) {
-        case 'marker':
-          return this.syntax(node, reveal);
         case 'quoteMarker':
-          return this.syntax(node, node);
         case 'indent':
-          return this.hidden(node);
+          this.addPrefix(nodes, node);
+          break;
+        case 'marker':
+          nodes.push(this.syntax(node, reveal));
+          break;
         case 'space':
-          return parent.kind === 'tableRow' ? this.syntax(node, reveal) : this.text(node);
+          nodes.push(parent.kind === 'tableRow' ? this.syntax(node, reveal) : this.text(node));
+          break;
         case 'softBreak':
         case 'newline':
-          return this.lineBreak(node);
+          nodes.push(...this.lineBreak(node));
+          break;
         case 'tableCell': {
-          const tag = parent.kind === 'tableRow' && parent.header ? 'th' : 'td';
-          const cell = element(tag, '', node.from, this.inline(node));
+          const isHeader = parent.kind === 'tableRow' && parent.header;
+          const cell = element(isHeader ? 'th' : 'td', '', node.from, this.inline(node));
           if (node.align) cell.style = `text-align:${node.align}`;
-          return cell;
+          nodes.push(cell);
+          break;
         }
         case 'link':
-          return element('span', 'md-link', node.from, this.inline(node));
+          nodes.push(element('span', 'md-link', node.from, this.inline(node)));
+          break;
+        default:
+          nodes.push(
+            'children' in node
+              ? element(inlineTags[node.kind] ?? 'span', '', node.from, this.inline(node))
+              : this.text(node)
+          );
       }
-      if (!('children' in node)) return this.text(node);
-      return element(inlineTags[node.kind] ?? 'span', '', node.from, this.inline(node));
-    });
+    }
+    return nodes;
+  }
+
+  /** Adds syntax from the start of a line. The space after a marker shows and hides with it. */
+  private addPrefix(line: LayoutNode[], leaf: MarkdownLeaf) {
+    const last = line[line.length - 1];
+    if (leaf.kind !== 'indent') {
+      const marker = this.syntax(leaf, { ...range(leaf), cursorOnly: true });
+      marker.className += ' md-prefix';
+      line.push(marker);
+    } else if (last && !isText(last) && last.reveal?.cursorOnly) {
+      last.children.push(this.text(leaf));
+    } else line.push(this.hidden(leaf));
   }
 
   /** Only `\n` breaks a line in the editor, so other line endings are hidden next to a `br`. */
   private lineBreak(node: MarkdownLeaf): LayoutNode[] {
     const text = this.text(node);
-    return text.text === '\n' ? [text] : [this.hidden(node), lineFiller(node.to)];
+    return text.text === '\n' ? [text] : [this.hidden(node), filler(node.to)];
   }
 
-  /** Syntax without a range to reveal it is always shown. */
-  private syntax(leaf: MarkdownLeaf, reveal: Range | null): LayoutElement {
+  /** Syntax that nothing reveals is always shown. */
+  private syntax(leaf: MarkdownLeaf, reveal: Reveal | null): LayoutElement {
     const className = reveal ? 'md-mark md-syntax' : 'md-mark';
     const syntax = element('span', className, leaf.from, [this.text(leaf)]);
-    if (reveal) syntax.reveal = { from: reveal.from, to: reveal.to };
+    if (reveal) syntax.reveal = reveal;
     return syntax;
   }
 
@@ -196,17 +235,42 @@ class Builder {
  * The range that reveals an element's syntax. There is none for definitions, which the mail
  * omits, and for elements without text, which would disappear.
  */
-function revealRange(node: MarkdownElement): Range | null {
-  if (node.kind === 'definition') return null;
-  if (node.kind === 'hardBreak') return { from: node.from, to: node.children[0].to };
-  return node.kind === 'rule' || hasText(node) ? node : null;
+function revealRange(node: MarkdownElement): Reveal | null {
+  if (node.kind === 'definition' || !hasText(node)) return null;
+  return range(node);
 }
 
 const hasText = (node: MarkdownNode): boolean =>
-  'children' in node ? node.children.some(hasText) : node.kind === 'text';
+  'children' in node
+    ? node.kind === 'rule' || node.kind === 'hardBreak' || node.children.some(hasText)
+    : node.kind === 'text';
+
+/** An element without the line ending it finishes with, which the next line starts after. */
+const range = ({ from, to, ...node }: MarkdownNode): Reveal => {
+  const last = 'children' in node ? node.children[node.children.length - 1] : null;
+  return { from, to: last?.kind === 'newline' ? last.from : to };
+};
+
+/** Makes a run of blank lines open and close together. */
+function joinBlankLines(blocks: LayoutElement[]) {
+  let run: Reveal | null = null;
+  for (const block of blocks) {
+    if (!block.className.startsWith('md-blank')) run = null;
+    else {
+      run ??= { from: block.from, to: block.from };
+      run.to = block.reveal!.to;
+      block.reveal = run;
+    }
+  }
+}
+
+function end(nodes: LayoutNode[]): number {
+  const last = nodes[nodes.length - 1];
+  return isText(last) ? last.from + last.text.length : end(last.children);
+}
 
 /** Gives a line without visible text its height and a place for the cursor. */
-const lineFiller = (from: number) => element('br', '', from, []);
+const filler = (from: number) => element('br', '', from, []);
 
 function element(
   tag: string,
