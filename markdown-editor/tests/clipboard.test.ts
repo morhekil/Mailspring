@@ -50,6 +50,7 @@ test('a list item whose text is covered brings its marker', () => {
   assert.equal(copied('1. ^one|\n2. two'), '1. one');
   assert.equal(copied('- a\n  - ^b|'), '  - b');
   assert.equal(copied('> - ^a|'), '> - a');
+  assert.equal(copied('- # ^Title| #'), '- # Title #');
   assert.equal(copied('- # ^Title|'), '- # Title');
   assert.equal(copied('- ^a\n- b|'), '- a\n- b');
   assert.equal(copied('- ^a\n|- b'), '- a\n');
@@ -63,4 +64,10 @@ test('a list item that is partly covered, or continues on another line, is copie
   assert.equal(copied('- one^\n|- two'), '\n');
   assert.equal(copied('^text|\n\n- one'), 'text');
   assert.equal(copied('# ^Title|'), 'Title');
+});
+
+test('syntax without text is copied exactly', () => {
+  assert.equal(copied('a^ [](https://a.test)|'), ' [](https://a.test)');
+  assert.equal(copied('- a\n-^ \n|- b'), ' \n');
+  assert.equal(copied('- ^|a'), '');
 });

@@ -7,7 +7,6 @@ import type { Range } from './reveal.ts';
  * inline element or of a list item's line brings the syntax along. Any other selection is exact.
  */
 export function copiedRange(document: MarkdownDocument, selected: Range): Range {
-  if (selected.from === selected.to) return selected;
   return withListMarker(document, withInlineSyntax(document, selected));
 }
 
