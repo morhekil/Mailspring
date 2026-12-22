@@ -97,8 +97,9 @@ class ThreadListStore extends MailspringStore {
   } = {}) => {
     // Keeps the focus and keyboard cursor in sync with the thread list: when the focused
     // row, the keyboard cursor, or the whole multi-selection leaves the list, both move to
-    // the row just above the topmost removed one (the next newer message), or to the new
-    // top row when nothing is above it.
+    // the nearest remaining row above the topmost removed one (the next newer message), or
+    // the nearest one below when none is left above. Rows are matched by id, because mail
+    // arriving in the same update shifts every offset.
     if (previous && next) {
       const focused = FocusedContentStore.focusedListItem('thread') as Row | null;
       const keyboard = FocusedContentStore.keyboardCursor('thread') as Row | null;
@@ -123,14 +124,22 @@ class ThreadListStore extends MailspringStore {
       const keyboardRemoved = !!keyboard && notInSet(keyboard);
       const selectionRemoved = previousSelection.length > 0 && previousSelection.every(notInSet);
 
-      const removedOffsets = [focused, keyboard, ...previousSelection]
-        .filter((item) => item && notInSet(item))
-        .map((item) => previous.offsetOfId(item.id))
-        .filter((offset) => offset >= 0);
-      // May be null if no thread is loaded at that offset
-      const replacement = removedOffsets.length
-        ? next.modelAtOffset(Math.max(0, Math.min(...removedOffsets) - 1)) || null
-        : null;
+      const removedIds = new Set(
+        [focused, keyboard, ...previousSelection]
+          .filter((item) => item && notInSet(item))
+          .map((item) => item.id)
+      );
+      const previousIds = previous.ids();
+      const topRemoved = previousIds.findIndex((id) => removedIds.has(id));
+      const neighbourIds =
+        topRemoved < 0
+          ? []
+          : [...previousIds.slice(0, topRemoved).reverse(), ...previousIds.slice(topRemoved + 1)];
+      const replacementId = neighbourIds.find(
+        (id) => !removedIds.has(id) && next.offsetOfId(id) !== -1
+      );
+      // May be null if that thread's model is not loaded
+      const replacement = (replacementId && next.modelWithId(replacementId)) || null;
 
       if (viewModeAutofocuses && (focusedRemoved || (!focused && selectionRemoved))) {
         Actions.setFocus({ collection: 'thread', item: replacement, automatic: true });

@@ -11,13 +11,13 @@ import ThreadListStore from '../lib/thread-list-store';
 const thread = (id: string, unread = false) =>
   new Thread({ id, accountId: TEST_ACCOUNT_ID, unread });
 
-// The thread list's result sets, reduced to the three calls the store makes on them.
+// The thread list's result sets, reduced to the calls the store makes on them.
 const resultSet = (threads: Thread[]) =>
   ({
     query: (): null => null,
-    count: () => threads.length,
+    ids: () => threads.map((t) => t.id),
     offsetOfId: (id: string) => threads.findIndex((t) => t.id === id),
-    modelAtOffset: (offset: number) => threads[offset],
+    modelWithId: (id: string) => threads.find((t) => t.id === id),
   }) as unknown as QueryResultSet<Thread>;
 
 describe('ThreadListStore', function () {
@@ -50,10 +50,23 @@ describe('ThreadListStore', function () {
       });
     });
 
-    it('opens the new top thread when the top thread is removed', function () {
+    it('opens the thread above when new mail arrives in the same update', function () {
+      const starred = thread('starred');
+      ThreadListStore._onDataChanged({
+        previous: resultSet([starred, this.newer, this.open, this.older]),
+        next: resultSet([starred, thread('new1'), thread('new2'), this.newer, this.older]),
+      });
+      expect(Actions.setFocus).toHaveBeenCalledWith({
+        collection: 'thread',
+        item: this.newer,
+        automatic: true,
+      });
+    });
+
+    it('opens the thread below when the top thread is removed', function () {
       ThreadListStore._onDataChanged({
         previous: resultSet([this.open, this.older]),
-        next: resultSet([this.older]),
+        next: resultSet([thread('new'), this.older]),
       });
       expect(Actions.setFocus).toHaveBeenCalledWith({
         collection: 'thread',
