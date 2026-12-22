@@ -1,5 +1,4 @@
-import { parseDefinition, unescape } from './links.ts';
-import type { References } from './links.ts';
+import { References, parseDefinition, unescape } from './links.ts';
 import { blockText, createBlock } from './blocks.ts';
 import type { Block } from './blocks.ts';
 import { trimSpace } from './inline.ts';
@@ -16,6 +15,12 @@ const openingFence = /(`{3,})([^`\r\n]*)(?=[\r\n]|$)|(~{3,})([^\r\n]*)/y;
 /** Deeper indentation makes code, so nothing else starts there. */
 const codeIndent = 4;
 const tabWidth = 4;
+
+/** Keeps recursion over the tree within the stack and the work per line bounded. */
+const maximumDepth = 100;
+
+/** Keeps a wide header above many short rows from filling the mail with empty cells. */
+const maximumMissingCells = 100_000;
 
 interface Cursor {
   position: number;
@@ -42,7 +47,7 @@ interface IndentedCode {
 export class BlockParser {
   readonly root: Block;
   readonly leaves: MarkdownLeaf[] = [];
-  readonly references: References = new Map();
+  readonly references: References;
   private source: string;
   /** The blocks a new block nests in, outermost first. */
   private containers: Block[];
@@ -56,6 +61,8 @@ export class BlockParser {
   private table: Block | null = null;
   /** Whether the last line of the open paragraph can be the header row of a table. */
   private hasHeaderLine = false;
+  /** Cells the mail adds to short rows. */
+  private missingCells = 0;
 
   /** The current line's text ends at `lineTo`, and its line ending at `lineEnd`. */
   private lineTo = 0;
@@ -73,6 +80,7 @@ export class BlockParser {
     this.root = createBlock('document', 0);
     this.root.to = source.length;
     this.containers = [this.root];
+    this.references = new References(source);
   }
 
   parse() {
@@ -100,7 +108,11 @@ export class BlockParser {
     let indent = this.skipSpace();
     let startsContainer = false;
     if (indent < codeIndent && (this.startTable() || this.underlineHeading())) return;
-    while (indent < codeIndent && (this.startQuote() || this.startListItem(indent))) {
+    while (
+      indent < codeIndent &&
+      this.containers.length < maximumDepth &&
+      (this.startQuote() || this.startListItem(indent))
+    ) {
       startsContainer = true;
       start = this.cursor();
       indent = this.skipSpace();
@@ -121,8 +133,7 @@ export class BlockParser {
     } else if (indent < codeIndent && this.startFence(indent)) {
       return;
     } else if (indent >= codeIndent || !(this.startHeading() || this.startRule())) {
-      if (this.table && this.continued === this.containers.length) this.addRow(this.table);
-      else this.addParagraphLine(indent);
+      if (!this.addRow()) this.addParagraphLine(indent);
     }
     this.blankAbove = Infinity;
     this.take('newline', this.lineEnd);
@@ -198,8 +209,7 @@ export class BlockParser {
       block.segments = paragraph.segments.splice(0, lines);
       block.to = block.segments[lines - 1].to;
       siblings.push(block);
-      const { label, target } = definition;
-      if (!this.references.has(label)) this.references.set(label, target);
+      this.references.define(definition.label, definition.target);
       position = definition.end;
       if (paragraph.segments.length) paragraph.from = paragraph.segments[0].from;
     }
@@ -298,7 +308,7 @@ export class BlockParser {
     if (!row || row.cellCount !== align.length) return false;
 
     const lineEnding = this.leaves.findLastIndex(({ from }) => from === header.to);
-    this.leaves.splice(lineEnding, 0, ...row.leaves);
+    for (const leaf of [...row.leaves, ...this.leaves.splice(lineEnding)]) this.leaves.push(leaf);
     paragraph.segments.pop();
     if (paragraph.segments.length) {
       paragraph.to = paragraph.segments[paragraph.segments.length - 1].to;
@@ -318,14 +328,20 @@ export class BlockParser {
     return true;
   }
 
-  private addRow(table: Block) {
-    this.take('indent');
+  private addRow(): boolean {
+    const { table } = this;
+    if (!table || this.continued < this.containers.length) return false;
     const align = table.attributes!.align as Align[];
     const { block, leaves } = readRow(this.source, this.position, this.lineTo, align, false);
+    this.missingCells += align.length - block.children.length;
+    if (this.missingCells > maximumMissingCells) return false;
+
+    this.take('indent');
     table.children.push(block);
-    this.leaves.push(...leaves);
+    for (const leaf of leaves) this.leaves.push(leaf);
     this.position = this.taken = this.lineTo;
     this.extend([table, ...this.containers]);
+    return true;
   }
 
   private startHeading(): boolean {

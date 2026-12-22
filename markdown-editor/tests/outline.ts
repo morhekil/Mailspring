@@ -29,20 +29,22 @@ export function assertLossless(document: MarkdownDocument) {
 }
 
 function assertTiled(node: MarkdownDocument | MarkdownNode, source: string) {
-  const where = `${node.kind} ${node.from}-${node.to} of ${JSON.stringify(source)}`;
+  // Built only on failure: large inputs have hundreds of thousands of nodes.
+  const fail = (problem: string) =>
+    assert.fail(`${problem} in ${node.kind} ${node.from}-${node.to} of ${JSON.stringify(source)}`);
   if (!('children' in node)) {
-    assert.ok(node.from < node.to, `empty or reversed leaf ${where}`);
-    if (node.kind === 'text')
-      assert.doesNotMatch(source.slice(node.from, node.to), /[\r\n]/, where);
+    if (node.from >= node.to) fail('empty or reversed leaf');
+    if (node.kind === 'text' && /[\r\n]/.test(source.slice(node.from, node.to)))
+      fail('line ending');
     return;
   }
   let position = node.from;
   for (const child of node.children) {
-    assert.equal(child.from, position, `gap or overlap in ${where}`);
+    if (child.from !== position) fail('gap or overlap');
     position = child.to;
     assertTiled(child, source);
   }
-  assert.equal(position, node.to, `children do not fill ${where}`);
+  if (position !== node.to) fail('missing end');
 }
 
 function describe(node: MarkdownNode, source: string): string {

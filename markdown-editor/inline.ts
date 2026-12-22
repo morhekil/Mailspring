@@ -51,6 +51,9 @@ const backtickRuns = /`+/g;
 const whitespace = /\s/;
 const punctuation = /[\p{P}\p{S}]/u;
 
+/** Keeps recursion over the tree within the stack. Deeper delimiters stay text. */
+const maximumDepth = 100;
+
 export function parseInline(text: string, references: References): InlineNode[] {
   return new InlineParser(text, references).parse();
 }
@@ -282,7 +285,7 @@ class InlineParser {
     const explicit = parseLabel(this.text, this.position + 1);
     const ownText = this.text.slice(this.nodes[node].to, this.position);
     const label = explicit?.label || (hasInnerBracket ? '' : normalizeLabel(ownText));
-    const target = this.references.get(label);
+    const target = this.references.resolve(label);
     return (
       target && { form: 'reference' as const, target, end: explicit?.end ?? this.position + 1 }
     );
@@ -376,7 +379,7 @@ function canPair(opener: Delimiter, closer: Delimiter): boolean {
 
 function nest(nodes: InlineNode[], delimiters: Delimiter[]): InlineNode[] {
   pair(delimiters);
-  const opened = new Map<number, InlineElementKind>();
+  const opened = new Map<number, { kind: InlineElementKind; closer: number }>();
   const closed = new Set<number>();
   const absorbed = new Set<number>();
   for (let index = delimiters.length - 1; index >= 0; index--) {
@@ -385,7 +388,7 @@ function nest(nodes: InlineNode[], delimiters: Delimiter[]): InlineNode[] {
     const closer = delimiters[opener.closer];
     const outer = delimiters[index - 1];
     if (opener.character === '~') {
-      opened.set(opener.node, 'strikethrough');
+      opened.set(opener.node, { kind: 'strikethrough', closer: closer.node });
     } else if (
       outer?.run === opener.run &&
       outer.closer === opener.closer + 1 &&
@@ -394,10 +397,10 @@ function nest(nodes: InlineNode[], delimiters: Delimiter[]): InlineNode[] {
       nodes[outer.node].to = nodes[opener.node].to;
       nodes[closer.node].to++;
       absorbed.add(opener.node).add(closer.node + 1);
-      opened.set(outer.node, 'strong');
+      opened.set(outer.node, { kind: 'strong', closer: closer.node });
       index--;
     } else {
-      opened.set(opener.node, 'emphasis');
+      opened.set(opener.node, { kind: 'emphasis', closer: closer.node });
     }
     closed.add(closer.node);
   }
@@ -407,10 +410,13 @@ function nest(nodes: InlineNode[], delimiters: Delimiter[]): InlineNode[] {
   let siblings = root;
   nodes.forEach((node, index) => {
     if (absorbed.has(index)) return;
-    const kind = opened.get(index);
-    if (kind) {
+    const opener = opened.get(index);
+    if (opener && open.length === maximumDepth) {
+      closed.delete(opener.closer);
+      append(siblings, node);
+    } else if (opener) {
       siblings = [{ ...node, kind: 'marker' }];
-      open.push({ kind, children: siblings });
+      open.push({ kind: opener.kind, children: siblings });
     } else if (closed.has(index)) {
       const element = open.pop()!;
       element.children.push({ ...node, kind: 'marker' });

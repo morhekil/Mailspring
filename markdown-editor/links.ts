@@ -5,8 +5,29 @@ export interface LinkTarget {
   title: string;
 }
 
-/** Link targets by normalized label. */
-export type References = Map<string, LinkTarget>;
+/** Link definitions, and how many characters their use can still add to the mail. */
+export class References {
+  private targets = new Map<string, LinkTarget>();
+  private budget: number;
+
+  constructor(source: string) {
+    this.budget = Math.max(100_000, source.length);
+  }
+
+  /** The first definition of a label wins. */
+  define(label: string, target: LinkTarget) {
+    if (!this.targets.has(label)) this.targets.set(label, target);
+  }
+
+  /** Without a limit, repeating a short label for a long URL makes the mail grow quadratically. */
+  resolve(label: string): LinkTarget | undefined {
+    const target = this.targets.get(label);
+    const cost = target ? target.href.length + target.title.length : 0;
+    if (cost > this.budget) return undefined;
+    this.budget -= cost;
+    return target;
+  }
+}
 
 const label = /\[((?:[^[\]\\]|\\[^]){0,999})\]/y;
 const lineTail = /[ \t]*(?:\n|$)/y;
