@@ -5,7 +5,7 @@ priority: high
 created_at: 2026-12-22T15:43:36+11:00
 ---
 
-Oleg tried the playground at d34fcec51 and reported four problems. This covers the standalone editor in `markdown-editor/` only. Putting it into Mailspring (Stage 3 of the plan) still needs Oleg's approval.
+Oleg tried the playground at d34fcec51 and reported the first four problems below. This covers the standalone editor in `markdown-editor/` only. Putting it into Mailspring (Stage 3 of the plan) still needs Oleg's approval.
 
 All line numbers below are for d34fcec51.
 
@@ -44,9 +44,13 @@ Oleg's screenshot shows the outer border broken between "Last year they ran over
 
 Dragging from `## Budget` through the table to the next paragraph leaves `##` outside the highlight, and Cmd+C leaves it out of the copy. No test selects across blocks from a heading (`tests/clipboard.test.ts:15-60`, `tests/editor-mouse.spec.ts:131-150`).
 
+## 5. Blank lines in the email (parser agent)
+
+Oleg decided that pressing Enter several times must leave visible space in the email too, not only in the editor. At d34fcec51 the email drops extra blank lines.
+
 ## Done when
 
 - Each problem has a test that failed before its fix.
 - `npm test`, `npm run test:browser`, `npm run typecheck` and `npm run lint:check` pass.
 - `markdown-editor/README.md` describes the new keys and copying.
-- QA has checked all four in a visible browser.
+- QA has checked all five in a visible browser.

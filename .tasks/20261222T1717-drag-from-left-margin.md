@@ -1,7 +1,7 @@
 ---
 title: Select text when a drag starts in the left margin of the playground
 parent: 20261222T1543-standalone-editor-feedback
-created_at: 2026-12-22T16:15:00+11:00
+created_at: 2026-12-22T17:17:00+11:00
 ---
 
 In the standalone Markdown editor's playground, a drag that starts in the white margin left of the text selects nothing. One pixel left of the text is enough. Someone aiming for the start of a line can easily press there.
