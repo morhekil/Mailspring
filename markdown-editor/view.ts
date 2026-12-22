@@ -26,14 +26,20 @@ export class View {
     blocks.forEach(collect);
   }
 
-  /** Changes classes only, so the browser keeps its selection and its column for up and down. */
-  reveal(state: RevealState) {
+  /**
+   * Shows and hides syntax, and returns whether anything changed. Only classes change, so the
+   * browser keeps its selection and its column for up and down.
+   */
+  reveal(state: RevealState): boolean {
     const revealed = new Set<HTMLElement>();
     for (const { dom, reveal } of this.revealable)
       if (isRevealed(reveal!, state)) revealed.add(dom!);
-    for (const dom of this.revealed) if (!revealed.has(dom)) dom.classList.remove('md-on');
-    for (const dom of revealed) if (!this.revealed.has(dom)) dom.classList.add('md-on');
+    const hidden = this.revealed.difference(revealed);
+    const shown = revealed.difference(this.revealed);
+    for (const dom of hidden) dom.classList.remove('md-on');
+    for (const dom of shown) dom.classList.add('md-on');
     this.revealed = revealed;
+    return hidden.size + shown.size > 0;
   }
 
   /** Counts the source characters in front of a DOM position. */

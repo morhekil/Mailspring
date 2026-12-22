@@ -11,7 +11,7 @@ import {
 import { History } from './history.ts';
 import { layout } from './layout.ts';
 import { parse, type MarkdownDocument } from './parser.ts';
-import type { Range } from './reveal.ts';
+import type { Range, RevealState } from './reveal.ts';
 import { View } from './view.ts';
 
 /** Ctrl+K and other Ctrl keys already edit text on a Mac. */
@@ -78,9 +78,49 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     reveal();
   }
 
-  function reveal() {
-    view.reveal({ ranges: [rangeOf(selection)], focused, readOnly });
+  const revealState = (): RevealState => ({ ranges: [rangeOf(selection)], focused, readOnly });
+
+  /** What was revealed before the first of several clicks. */
+  let beforeClicks = revealState();
+  let isHeld = false;
+
+  const reveal = () => view.reveal(isHeld ? beforeClicks : revealState());
+
+  // A marker that appears moves the text after it. So nothing changes while the button is down,
+  // and a second or third click finds the text where the first one did.
+  root.addEventListener('mousedown', (event) => {
+    if (event.button) return;
+    if (event.detail === 1) beforeClicks = revealState();
+    isHeld = true;
+    const hasMoved = reveal();
+    if (event.shiftKey || event.detail < 2 || (event.detail === 2 && !hasMoved)) return;
+    // The browser has already chosen the clicked node, from the text as it was before this moved it.
+    event.preventDefault();
+    selectAround(event.clientX, event.clientY, event.detail === 2 ? 'word' : 'line');
+  });
+
+  function selectAround(x: number, y: number, unit: 'word' | 'line') {
+    const point = document.caretPositionFromPoint(x, y);
+    if (!point) return;
+    const selected = document.getSelection()!;
+    selected.collapse(point.offsetNode, point.offset);
+    if (unit === 'word') {
+      selected.modify('move', 'forward', 'character');
+      selected.modify('move', 'backward', 'word');
+      selected.modify('extend', 'forward', 'word');
+    } else {
+      selected.modify('move', 'backward', 'paragraphboundary');
+      selected.modify('extend', 'forward', 'paragraphboundary');
+    }
   }
+
+  function release() {
+    if (!isHeld) return;
+    isHeld = false;
+    readSelection();
+  }
+  const releases = ['pointerup', 'pointercancel', 'contextmenu'];
+  for (const type of releases) window.addEventListener(type, release);
 
   function select(next: Selection) {
     selection = next;
@@ -257,6 +297,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     },
     destroy() {
       document.removeEventListener('selectionchange', readSelection);
+      for (const type of releases) window.removeEventListener(type, release);
       root.remove();
     },
   };
