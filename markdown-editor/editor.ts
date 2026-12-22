@@ -18,7 +18,6 @@ import {
   type Selection,
 } from './edits.ts';
 import { History } from './history.ts';
-import { layout } from './layout.ts';
 import { parse, type MarkdownDocument } from './parser.ts';
 import type { Range, RevealState } from './reveal.ts';
 import { View } from './view.ts';
@@ -105,7 +104,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   let selection: Selection = { anchor: 0, head: 0 };
   let focused = false;
   let readOnly = options.readOnly;
-  view.render(layout(current));
+  view.render(current);
 
   /** The range that an input method is replacing. */
   let composition: Range | null = null;
@@ -250,7 +249,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   function change({ from, to, text, selection: next }: Edit) {
     const { source } = current;
     current = parse(source.slice(0, from) + text + source.slice(to));
-    view.render(layout(current));
+    view.render(current);
     select(next);
     scrollToCursor();
     options.onChange(current);
@@ -377,7 +376,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     if (from === to) return;
     // Chromium would merge the selected blocks and lose the syntax that is hidden in them.
     const { source } = current;
-    view.render(layout(parse(source.slice(0, from) + source.slice(to))));
+    view.render(parse(source.slice(0, from) + source.slice(to)));
     view.reveal({ ranges: [{ from, to: from }], focused, readOnly });
     showSelection(cursorAt(from));
   });
@@ -389,7 +388,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     // Chromium has changed this block, and removes its hidden syntax when a line becomes empty.
     view.forget(replaced.from);
     if (data && !readOnly) return apply(replacement(replaced, data));
-    view.render(layout(current));
+    view.render(current);
     select(selection);
   });
 
@@ -479,7 +478,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
       if (source === current.source) return;
       history = new History();
       current = parse(source);
-      view.render(layout(current));
+      view.render(current);
       const clamp = (offset: number) => Math.min(offset, source.length);
       const kept = { anchor: clamp(selection.anchor), head: clamp(selection.head) };
       if (focused) select(kept);

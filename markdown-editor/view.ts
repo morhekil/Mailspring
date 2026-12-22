@@ -1,4 +1,13 @@
-import { isText, type LayoutElement, type LayoutNode, type LayoutText } from './layout.ts';
+import {
+  isBlank,
+  isText,
+  layout,
+  relayout,
+  type LayoutElement,
+  type LayoutNode,
+  type LayoutText,
+} from './layout.ts';
+import type { MarkdownDocument } from './parser.ts';
 import { isRevealed, type RevealState } from './reveal.ts';
 
 type Position = [node: Node, offset: number];
@@ -7,29 +16,29 @@ type Position = [node: Node, offset: number];
 export class View {
   private root: HTMLElement;
   private blocks: LayoutElement[] = [];
-  private revealable: LayoutElement[] = [];
+  /** What `blocks` shows, unless the browser has changed the DOM. */
+  private document: MarkdownDocument | null = null;
+  private revealable = new WeakMap<LayoutElement, LayoutElement[]>();
   private revealed = new Set<HTMLElement>();
 
   constructor(root: HTMLElement) {
     this.root = root;
   }
 
-  render(blocks: LayoutElement[]) {
-    patch(this.root, this.blocks, blocks);
-    this.blocks = blocks;
-    this.revealable = [];
-    const collect = (node: LayoutNode) => {
-      if (isText(node)) return;
-      if (node.reveal) this.revealable.push(node);
-      node.children.forEach(collect);
-    };
-    blocks.forEach(collect);
+  render(document: MarkdownDocument) {
+    const { blocks } = this;
+    this.blocks = this.document
+      ? relayout(document, { document: this.document, blocks })
+      : layout(document);
+    this.document = document;
+    patch(this.root, blocks, this.blocks);
   }
 
   /** Makes the next render rebuild the block at an offset, because the browser changed its DOM. */
   forget(offset: number) {
     const block = this.blockAt(offset);
     if (block) block.tag = '';
+    this.document = null;
   }
 
   /**
@@ -38,14 +47,32 @@ export class View {
    */
   reveal(state: RevealState): boolean {
     const revealed = new Set<HTMLElement>();
-    for (const { dom, reveal } of this.revealable)
-      if (isRevealed(reveal!, state)) revealed.add(dom!);
+    this.blocks.forEach((block, i) => {
+      const to = this.blocks[i + 1]?.from ?? Infinity;
+      const isTouched = state.ranges.some((range) => range.from <= to && range.to >= block.from);
+      // A blank line also shows while the cursor is in another one of its run.
+      if (!isTouched && !isBlank(block)) return;
+      const by = block.moved ?? 0;
+      const ranges = state.ranges.map(({ from, to }) => ({ from: from - by, to: to - by }));
+      for (const { dom, reveal } of this.revealableIn(block))
+        if (isRevealed(reveal!, { ...state, ranges })) revealed.add(dom!);
+    });
     const hidden = this.revealed.difference(revealed);
     const shown = revealed.difference(this.revealed);
     for (const dom of hidden) dom.classList.remove('md-on');
     for (const dom of shown) dom.classList.add('md-on');
     this.revealed = revealed;
     return hidden.size + shown.size > 0;
+  }
+
+  private revealableIn(block: LayoutElement): LayoutElement[] {
+    let found = this.revealable.get(block);
+    if (!found) {
+      found = [];
+      collectRevealable(block, found);
+      this.revealable.set(block, found);
+    }
+    return found;
   }
 
   /** Counts the source characters in front of a DOM position. */
@@ -63,6 +90,8 @@ export class View {
    * position on its line.
    */
   positionAt(offset: number): Position {
+    const block = this.blockAt(offset);
+    offset -= block?.moved ?? 0;
     let best: Position | null = null;
     let bestRank = 0;
     let before: Position | null = null;
@@ -94,18 +123,22 @@ export class View {
       else if (at > text.length) before = position;
       else if (rank > bestRank) [best, bestRank] = [position, rank];
     };
-    const block = this.blockAt(offset);
     if (block) visit(block, true, false);
     return best ?? after ?? before ?? [this.root, 0];
   }
 
   /** Whether no text between two offsets shows. */
   isHidden(from: number, to: number): boolean {
-    const hides = (node: LayoutNode): boolean =>
-      isText(node)
-        ? node.from >= to || node.from + node.text.length <= from
-        : !this.isShown(node) || node.children.every(hides);
-    return this.blocks.every(hides);
+    return this.blocks.every((block, i) => {
+      const next = this.blocks[i + 1]?.from ?? Infinity;
+      if (block.from >= to || next <= from) return true;
+      const by = block.moved ?? 0;
+      const hides = (node: LayoutNode): boolean =>
+        isText(node)
+          ? node.from + by >= to || node.from + by + node.text.length <= from
+          : !this.isShown(node) || node.children.every(hides);
+      return hides(block);
+    });
   }
 
   private blockAt = (offset: number) => this.blocks.findLast(({ from }) => from <= offset);
@@ -114,6 +147,12 @@ export class View {
     if (className.includes('md-hidden')) return false;
     return !className.includes('md-syntax') || this.revealed.has(dom!);
   }
+}
+
+function collectRevealable(node: LayoutNode, found: LayoutElement[]) {
+  if (isText(node)) return;
+  if (node.reveal) found.push(node);
+  for (const child of node.children) collectRevealable(child, found);
 }
 
 const childIndex = (node: Node) => Array.prototype.indexOf.call(node.parentNode!.childNodes, node);
@@ -144,6 +183,7 @@ function patch(parent: Node, before: LayoutNode[], after: LayoutNode[]) {
 
 /** Takes over the DOM of an identical node. */
 function adopt(old: LayoutNode, node: LayoutNode): boolean {
+  if (old === node) return true;
   if (isText(old) || isText(node)) {
     if (!isText(old) || !isText(node) || old.text !== node.text) return false;
     node.dom = old.dom;

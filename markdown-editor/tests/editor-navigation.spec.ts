@@ -184,3 +184,12 @@ test('clicking beside a table puts the cursor in its text', async ({ page }) => 
     true
   );
 });
+
+test('End reaches the end of a line that an edit above has moved', async ({ page }) => {
+  await mountEditor(page, 'a b\n\nsee **two**');
+  await select(page, '^a |b\n\nsee **two**');
+  await page.keyboard.press('Backspace');
+  await page.getByText('see').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('End');
+  expect(await marked(page)).toBe('b\n\nsee **two**|');
+});

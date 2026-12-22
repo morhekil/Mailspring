@@ -97,3 +97,52 @@ test('a code block typed key by key', async ({ page }) => {
   expect(await marked(page)).toBe('```\none\n\n```\nafter|');
   await expectFaithful(page);
 });
+
+test('a draft shows the same after an edit as when it is opened', async ({ page }) => {
+  const draft =
+    '# T\n\na **b** [c](http://d.e)\n\n- f\n  - `g`\n\n\n> h\n> i\n\n| j |\n| - |\n| k |\n\n---\n\n```\nl\n```\n\nm *n*\n';
+  await mountEditor(page, draft);
+  const [checked, ...differences] = await page.evaluate((draft) => {
+    const mount = (source: string) => {
+      const host = document.body.appendChild(document.createElement('div'));
+      const ignore = () => undefined;
+      const flags = { label: '', spellcheck: false, readOnly: false };
+      const editor = window.harness.mount(host, {
+        source,
+        ...flags,
+        onChange: ignore,
+        onFiles: ignore,
+      });
+      return { ...editor, root: host.firstElementChild! };
+    };
+    /** The editor's page with the cursor at an offset. */
+    const look = ({ root, focus }: ReturnType<typeof mount>, offset: number) => {
+      focus();
+      const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode() && offset > (texts.currentNode as Text).length)
+        offset -= (texts.currentNode as Text).length;
+      getSelection()!.collapse(texts.currentNode, offset);
+      document.dispatchEvent(new Event('selectionchange'));
+      return root.innerHTML.replace(/ (class|style)=""/g, '');
+    };
+
+    const edited = mount(draft);
+    const found: unknown[] = [];
+    let checked = 0;
+    for (let at = 0; at <= draft.length; at++) {
+      for (const text of ['x', '\n\n', '# ']) {
+        const source = draft.slice(0, at) + text + draft.slice(at);
+        const cursor = (at * 37 + text.length) % source.length;
+        edited.replaceDocument(draft);
+        edited.replaceDocument(source);
+        const opened = mount(source);
+        if (look(edited, cursor) !== look(opened, cursor)) found.push([source, cursor]);
+        opened.destroy();
+        checked++;
+      }
+    }
+    return [checked, ...found];
+  }, draft);
+  expect(differences).toEqual([]);
+  expect(checked).toBe((draft.length + 1) * 3);
+});
