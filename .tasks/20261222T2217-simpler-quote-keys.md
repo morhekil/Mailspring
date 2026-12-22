@@ -16,7 +16,7 @@ The keys now follow the behaviour that the editor agent observed in the installe
 - Done: text typed below a quoted list stays outside the item (9257aa1ec), as observed in Lettera.
 - Open: hidden quote markers and navigation (editor agent), the browser regression file and the final full run (QA).
 - Done: Shift+Enter is a plain line break in lists too, so the new line leaves the list and the quote.
-- In work: a line below an item of a plain list belongs to the item only if it is indented to the item's text (parser agent). The user decided that lists match Lettera too.
+- Done: a line below an item of any list belongs to the item only if it is indented to the item's text (94977048d). The user decided that lists match Lettera too.
 
 ## Limits on testing
 

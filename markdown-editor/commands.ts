@@ -568,8 +568,8 @@ export function linePrefix({ children }: MarkdownDocument, start: number): Markd
 }
 
 /**
- * The start of a line that follows a list or quote. Without a blank line in between, Markdown would
- * read text typed there as part of the last paragraph above.
+ * The start of a line that follows a list. Without a blank line in between, other Markdown programs
+ * would read text typed there as part of the last item.
  */
 function afterBlankLine(source: string, start: number, before: string): string {
   const previous = source.slice(lineAbove(source, start), start);

@@ -80,7 +80,7 @@ Then Backspace pressed in front of `Two`, below the two empty lines:
 
 #### How lists continue
 
-A line below a list item belongs to the item only if it starts with spaces, as many as it takes to reach the item's text. That is two spaces below `- ` and three below `1. `. Without them the line is outside the list, in the editor and in the email.
+A line below a list item belongs to the item only if it starts with spaces, as many as it takes to reach the item's text. That is two spaces below `- `, three below `1. ` and four below `10. `. Without them the line is outside the list, in the editor and in the email.
 
 To write a second line in an item, press Shift+Enter and type the spaces:
 
