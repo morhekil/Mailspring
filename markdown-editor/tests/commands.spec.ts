@@ -67,6 +67,24 @@ test('Enter continues a nested quote without splitting the quote around it', asy
   expect(await marked(page)).toBe(reply.replace('|', '\n> > |'));
 });
 
+test('Enter on an empty quoted line leaves one quote at a time', async ({ page }) => {
+  await start(page, reply);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  expect(await marked(page)).toBe(reply.replace('|', '\n>\n> |'));
+  await page.keyboard.type('mine');
+  await expect(quotes(page)).toHaveCount(2);
+  await expect(quotes(page).last()).not.toContainText('mine');
+  await expect(quotes(page).first()).toContainText('mine');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('answer');
+  expect(await marked(page)).toBe(reply.replace('|\n', '\n>\n> mine\n\nanswer|\n'));
+  await expect(body(page).locator('p', { hasText: 'answer' })).toHaveCount(1);
+  await expect(body(page).locator('blockquote', { hasText: 'answer' })).toHaveCount(0);
+  await expectFaithful(page);
+});
+
 const isMac = process.platform === 'darwin';
 for (const key of isMac ? ['Alt+Backspace', 'Meta+Backspace'] : ['Control+Backspace'])
   for (const [draft, result] of [

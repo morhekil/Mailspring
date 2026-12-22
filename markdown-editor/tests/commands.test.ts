@@ -82,6 +82,57 @@ check(enter, [
   ['Enter in front of a quote marker is ordinary', '> a\n|> b', 'nothing'],
 ]);
 
+check(enter, [
+  ['Enter on an empty quoted line leaves the quote', '> a\n> |', '> a\n\n|'],
+  ['Enter on an empty nested line returns to the outer quote', '> > a\n> > |', '> > a\n>\n> |'],
+  [
+    'Enter leaves a nested quote in front of more of the outer one',
+    '> > a\n> > |\n>\n> b',
+    '> > a\n>\n> |\n>\n> b',
+  ],
+  ['Enter leaves a quote after a blank line of it', '> a\n>\n> |', '> a\n>\n|'],
+  ['Enter on a quoted blank line between paragraphs', '> a\n>|\n> b', '> a\n\n|\n> b'],
+  ['Enter in the only line of a quote', '> |', '|'],
+  ['Enter in the only line of a nested quote', '> > |', '> |'],
+  ['Enter in a new nested quote below text', '> a\n> > |', '> a\n> |'],
+  ['Enter leaves a quote in a list item but not the item', '- > a\n  > |', '- > a\n\n  |'],
+  ['Enter in an empty quote at the start of an item', '- > |', '- |'],
+  ['Enter leaves a quote after a list in it', '> - a\n> |', '> - a\n\n|'],
+  ['Enter leaves a quote after closed code', '> ```\n> a\n> ```\n> |', '> ```\n> a\n> ```\n\n|'],
+  ['Enter leaves a quote after a CRLF line ending', '> a\r\n> |', '> a\r\n\n|'],
+]);
+
+/** The kinds of the elements around the text `typed`, from the outside in. */
+function around(source: string): string[] {
+  const { children } = parse(source);
+  const at = source.indexOf('typed');
+  const path: string[] = [];
+  for (let nodes = children; ; ) {
+    const node = nodes.find(({ from, to }) => from <= at && at < to)!;
+    if (!('children' in node)) return path;
+    path.push(node.kind);
+    nodes = node.children;
+  }
+}
+
+/** Presses Enter, then types. */
+const typedAfterEnter = (marked: string) => around(run(enter, marked).replace('|', 'typed'));
+
+test('text typed after Enter in a quote is in the same quote', () => {
+  assert.deepEqual(typedAfterEnter('> a|'), ['blockquote', 'paragraph']);
+  assert.deepEqual(typedAfterEnter('> > a|'), ['blockquote', 'blockquote', 'paragraph']);
+  assert.deepEqual(typedAfterEnter('> > a\n> b|'), ['blockquote', 'blockquote', 'paragraph']);
+  assert.deepEqual(typedAfterEnter('> ```\n> a|\n> ```'), ['blockquote', 'codeBlock']);
+});
+
+test('text typed after leaving a quote is outside it', () => {
+  assert.deepEqual(typedAfterEnter('> a\n> |'), ['paragraph']);
+  assert.deepEqual(typedAfterEnter('> > a\n> > |'), ['blockquote', 'paragraph']);
+  assert.deepEqual(typedAfterEnter('> > > a\n> > > |'), ['blockquote', 'blockquote', 'paragraph']);
+  assert.deepEqual(typedAfterEnter('> > a\n> > |\n> b'), ['blockquote', 'paragraph']);
+  assert.deepEqual(typedAfterEnter('- > a\n  > |'), ['list', 'listItem', 'paragraph']);
+});
+
 test('text typed after ending a list is outside it', () => {
   const kinds = parse('- one\n\nx').children.map(({ kind }) => kind);
   assert.ok(kinds.includes('list') && kinds.includes('paragraph'));

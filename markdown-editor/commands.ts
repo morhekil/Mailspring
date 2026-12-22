@@ -9,12 +9,13 @@ import {
 
 type ListItem = MarkdownElement & { kind: 'listItem' };
 
-/** Continues a quote, starts the next list item, or ends the list on an empty one. */
+/** Continues a quote or starts the next list item. On an empty line or item, leaves it instead. */
 export const enter: Command = (document, selection) => {
   const { source } = document;
   const { from, to } = ordered(selection);
   const quoted = quotedLine(document, from);
-  if (quoted) return continueQuote(document, selection, quoted);
+  if (quoted?.isEmpty && from === to) return leaveQuote(source, quoted, lineEnd(source, from));
+  if (quoted) return continueQuote(source, selection, quoted);
   const path = pathTo(document, from);
   const items = path.filter((node) => node.kind === 'listItem');
   const item = items.at(-1);
@@ -23,7 +24,9 @@ export const enter: Command = (document, selection) => {
   if (!source.slice(item.children[0].to, contentEnd(source, item)).trim()) {
     const parent = items.at(-2);
     const start = lineStart(source, item.from);
-    const line = parent ? nextItem(source, parent) : endOfList(source, start, item);
+    const line = parent
+      ? nextItem(source, parent)
+      : afterBlankLine(source, start, prefix(source, item));
     return insert(start, contentEnd(source, item), line);
   }
   if (path.some(({ kind }) => kind === 'codeBlock')) return lineBreak(document, selection);
@@ -334,10 +337,12 @@ function shiftItem(
 /** A line whose innermost container is a quote. */
 interface QuotedLine {
   start: number;
+  quote: MarkdownElement;
   /** What makes a new line continue the quote. */
   prefix: string;
   /** A paragraph can go on without some of its quote markers. */
   lacksMarkers: boolean;
+  isEmpty: boolean;
 }
 
 /** The line around an offset, if a new line at the offset belongs in a quote. */
@@ -346,24 +351,36 @@ function quotedLine(document: MarkdownDocument, offset: number): QuotedLine | nu
   const start = lineStart(source, offset);
   const markers = linePrefix(document, start).filter(({ kind }) => kind === 'quoteMarker');
   const passed = markers.filter(({ to }) => to <= offset);
-  const containers = elementsAt(document, Math.max(start, offset - 1)).filter(({ kind }) =>
-    /^(blockquote|listItem)$/.test(kind)
-  );
+  const path = elementsAt(document, Math.max(start, offset - 1));
+  const containers = path.filter(({ kind }) => /^(blockquote|listItem)$/.test(kind));
   const quotes = containers.filter(({ kind }) => kind === 'blockquote');
   // The quotes whose markers follow the offset move down with the text.
   const quote = passed.length < markers.length ? quotes[passed.length - 1] : quotes.at(-1);
   const inner = containers[containers.indexOf(quote!) + 1];
   if (!quote || inner?.kind === 'listItem') return null;
-  const marks = source.slice(lineStart(source, quote.from), quote.children[0].to);
+  const lastMarker = markers.at(-1);
+  const isInCode = path.some(({ kind }) => kind === 'codeBlock');
   return {
     start,
-    prefix: `${marks.replace(/[^>\s]/g, ' ')} `,
+    quote,
+    prefix: `${markersBefore(source, quote.children[0].to)} `,
     lacksMarkers: passed.length <= quotes.indexOf(quote),
+    isEmpty:
+      !!lastMarker &&
+      lastMarker === passed.at(-1) &&
+      !isInCode &&
+      !source.slice(lastMarker.to, lineEnd(source, offset)).trim(),
   };
 }
 
+/** Moves the line's text, which starts at `textStart`, out of its innermost quote. */
+function leaveQuote(source: string, { start, quote }: QuotedLine, textStart: number): Edit {
+  if (quote.from >= start) return insert(quote.from, textStart, '');
+  return insert(start, textStart, afterBlankLine(source, start, markersBefore(source, quote.from)));
+}
+
 function continueQuote(
-  { source }: MarkdownDocument,
+  source: string,
   selection: Selection,
   { start, prefix, lacksMarkers }: QuotedLine
 ): Edit {
@@ -472,9 +489,11 @@ export function linePrefix({ children }: MarkdownDocument, start: number): Markd
   return leaves;
 }
 
-/** A blank line has to follow the list, or text typed next would continue its last item. */
-function endOfList(source: string, start: number, item: ListItem): string {
-  const before = prefix(source, item);
+/**
+ * The start of a line that follows a list or quote. Without a blank line in between, Markdown would
+ * read text typed there as part of the last paragraph above.
+ */
+function afterBlankLine(source: string, start: number, before: string): string {
   const previous = source.slice(lineAbove(source, start), start);
   return start === 0 || !/[^\s>]/.test(previous) ? before : `${before.trimEnd()}\n${before}`;
 }
@@ -496,8 +515,11 @@ function markerOf(source: string, { children: [marker] }: ListItem): string {
 const increment = (marker: string) => marker.replace(/\d+/, (number) => String(+number + 1));
 
 /** What precedes an item's marker on its line, with the markers of outer items blanked out. */
-function prefix(source: string, item: ListItem): string {
-  return source.slice(lineStart(source, item.from), item.children[0].from).replace(/[^>\s]/g, ' ');
+const prefix = (source: string, item: ListItem) => markersBefore(source, item.from);
+
+/** What precedes an offset on its line, with list markers blanked out. */
+function markersBefore(source: string, offset: number): string {
+  return source.slice(lineStart(source, offset), offset).replace(/[^>\s]/g, ' ');
 }
 
 function contentStart({ children: [marker, space] }: ListItem): number {
@@ -513,6 +535,10 @@ export function lineStart(source: string, offset: number): number {
   let start = Math.max(offset, 0);
   while (start > 0 && source[start - 1] !== '\n' && source[start - 1] !== '\r') start--;
   return start;
+}
+
+function lineEnd(source: string, offset: number): number {
+  return offset + source.slice(offset).match(/^[^\r\n]*/)![0].length;
 }
 
 function lineAbove(source: string, start: number): number {
