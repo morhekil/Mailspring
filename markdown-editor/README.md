@@ -37,7 +37,7 @@ Use Cmd on a Mac and Ctrl elsewhere.
 | Shift+Enter in a list | Starts a new line in the same item |
 | Enter in a quote | Continues the quote at the same depth. On an empty quoted line it leaves one quote |
 | Shift+Enter in a quote | Continues the quote at the same depth, also on an empty line |
-| Backspace right after Enter or Shift+Enter | Takes the key back: the draft and the cursor are as they were. Repeat it to take back several. After Enter in a list it removes the new marker instead |
+| Backspace right after Enter or Shift+Enter outside a list | Takes that key back, so the text and the cursor are where they were. Press it again to take back the Enter before that. Selected text that Enter replaced stays deleted |
 | Backspace at the start of a list item | Removes its marker |
 | Backspace at the start of quoted text | Takes the line out of one quote |
 | Keys that delete the word or line before the cursor | Do the same as Backspace in these places |
