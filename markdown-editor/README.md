@@ -27,6 +27,20 @@ Edits to the source files appear when you reload the page. Restart the server af
 - **Host** simulates another window saving the draft, and lists the edits, files and send requests that the editor passes on. Files you paste or drop appear under the message.
 - **Simulate send** and Cmd/Ctrl+Enter record a send request. Nothing is sent.
 
+### Keys
+
+Use Cmd on a Mac and Ctrl elsewhere.
+
+| Key | What it does |
+|---|---|
+| Enter in a list | Starts the next item. On an empty item it ends the list, or returns to the outer one |
+| Shift+Enter in a list | Starts a new line in the same item |
+| Backspace at the start of an item or quote | Removes its marker |
+| Cmd/Ctrl+] and Cmd/Ctrl+[ | Indent and outdent the selected items with everything in them. The first item of a list has nothing to go under, so it stays |
+| Cmd/Ctrl+B and Cmd/Ctrl+I | Add bold or italics to the selection, or remove them when it is exactly the formatted text. Selecting only part of a bold phrase changes nothing |
+| Cmd/Ctrl+K | Makes a link of the selection and puts the cursor where the address goes |
+| Tab and Shift+Tab | Leave the editor |
+
 ### Where the email looks different
 
 These differences are known. The email matches what Mailspring's current composer sends in each case.
@@ -59,6 +73,7 @@ Browser tests of the editor use `/harness.html`, a bare page that provides `wind
 | `parser.ts` | `parse(source)` | Describes blocks, inline elements and delimiters by range, and keeps the source |
 | `email.ts` | `renderEmail(document)` | Produces the HTML fragment to send |
 | `editor.ts` | `mount(element, options)` | Input, selection, history and which markers show |
+| `commands.ts` | `enter`, `keyCommands` and others | What Enter, Backspace, Delete and the shortcut keys change in the source |
 | `playground/` | | The page around the editor. Uses the public APIs only |
 | `server.ts` | | Serves this directory and strips types from TypeScript files |
 
