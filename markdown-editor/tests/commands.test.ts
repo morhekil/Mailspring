@@ -140,6 +140,14 @@ test('text typed after leaving a quote is outside it', () => {
   assert.deepEqual(typedAfterEnter('- > a\n  > |'), ['list', 'listItem', 'paragraph']);
 });
 
+test('text that Backspace takes out of a quote is outside it', () => {
+  const typed = (marked: string) => around(run(backspace, marked).replace('|', 'typed'));
+  assert.deepEqual(typed('> a\n> |b'), ['paragraph']);
+  assert.deepEqual(typed('> > a\n> > |b'), ['blockquote', 'paragraph']);
+  assert.deepEqual(typed('> > a\n> |b'), ['blockquote', 'paragraph']);
+  assert.deepEqual(typed('- > a\n  > |b'), ['list', 'listItem', 'paragraph']);
+});
+
 test('text typed after ending a list is outside it', () => {
   const kinds = parse('- one\n\nx').children.map(({ kind }) => kind);
   assert.ok(kinds.includes('list') && kinds.includes('paragraph'));
@@ -167,11 +175,21 @@ check(backspace, [
   ['Backspace after a nested number removes it', '- a\n  1. |b', '- a\n  |b'],
   ['Backspace after the first quote marker removes it', '> |a', '|a'],
   ['Backspace after a nested quote marker removes that one', '> > |a', '> |a'],
-  ['Backspace joins a quoted line to the line above', '> a\n> |b', '> a|b'],
+  ['Backspace takes a quoted line out of the quote', '> a\n> |b\n> c', '> a\n\n|b\n> c'],
+  ['Backspace takes a nested line out of one quote', '> > a\n> > |b', '> > a\n>\n> |b'],
+  ['Backspace takes a line with too few markers out of one quote', '> > a\n> |b', '> > a\n>\n> |b'],
+  ['Backspace takes an empty quoted line out of the quote', '> a\n> |', '> a\n\n|'],
+  ['Backspace on a quoted blank line', '> a\n>|\n> b', '> a\n\n|\n> b'],
+  ['Backspace in a quote in a list item stays in the item', '- > a\n  > |b', '- > a\n\n  |b'],
+  ['Backspace after the first quote marker in an item', '- > |a', '- |a'],
+  ['Backspace after a bullet in a quote removes the bullet', '> - |a', '> |a'],
+  ['Backspace joins a line of an item in a quote', '> - a\n>   |b', '> - a|b'],
+  ['Backspace joins a line of quoted code', '> ```\n> a\n> |b\n> ```', '> ```\n> a|b\n> ```'],
+  ['Backspace in front of a quoted line without a marker is ordinary', '> a\n|b', 'nothing'],
   ['Backspace joins an indented line to the line above', '- a\n  |b', '- a|b'],
-  ['Backspace removes a blank line above', '> a\n>\n> |b', '> a\n> |b'],
+  ['Backspace takes a paragraph out of a quote', '> a\n>\n> |b', '> a\n>\n|b'],
   ['Backspace removes a blank line in an item', '- a\n\n  |b', '- a\n  |b'],
-  ['Backspace joins across a CRLF line ending', '> a\r\n> |b', '> a|b'],
+  ['Backspace joins across a CRLF line ending', '- a\r\n  |b', '- a|b'],
   ['Backspace takes the first line of indented code out of it', 'a\n\n    |b', 'a\n\n|b'],
   ['Backspace within a line is ordinary', '- a|b', 'nothing'],
   ['Backspace next to a revealed marker is ordinary', '-| a', 'nothing'],

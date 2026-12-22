@@ -96,6 +96,25 @@ test('Shift+Enter keeps blank lines and new paragraphs in the quote', async ({ p
   await expectFaithful(page);
 });
 
+test('Backspace at the start of quoted text takes it out of one quote at a time', async ({
+  page,
+}) => {
+  await start(page, '> > one\n> > |two');
+  await page.keyboard.press('Backspace');
+  expect(await marked(page)).toBe('> > one\n>\n> |two');
+  await expect(quotes(page).last()).not.toContainText('two');
+  await expect(quotes(page).first()).toContainText('two');
+  await page.keyboard.press('Backspace');
+  expect(await marked(page)).toBe('> > one\n>\n|two');
+  await expect(quotes(page).filter({ hasText: 'two' })).toHaveCount(0);
+  await expectFaithful(page);
+  // Characters deleted without a pause are undone together.
+  await page.keyboard.press(`${mod}+z`);
+  expect(await marked(page)).toBe('> > one\n> > |two');
+  await page.keyboard.press(`${mod}+Shift+z`);
+  expect(await marked(page)).toBe('> > one\n>\n|two');
+});
+
 const isMac = process.platform === 'darwin';
 for (const key of isMac ? ['Alt+Backspace', 'Meta+Backspace'] : ['Control+Backspace'])
   for (const [draft, result] of [

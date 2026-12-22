@@ -47,21 +47,23 @@ export const lineBreak: Command = (document, selection) => {
 
 /**
  * Deletes backwards from the start of a line's text, where the browser would stop at the hidden
- * syntax in front. Removes the marker if the line starts a list item, quote or indented code, and
- * otherwise joins the line to the one above, or removes a blank line above.
+ * syntax in front. Takes the line out of its innermost quote, or removes the marker if it starts a
+ * list item or indented code. Otherwise joins it to the line above, or removes a blank line above.
  */
 export const backspace: Command = (document, { head }) => {
   const { source } = document;
   const start = lineStart(source, head);
   const leaves = linePrefix(document, start);
   const marker = leaves.findLast(({ kind }) => kind !== 'indent');
+  const quoted = quotedLine(document, head);
+  if (quoted?.isEmpty) return leaveQuote(source, quoted, lineEnd(source, head));
   if (!leaves.length || leaves.at(-1)!.to !== head) return null;
 
   const path = pathTo(document, head);
   if (path.some((node) => node.kind === 'codeBlock' && !node.fenced && node.from === head))
     return insert(Math.max(leaves.at(-1)!.from, head - codeIndent), head, '');
-  if (marker && (marker.kind === 'listMarker' || path.some(startsQuote(marker))))
-    return insert(marker.from, head, '');
+  if (quoted && !quoted.isInCode) return leaveQuote(source, quoted, head);
+  if (marker?.kind === 'listMarker') return insert(marker.from, head, '');
 
   const above = lineAbove(source, start);
   if (/[^\s>]/.test(source.slice(above, start)))
@@ -344,6 +346,8 @@ interface QuotedLine {
   prefix: string;
   /** A paragraph can go on without some of its quote markers. */
   lacksMarkers: boolean;
+  isInCode: boolean;
+  /** Whether it has only markers. An empty line of code is part of the code instead. */
   isEmpty: boolean;
 }
 
@@ -367,6 +371,7 @@ function quotedLine(document: MarkdownDocument, offset: number): QuotedLine | nu
     quote,
     prefix: `${markersBefore(source, quote.children[0].to)} `,
     lacksMarkers: passed.length <= quotes.indexOf(quote),
+    isInCode,
     isEmpty:
       !!lastMarker &&
       lastMarker === passed.at(-1) &&
@@ -466,9 +471,6 @@ function combine(
 }
 
 const codeIndent = 4;
-
-const startsQuote = (marker: MarkdownLeaf) => (node: MarkdownElement) =>
-  node.kind === 'blockquote' && node.from === marker.from;
 
 /** The line ending that covers an offset. */
 function lineEnding(source: string, offset: number): string {
