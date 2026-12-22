@@ -102,26 +102,23 @@ function toggle(
     );
 
   const wrapped = spans.map((span) => widen(span, kind));
-  const changes = wrapped.flatMap((span) => [
-    { from: span.from, to: span.from, text: marker },
-    ...inlineElements(span.block)
-      .filter((element) => element.kind === kind && overlaps(element, span))
-      .flatMap(removeMarkers)
-      .sort((a, b) => a.from - b.from),
-    { from: span.to, to: span.to, text: marker },
+  const inside = wrapped.map(({ block, ...span }) =>
+    inlineElements(block).filter((element) => element.kind === kind && overlaps(element, span))
+  );
+  const changes = wrapped.flatMap(({ from, to }, i) => [
+    { from, to: from, text: marker },
+    ...inside[i].flatMap(removeMarkers).sort((a, b) => a.from - b.from),
+    { from: to, to, text: marker },
   ]);
-  let isFormatted = true;
-  const edit = combine(source, changes, (moved) => {
-    const result = parse(applyChanges(source, changes));
-    const elements = inlineElements(result).filter((element) => element.kind === kind);
-    const texts = wrapped.map((span) => [moved(span.from), moved(span.to) - marker.length]);
-    // Markdown reads some markers as text, such as those around a full stop after a word.
-    isFormatted = texts.every(([from, to]) =>
-      elements.some((element) => element.from < from && to < element.to)
-    );
-    return directed(selection, texts[0][0], texts.at(-1)![1]);
-  });
-  return isFormatted ? edit : null;
+
+  // Markdown reads some markers as text, such as those around a full stop after a word.
+  const total = (tree: MarkdownDocument) =>
+    inlineElements(tree).filter((element) => element.kind === kind).length;
+  const expected = total(document) - inside.flat().length + wrapped.length;
+  if (total(parse(applyChanges(source, changes))) !== expected) return null;
+  return combine(source, changes, (moved) =>
+    directed(selection, moved(wrapped[0].from), moved(wrapped.at(-1)!.to) - marker.length)
+  );
 }
 
 /** Adds an empty pair of markers around the cursor, or takes one back. */
