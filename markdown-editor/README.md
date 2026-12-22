@@ -36,6 +36,7 @@ Use Cmd on a Mac and Ctrl elsewhere.
 | Enter in a list | Starts the next item. On an empty item it ends the list, or returns to the outer one. In a quote the line then stays in the quote |
 | Shift+Enter in a list | Starts a new line in the same item |
 | Enter in a quote | Starts a new line at the same level. On a blank quoted line it leaves one quote |
+| `>` at the start of a line | Puts the line one quote deeper at once. It needs no space, and a space typed right after it is left out. In the middle of text and in code it is an ordinary character |
 | Shift+Enter in a quote | Starts a new line outside the quote. The text behind the cursor moves there |
 | Backspace at the start of a list item | Removes its marker |
 | Backspace at the start of a quoted line | Takes the line out of one quote if it is deeper than the line above. Otherwise it joins the line above and takes its level |

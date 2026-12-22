@@ -5,6 +5,7 @@ import {
   enter,
   keyCommands,
   lineBreak,
+  quoteMark,
   linePrefix,
   lineStart,
 } from './commands.ts';
@@ -421,12 +422,24 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     else apply(editFor(event), event.inputType);
   });
 
+  /** Where the cursor stands right after a typed quote mark, which already added its space. */
+  let behindQuoteMark: Selection | null = null;
+
   function editFor(event: InputEvent): Edit | null {
     const { inputType } = event;
     const selected = rangeOf(selection);
     const isCursor = selected.from === selected.to;
     const isDeletion = inputType.startsWith('delete');
     if (isDeletion && !isCursor) return replacement(selected, '');
+    if (inputType === 'insertText' && event.data === ' ' && selection === behindQuoteMark) {
+      behindQuoteMark = null;
+      return null;
+    }
+    if (inputType === 'insertText' && event.data === '>') {
+      const edit = quoteMark(current, selection);
+      behindQuoteMark = edit && edit.selection;
+      if (edit) return edit;
+    }
     const edit = inputCommands[inputType]?.(current, selection);
     if (edit) return edit;
     if (isDeletion)

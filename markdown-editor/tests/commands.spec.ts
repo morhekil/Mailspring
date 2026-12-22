@@ -183,6 +183,30 @@ test('Backspace after Enter in a list still removes the new marker', async ({ pa
   expect(await marked(page)).toBe('> - one\n> |');
 });
 
+for (const [draft, typed, result] of [
+  ['one\n|', '> two', 'one\n> two|'],
+  ['one\n|', '>two', 'one\n> two|'],
+  ['one\n|two\nthree', '>>', 'one\n> > |two\nthree'],
+  ['one\n|', '> > two', 'one\n> > two|'],
+  ['one\n|', '>  two', 'one\n>  two|'],
+  ['one |two', '> ', 'one > |two'],
+])
+  test(`typing ${JSON.stringify(typed)} in ${JSON.stringify(draft)}`, async ({ page }) => {
+    await start(page, draft);
+    await page.keyboard.type(typed);
+    expect(await marked(page)).toBe(result);
+    await expectFaithful(page);
+  });
+
+test('a space is kept once the cursor has moved after a quote mark', async ({ page }) => {
+  await start(page, 'one\n|two');
+  await page.keyboard.type('>');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type(' ');
+  expect(await source(page)).toBe('one\n>  two');
+});
+
 const isMac = process.platform === 'darwin';
 for (const key of isMac ? ['Alt+Backspace', 'Meta+Backspace'] : ['Control+Backspace'])
   for (const [draft, result] of [

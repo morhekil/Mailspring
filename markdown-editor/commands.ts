@@ -119,6 +119,22 @@ export const deleteForward: Command = (document, { head }) => {
   return { ...insert(cursor, textStart, space), changesLevel };
 };
 
+/** A `>` typed at the start of a line puts it one quote deeper. Elsewhere it is ordinary text. */
+export const quoteMark: Command = (document, selection) => {
+  const { source } = document;
+  const { from, to } = ordered(selection);
+  const line = from === to ? quoteLine(document, from) : null;
+  const cursor = line ? Math.max(from, line.textStart) : from;
+  const start = lineStart(source, cursor);
+  const marker = linePrefix(document, start).findLast((leaf) => leaf.to <= cursor);
+  const markerEnd = marker?.to ?? start;
+  const isBesideBullet = marker?.kind === 'listMarker' && markerEnd === cursor;
+  const isInCode = pathTo(document, cursor).some(({ kind }) => kind === 'codeBlock');
+  if (isBesideBullet || isInCode || source.slice(markerEnd, cursor).trim()) return null;
+  const space = line && source[cursor - 1] === '>' ? ' ' : '';
+  return { ...insert(cursor, Math.max(to, cursor), `${space}> `), changesLevel: true };
+};
+
 /** Keys that work with Cmd on a Mac and Ctrl elsewhere. */
 export const keyCommands: Record<string, Command> = {
   b: (document, selection) => toggle(document, selection, 'strong', '**'),

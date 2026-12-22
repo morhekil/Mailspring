@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { backspace, deleteForward, enter, keyCommands, lineBreak } from '../commands.ts';
+import { backspace, deleteForward, enter, keyCommands, lineBreak, quoteMark } from '../commands.ts';
 import type { Command } from '../edits.ts';
 import { renderEmail } from '../email.ts';
 import { parse } from '../parser.ts';
@@ -247,6 +247,26 @@ check(deleteForward, [
   ['Delete at the end is ordinary', '- a|', 'nothing'],
 ]);
 
+check(quoteMark, [
+  ['a quote mark on an empty line starts a quote', 'a\n|', 'a\n> |'],
+  ['a quote mark in front of text quotes the line', 'a\n|b\nc', 'a\n> |b\nc'],
+  ['a quote mark adds a level to quoted text', '> |a', '> > |a'],
+  ['a quote mark adds a level to a blank line', '> a\n> |', '> a\n> > |'],
+  ['a quote mark on a blank line without a space', '>|', '> > |'],
+  ['a quote mark in front of text without a space', '>|a', '> > |a'],
+  ['a quote mark between hidden markers', '> |> a', '> > > |a'],
+  ['a quote mark in front of a heading', '|# a', '> |# a'],
+  ['a quote mark in a list item quotes its text', '- |a', '- > |a'],
+  ['a quote mark in front of a list item', '> |- a', '> > |- a'],
+  ['a quote mark replaces a selection at the start of a line', '> ^a|b', '> > |b'],
+  ['a quote mark replaces the whole draft', '^> a|', '> |'],
+  ['a quote mark in the middle of text is ordinary', '> a |b', 'nothing'],
+  ['a quote mark behind the marks of a heading is ordinary', '# |a', 'nothing'],
+  ['a quote mark next to a revealed bullet is ordinary', '-| a', 'nothing'],
+  ['a quote mark in code is ordinary', '```\n|a\n```', 'nothing'],
+  ['a quote mark in quoted code is ordinary', '> ```\n> |a', 'nothing'],
+]);
+
 const { b: bold, i: italic, k: link } = keyCommands;
 const indent = keyCommands[']'];
 const outdent = keyCommands['['];
@@ -392,4 +412,5 @@ test('an edit says whether it changes the quote level of a line', () => {
   assert.equal(changesLevel(backspace, '> - |a'), false);
   assert.equal(changesLevel(deleteForward, '> a|\n> > b'), true);
   assert.equal(changesLevel(deleteForward, '> a|\n> b'), false);
+  assert.equal(changesLevel(quoteMark, '|a'), true);
 });
