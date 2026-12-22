@@ -91,7 +91,8 @@ const inputCommands: Record<string, Command> = {
 export function mount(element: HTMLElement, options: EditorOptions): Editor {
   const root = document.createElement('div');
   root.className = 'md-editor';
-  root.contentEditable = 'true';
+  // Keeps the focus while the draft is locked, so that the writer can go on afterwards.
+  root.tabIndex = 0;
   root.spellcheck = options.spellcheck;
   root.setAttribute('role', 'textbox');
   root.setAttribute('aria-multiline', 'true');
@@ -105,6 +106,12 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   let focused = false;
   let readOnly = options.readOnly;
   view.render(current);
+  applyReadOnly();
+
+  function applyReadOnly() {
+    root.contentEditable = String(!readOnly);
+    root.ariaReadOnly = String(readOnly);
+  }
 
   /** The range that an input method is replacing. */
   let composition: Range | null = null;
@@ -489,7 +496,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
       if (value === readOnly) return;
       endComposition();
       readOnly = value;
-      root.contentEditable = String(!readOnly);
+      applyReadOnly();
       reveal();
     },
     setSpellcheck(spellcheck) {

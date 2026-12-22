@@ -7,6 +7,7 @@ import {
   mountEditor,
   select,
   selectRange,
+  shown,
   source,
 } from './editor-helpers.ts';
 
@@ -179,3 +180,41 @@ for (const key of ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowUp', 'Shif
     expect(left).toContain(key === 'Shift+ArrowUp' ? 'Hello' : 'Hello\n\n| x |');
     expect(left).toContain('Bye');
   });
+
+test('a read-only draft takes focus and can be copied, but shows no markers and takes no edits', async ({
+  page,
+}) => {
+  await mountEditor(page, 'one **two** three', { readOnly: true });
+  await page.getByRole('button', { name: 'Before' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(body(page)).toBeFocused();
+  await expect(body(page)).toHaveAttribute('aria-readonly', 'true');
+  expect(await body(page).evaluate((root: HTMLElement) => root.isContentEditable)).toBe(false);
+
+  await page.getByText('two').dblclick();
+  const copied = await body(page).evaluate((root) => {
+    const clipboardData = new DataTransfer();
+    root.dispatchEvent(new ClipboardEvent('copy', { clipboardData, cancelable: true }));
+    return clipboardData.getData('text/plain');
+  });
+  expect(copied).toBe('**two**');
+  expect(await shown(page)).toBe('one two three');
+  await page.keyboard.type('x');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press(`${mod}+b`);
+  expect(await source(page)).toBe('one **two** three');
+  expect(await page.evaluate(() => window.changes)).toEqual([]);
+});
+
+test('the cursor is still there when a locked draft is unlocked', async ({ page }) => {
+  await mountEditor(page, 'one **two** three');
+  await select(page, 'one **tw|o** three');
+  await page.evaluate(() => window.editor.setReadOnly(true));
+  await expect(body(page)).toBeFocused();
+  await expect(body(page)).toHaveAttribute('aria-readonly', 'true');
+  await page.keyboard.type('x');
+  await page.evaluate(() => window.editor.setReadOnly(false));
+  await expect(body(page)).toHaveAttribute('aria-readonly', 'false');
+  await page.keyboard.type('y');
+  expect(await marked(page)).toBe('one **twy|o** three');
+});
