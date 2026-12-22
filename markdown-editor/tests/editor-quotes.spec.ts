@@ -72,11 +72,8 @@ const split = [["I'm worri", 'Last year'], ['Can we st']];
 // Enter on a blank line leaves the quote, so there the border parts until Backspace.
 for (const [name, cursor, key, borders] of [
   ['at the end of the nested quote', 'half an hour.|', 'Enter', [whole, whole, split]],
-  ['at the end of the nested quote', 'half an hour.|', 'Shift+Enter', [whole, whole, whole]],
   ['on the blank line below it', 'half an hour.\n>|', 'Enter', [split, split]],
-  ['on the blank line below it', 'half an hour.\n>|', 'Shift+Enter', [whole, whole, whole]],
   ['at the start of the text below that', '> |Can we', 'Enter', [whole, whole, whole]],
-  ['at the start of the text below that', '> |Can we', 'Shift+Enter', [whole, whole, whole]],
 ] as const)
   test(`Backspace takes back each ${key} ${name}, with the border`, async ({ page }) => {
     await mountEditor(page, reply);

@@ -92,15 +92,12 @@ test('Enter in front of quoted text only moves it down', async ({ page }) => {
   await expectFaithful(page);
 });
 
-test('Shift+Enter keeps blank lines and new paragraphs in the quote', async ({ page }) => {
-  await start(page, reply);
+test('Shift+Enter starts a line without markers', async ({ page }) => {
+  await start(page, '> > one|two');
   await page.keyboard.press('Shift+Enter');
-  await page.keyboard.press('Shift+Enter');
-  await page.keyboard.type('new');
-  expect(await marked(page)).toBe(reply.replace('|', '\n> > \n> > new|'));
-  await expect(quotes(page)).toHaveCount(2);
-  await expect(quotes(page).last().locator('p')).toHaveCount(2);
-  await expectFaithful(page);
+  expect(await marked(page)).toBe('> > one\n|two');
+  await page.keyboard.press(`${mod}+z`);
+  expect(await marked(page)).toBe('> > one|two');
 });
 
 test('Backspace at the start of quoted text takes it out of one quote at a time', async ({
@@ -125,7 +122,6 @@ test('Backspace at the start of quoted text takes it out of one quote at a time'
 for (const [draft, ...keys] of [
   [reply, 'Enter'],
   [reply, 'Enter', 'Enter', 'Enter', 'Enter'],
-  [reply, 'Shift+Enter', 'Shift+Enter', 'Enter'],
   ['> > one\n> > |two', 'Enter', 'Enter', 'Enter', 'Enter'],
   ['> one| two', 'Enter'],
   ['> one\ntw|o', 'Enter'],

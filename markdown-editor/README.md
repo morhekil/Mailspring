@@ -36,7 +36,7 @@ Use Cmd on a Mac and Ctrl elsewhere.
 | Enter in a list | Starts the next item. On an empty item it ends the list, or returns to the outer one |
 | Shift+Enter in a list | Starts a new line in the same item |
 | Enter in a quote | Starts a new line at the same level. On a blank quoted line it leaves one quote |
-| Shift+Enter in a quote | Continues the quote at the same depth, also on an empty line |
+| Shift+Enter in a quote | Starts a new line outside the quote. The text behind the cursor moves there |
 | Backspace right after Enter or Shift+Enter outside a list | Takes that key back, so the text and the cursor are where they were. Press it again to take back the Enter before that. Selected text that Enter replaced stays deleted |
 | Backspace at the start of a list item | Removes its marker |
 | Backspace at the start of quoted text | Takes the line out of one quote |

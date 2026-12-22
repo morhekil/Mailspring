@@ -125,13 +125,6 @@ test('text typed after Enter in a quote is in the same quote', () => {
   assert.deepEqual(typedAfterEnter('> ```\n> a|\n> ```'), ['blockquote', 'codeBlock']);
 });
 
-test('line breaks can put a blank line between two paragraphs of a quote', () => {
-  const twice = run(lineBreak, run(lineBreak, '> > a|')).replace('|', 'typed');
-  assert.deepEqual(around(twice), ['blockquote', 'blockquote', 'paragraph']);
-  assert.equal(renderEmail(parse(twice)).match(/<blockquote/g)!.length, 2);
-  assert.equal(renderEmail(parse(twice)).match(/<p/g)!.length, 2);
-});
-
 test('text typed after leaving a quote is outside it', () => {
   assert.deepEqual(typedAfterEnter('> a\n> |'), ['paragraph']);
   assert.deepEqual(typedAfterEnter('- > a\n  > |'), ['list', 'listItem', 'paragraph']);
@@ -153,17 +146,13 @@ test('text typed after ending a list is outside it', () => {
 check(lineBreak, [
   ['a line break stays in the item', '- one|two', '- one\n  |two'],
   ['a line break stays in a quoted item', '> 1. one|', '> 1. one\n>    |'],
-  ['a line break continues a quote', '> a|b', '> a\n> |b'],
-  ['a line break continues a nested quote', '> > a|\n>\n> b', '> > a\n> > |\n>\n> b'],
-  ['a line break on an empty quoted line stays in the quote', '> a\n> |', '> a\n> \n> |'],
-  [
-    'a line break on an empty nested line stays at its depth',
-    '> > a\n> > |\n> b',
-    '> > a\n> > \n> > |\n> b',
-  ],
-  ['a line break in front of text below a blank line', '> a\n>\n> |b', '> a\n>\n> \n> |b'],
-  ['a line break on a quoted blank line stays in the quote', '> a\n>|\n> b', '> a\n>\n> |\n> b'],
-  ['a line break in a quote in a list item', '- > a\n  > |', '- > a\n  > \n  > |'],
+  ['a line break in a quote has no marker', '> a|b', '> a\n|b'],
+  ['a line break in a nested quote drops every marker', '> > a|\n>\n> b', '> > a\n|\n>\n> b'],
+  ['a line break at the start of quoted text', '> > |a', '> > \n|a'],
+  ['a line break between hidden markers', '> |> a', '> > \n|a'],
+  ['a line break on a blank quoted line', '> a\n> |', '> a\n> \n|'],
+  ['a line break replaces a selection in a quote', '> a^b\n> c|d', '> a\n|d'],
+  ['a line break in a quote in a list item stays in the item', '- > a|b', '- > a\n  |b'],
   ['a line break in quoted code stays in the code', '> ```\n> a|', '> ```\n> a\n> |'],
   ['a line break outside a list or quote is ordinary', 'one|', 'nothing'],
 ]);

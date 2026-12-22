@@ -18,7 +18,8 @@ export const enter: Command = (document, selection) => {
   const { from, to } = ordered(selection);
   const line = quoteLine(document, from);
   if (line?.isBlank && from === to) return asLineBreak(leaveBlankLine(document, line));
-  if (line && !line.isInList) return asLineBreakOrNull(continueLine(document, selection, line));
+  if (line && !line.isInList)
+    return asLineBreakOrNull(breakLine(selection, line, samePrefix(source, line)));
   const path = pathTo(document, from);
   const items = path.filter((node) => node.kind === 'listItem');
   const item = items.at(-1);
@@ -36,11 +37,15 @@ export const enter: Command = (document, selection) => {
   return insert(from, to, `\n${nextItem(source, item)}`);
 };
 
-/** Starts a new line inside a quote or list item. */
+/** Starts a new line inside a list item or quoted code. In a quote the line has no markers. */
 export const lineBreak: Command = (document, selection) => {
   const { from, to } = ordered(selection);
-  const quoted = quotedLine(document, from);
-  if (quoted) return asLineBreak(continueQuote(document.source, selection, quoted));
+  const line = quoteLine(document, from);
+  if (line && !line.isInList) {
+    const outside = markersBefore(document.source, line.markers[0].from);
+    const next = line.isInCode ? samePrefix(document.source, line) : outside;
+    return asLineBreakOrNull(breakLine(selection, line, next));
+  }
   const item = pathTo(document, from).findLast((node) => node.kind === 'listItem');
   if (!item || from < item.children[0].to) return null;
   const { source } = document;
@@ -396,16 +401,16 @@ function quoteLine(document: MarkdownDocument, offset: number): QuoteLine | null
 const quoteMarkers = (document: MarkdownDocument, start: number) =>
   linePrefix(document, start).filter(({ kind }) => kind === 'quoteMarker');
 
-/** Starts a line with the same markers. An edit that would cut into the markers is ordinary. */
-function continueLine(
-  { source }: MarkdownDocument,
-  selection: Selection,
-  { markers, textStart }: QuoteLine
-): Edit | null {
+/** What a new line needs in front of its text to have the same level. */
+const samePrefix = (source: string, { markers }: QuoteLine) =>
+  `${markersBefore(source, markers.at(-1)!.to)} `;
+
+/** Breaks a line in its text. A selection that starts among the markers is replaced as usual. */
+function breakLine(selection: Selection, { textStart }: QuoteLine, next: string): Edit | null {
   const { from, to } = ordered(selection);
   if (from < textStart && from !== to) return null;
   const at = Math.max(from, textStart);
-  return insert(at, Math.max(to, at), `\n${markersBefore(source, markers.at(-1)!.to)} `);
+  return insert(at, Math.max(to, at), `\n${next}`);
 }
 
 /**
@@ -513,18 +518,6 @@ const quotesIn = (path: MarkdownElement[]) =>
 function leaveQuote(source: string, { start, quote }: QuotedLine, textStart: number): Edit {
   if (quote.from >= start) return insert(quote.from, textStart, '');
   return insert(start, textStart, afterBlankLine(source, start, markersBefore(source, quote.from)));
-}
-
-function continueQuote(
-  source: string,
-  selection: Selection,
-  { start, prefix, lacksMarkers }: QuotedLine
-): Edit {
-  const { from, to } = ordered(selection);
-  const hasText = /[^\s>]/.test(source.slice(start, from));
-  // Without its markers, an empty line would end the quote.
-  if (lacksMarkers && !hasText) return insert(start, to, `${prefix.trimEnd()}\n${prefix}`);
-  return insert(from, to, `\n${prefix}`);
 }
 
 const asLineBreak = (edit: Edit): Edit => ({ ...edit, isLineBreak: true });
