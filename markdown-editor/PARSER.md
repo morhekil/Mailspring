@@ -75,7 +75,7 @@ output are in [tests/corpus.ts](tests/corpus.ts):
 - Blank lines keep their space, as empty lines (`<div><br></div>`). Only the first one between two
   blocks adds none, because the margins of the blocks already separate them. At the start and end of
   the draft or of a quote, every blank line shows. So a draft that ends in a line ending sends an
-  empty line at the end.
+  empty line at the end. An unclosed code block has that line inside it.
 - Images and blocked links stay as typed, including any formatting in the label. The current renderer sends an image with an absolute
   address as `!` and a link.
 - Links never nest, and a link without a destination is text.

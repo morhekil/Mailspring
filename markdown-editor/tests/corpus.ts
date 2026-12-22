@@ -45,7 +45,7 @@ export const sameAsCurrent: Record<string, string> = {
   quotes: '> a\nb\n> c\n\n> d\n\n>e\n>> f\n> g\n\n> - h\n>   i\n> 1. j\n\n> ```\n> k\n> ```\nl',
   'fenced code':
     '```\na\n```\n~~~js x\nb\n~~~\n````\n```\n````\n```&amp;\n```\n   ```\n   c\n  d\n   ```',
-  'unclosed fence': 'a\n\n```\nb\n\nc\n',
+  'unclosed fence': 'a\n\n```\nb\n\nc',
   'indented code': '    a\n\n\n      b\n\tc\n\ntext\n    d',
   rules: '---\n***\n_ _ _\n- - -\n--\n\n- a\n---',
   tables:
@@ -151,6 +151,10 @@ export const differentFromCurrent: Record<string, { source: string; html: string
   'a line ending at the end keeps its empty line': {
     source: 'a\n',
     html: '<p style="margin:1em 0">a</p>\n<div style="margin-top:1em"><br></div>\n',
+  },
+  'an unclosed fence keeps the empty line it ends in': {
+    source: '```\na\n',
+    html: '<pre style="margin:1em 0;white-space:pre-wrap"><code>a\n\n</code></pre>\n',
   },
   'repeated blank lines keep their space': {
     source: 'a\tb  \n\n\n\n\tcode\ttab\n\n\n\nend   \n\n',

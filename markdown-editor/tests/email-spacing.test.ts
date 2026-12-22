@@ -77,7 +77,21 @@ spaces('every blank line at the end shows', {
   'a\n\n\n': 'a___',
   '- a\n\n': '(a)__',
   '```\na\n```\n': 'a_',
-  '```\na\n\n\n': 'a',
+});
+
+test('an unclosed code block keeps the empty line it ends in', () => {
+  const code = (source: string) =>
+    renderEmail(parse(source)).match(/<code>([^]*)<\/code><\/pre>\n(?!<div>)/)?.[1];
+  // A line ending at the end of `pre` only ends its line, so it takes one more to show the next.
+  assert.equal(code('```\na'), 'a');
+  assert.equal(code('```\na\n'), 'a\n\n');
+  assert.equal(code('```\na\n\n'), 'a\n\n\n');
+  assert.equal(code('```\r\na\r\n'), 'a\n\n');
+  assert.equal(code('```'), '');
+  assert.equal(code('```\n'), '\n');
+  assert.equal(code('> ```\n> a\n> '), 'a\n\n');
+  assert.equal(code('> ```\n> a\n\nb'), 'a\n');
+  assert.equal(code('```\na\n```\n\nb'), 'a\n');
 });
 
 spaces('a draft with only blank lines keeps them, and an empty one sends nothing', {

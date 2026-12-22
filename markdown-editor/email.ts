@@ -20,6 +20,7 @@ const spacedEmptyLine = '<div style="margin-top:1em"><br></div>\n';
 /** Renders the HTML fragment a writer sends. The host adds its wrapper, signature and quote. */
 export function renderEmail(document: MarkdownDocument): string {
   const { source } = document;
+  const endsInLineEnding = /[\r\n]$/.test(source);
 
   const blocks = (nodes: MarkdownNode[]): string =>
     withEmptyLines(nodes)
@@ -84,13 +85,19 @@ export function renderEmail(document: MarkdownDocument): string {
     return `<tr>\n${html.join('')}</tr>\n`;
   };
 
-  const code = ({ info, fenced, children }: MarkdownElement & { kind: 'codeBlock' }): string => {
+  const code = (node: MarkdownElement & { kind: 'codeBlock' }): string => {
+    const { info, fenced, children } = node;
     const [language] = info.split(/\s/);
     const name = language && ` class="language-${escapeHtml(language)}"`;
     const text = children
       .map((node) => ('children' in node || node.kind !== 'newline' ? content([node]) : '\n'))
       .join('');
-    return `<pre style="margin:1em 0;white-space:pre-wrap"><code${name}>${fenced ? text : `${text}\n`}</code></pre>\n`;
+    // Without a closing fence, the block can end in an empty line. A line ending at the end of `pre`
+    // only ends its line, so it takes one more to show that one.
+    const isLast = node === document.children.at(-1) && endsInLineEnding;
+    const endsInEmptyLine = isLast || /^(quoteMarker|indent)$/.test(children.at(-1)!.kind);
+    const lastEnding = !fenced || endsInEmptyLine ? '\n' : '';
+    return `<pre style="margin:1em 0;white-space:pre-wrap"><code${name}>${text}${lastEnding}</code></pre>\n`;
   };
 
   const element = (node: MarkdownElement): string => {
@@ -141,7 +148,7 @@ export function renderEmail(document: MarkdownDocument): string {
   };
 
   const { children, to } = document;
-  const endsInEmptyLine = /[\r\n]$/.test(source) && children.at(-1)?.kind !== 'codeBlock';
+  const endsInEmptyLine = endsInLineEnding && children.at(-1)?.kind !== 'codeBlock';
   return blocks(endsInEmptyLine ? [...children, { kind: 'blank', from: to, to }] : children);
 }
 

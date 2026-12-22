@@ -62,7 +62,7 @@ sends('headings with their own spacing', {
 sends('horizontal rules', { 'a\n***\nb': `${p}a</p>\n<hr>\n${p}b</p>\n` });
 
 sends('fenced code', {
-  '```js x\n<b>\n\n  *a*\n```\n~~~\r\na\r\n':
+  '```js x\n<b>\n\n  *a*\n```\n~~~\r\na\r\n~~~':
     '<pre style="margin:1em 0;white-space:pre-wrap"><code class="language-js">&lt;b&gt;\n\n  *a*\n' +
     '</code></pre>\n<pre style="margin:1em 0;white-space:pre-wrap"><code>a\n</code></pre>\n',
 });
