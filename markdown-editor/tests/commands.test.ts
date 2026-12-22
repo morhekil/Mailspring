@@ -149,17 +149,18 @@ test('text typed after ending a list is outside it', () => {
 });
 
 check(lineBreak, [
-  ['a line break stays in the item', '- one|two', '- one\n  |two'],
-  ['a line break stays in a quoted item', '> 1. one|', '> 1. one\n>    |'],
-  ['a line break in a quote has no marker', '> a|b', '> a\n|b'],
-  ['a line break in a nested quote drops every marker', '> > a|\n>\n> b', '> > a\n|\n>\n> b'],
-  ['a line break at the start of quoted text', '> > |a', '> > \n|a'],
-  ['a line break between hidden markers', '> |> a', '> > \n|a'],
-  ['a line break on a blank quoted line', '> a\n> |', '> a\n> \n|'],
-  ['a line break replaces a selection in a quote', '> a^b\n> c|d', '> a\n|d'],
-  ['a line break in a quote in a list item stays in the item', '- > a|b', '- > a\n  |b'],
-  ['a line break in quoted code stays in the code', '> ```\n> a|', '> ```\n> a\n> |'],
+  ['a line break in a quote is ordinary', '> a|b', 'nothing'],
+  ['a line break on a blank quoted line is ordinary', '> a\n> |', 'nothing'],
+  ['a line break in a list item is ordinary', '- one|two', 'nothing'],
+  ['a line break in a nested item is ordinary', '- a\n  - b|', 'nothing'],
+  ['a line break in a quoted item is ordinary', '> 1. one|', 'nothing'],
+  ['a line break in a quote in an item is ordinary', '- > a|b', 'nothing'],
   ['a line break outside a list or quote is ordinary', 'one|', 'nothing'],
+  ['a line break between hidden markers', '> |> a', '> > \n|a'],
+  ['a line break on a blank line in front of its space', '> a\n>| ', '> a\n> \n|'],
+  ['a line break in quoted code stays in the code', '> ```\n> a|', '> ```\n> a\n> |'],
+  ['a line break in code in an item stays in the code', '- ```\n  a|', '- ```\n  a\n  |'],
+  ['a line break in code in a quoted item', '> - ```\n>   a|', '> - ```\n>   a\n>   |'],
 ]);
 
 check(backspace, [

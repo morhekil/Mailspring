@@ -1,5 +1,5 @@
 ---
-title: Make the quote keys work as in Lettera
+title: Make the keys for quotes and lists work as in Lettera
 status: in-progress
 priority: high
 created_at: 2026-12-22T22:17:18+11:00
@@ -15,7 +15,8 @@ The keys now follow the behaviour that the editor agent observed in the installe
 - `tests/quote-levels.test.ts` checks each key at 24,576 cursor places against a model of the rules. `tests/quote-list-keys.test.ts` covers lists and code.
 - Done: text typed below a quoted list stays outside the item (9257aa1ec), as observed in Lettera.
 - Open: hidden quote markers and navigation (editor agent), the browser regression file and the final full run (QA).
-- For the user to decide: Shift+Enter in a list. In Lettera the new line leaves the list and the quote: `> - a|` becomes `> - a / |` and `- a|` becomes `- a / |`. Here it stays in the item, because lists were to stay as they are.
+- Done: Shift+Enter is a plain line break in lists too, so the new line leaves the list and the quote.
+- In work: a line below an item of a plain list belongs to the item only if it is indented to the item's text (parser agent). The user decided that lists match Lettera too.
 
 ## Limits on testing
 

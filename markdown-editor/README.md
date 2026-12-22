@@ -34,10 +34,9 @@ Use Cmd on a Mac and Ctrl elsewhere.
 | Key | What it does |
 |---|---|
 | Enter in a list | Starts the next item. On an empty item it ends the list, or returns to the outer one. In a quote the line then stays in the quote |
-| Shift+Enter in a list | Starts a new line in the same item |
 | Enter in a quote | Starts a new line at the same level. On a blank quoted line it leaves one quote |
 | `>` at the start of a line | Puts the line one quote deeper at once. It needs no space, and a space typed right after it is left out. In the middle of text and in code it is an ordinary character |
-| Shift+Enter in a quote | Starts a new line outside the quote. The text behind the cursor moves there |
+| Shift+Enter in a quote or list | Starts a new line outside every quote and list. The text behind the cursor moves there. In code it adds a line of code |
 | Backspace at the start of a list item | Removes its marker |
 | Backspace at the start of a quoted line | Takes the line out of one quote if it is deeper than the line above. Otherwise it joins the line above and takes its level |
 | Delete at the end of a line | Joins the next line without its `>` markers. The text takes the level of the cursor's line |
@@ -78,6 +77,20 @@ Then Backspace pressed in front of `Two`, below the two empty lines:
 - **A list inside a quote** follows the list rules. Enter on an empty item removes only its bullet, so the next Enter leaves the quote. A quote inside a list item follows the quote rules, and leaving it stays in the item.
 - **In a code block inside a quote**, Enter always adds a line of code. Close the block with its three backticks to leave it.
 - **Other Markdown programs** can read text directly below a quote as part of it, even without a `>` ([CommonMark calls this laziness](https://spec.commonmark.org/0.31.2/#block-quotes)). The editor and its email do not. That is why Enter leaves an empty line below a quote.
+
+#### How lists continue
+
+A line below a list item belongs to the item only if it starts with spaces, as many as it takes to reach the item's text. That is two spaces below `- ` and three below `1. `. Without them the line is outside the list, in the editor and in the email.
+
+To write a second line in an item, press Shift+Enter and type the spaces:
+
+| In the item | Outside the list |
+|---|---|
+| `- One`<br>`··Two` | `- One`<br>`Two` |
+
+Each `·` stands for a space. In a quoted list the spaces come after the `>`, so type `>` first: `> - One`, then `>   Two`. Only the first space after a typed `>` is left out, so type three.
+
+This matches Lettera. Other Markdown programs can read a line without the spaces as part of the item, so leave a blank line above it if the draft goes to one of them. A draft that you open is never changed.
 
 #### Blank lines
 

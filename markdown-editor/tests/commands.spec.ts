@@ -41,13 +41,34 @@ test('T7.5 Enter counts ordered items up and ends their list too', async ({ page
   expect(await marked(page)).toBe('1. one\n2. two\n\n|');
 });
 
-test('Shift+Enter stays in the item', async ({ page }) => {
-  await start(page, '- one|');
-  await page.keyboard.press('Shift+Enter');
-  await page.keyboard.type('two');
-  expect(await source(page)).toBe('- one\n  two');
-  await expect(body(page).locator('li')).toHaveCount(1);
-});
+for (const [draft, result] of [
+  ['- one|two', '- one\n|two'],
+  ['> - one|two', '> - one\n|two'],
+  ['- > one|two', '- > one\n|two'],
+])
+  test(`Shift+Enter only breaks the line in ${JSON.stringify(draft)}`, async ({ page }) => {
+    await start(page, draft);
+    await page.keyboard.press('Shift+Enter');
+    expect(await marked(page)).toBe(result);
+    await expectFaithful(page);
+    await page.keyboard.press('Backspace');
+    expect(await marked(page)).toBe(draft);
+  });
+
+for (const [draft, typed, result] of [
+  ['- one|', '  two', '- one\n  two'],
+  ['1. one|', '   two', '1. one\n   two'],
+  ['> - one|', '>   two', '> - one\n>   two'],
+])
+  test(`${JSON.stringify(typed)} after Shift+Enter in ${JSON.stringify(draft)} stays in the item`, async ({
+    page,
+  }) => {
+    await start(page, draft);
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type(typed);
+    expect(await source(page)).toBe(result);
+    await expect(body(page).locator('li')).toContainText('two');
+  });
 
 const reply = '> Worried.\n>\n> > Last year.|\n>\n> Can we start?\n\nafter';
 const quotes = (page: Page) => body(page).locator('blockquote');

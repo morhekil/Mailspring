@@ -38,18 +38,22 @@ export const enter: Command = (document, selection) => {
   return insert(from, to, `\n${nextItem(source, item)}`);
 };
 
-/** Starts a new line inside a list item or quoted code. In a quote the line has no markers. */
+/**
+ * Continues a line of code in a quote or list item. Elsewhere a line break is an ordinary character,
+ * so the new line is outside every quote and list.
+ */
 export const lineBreak: Command = (document, selection) => {
+  const { source } = document;
   const { from, to } = ordered(selection);
   const line = quoteLine(document, from);
-  if (line && !line.isInList) {
-    const outside = markersBefore(document.source, line.markers[0].from);
-    const next = line.isInCode ? samePrefix(document.source, line) : outside;
-    return breakLine(selection, line, next);
+  const path = pathTo(document, from);
+  if (!line?.isInCode && !path.some(({ kind }) => kind === 'codeBlock')) {
+    const isAmongMarkers = line && from === to && from < line.textStart;
+    return isAmongMarkers ? insert(line.textStart, line.textStart, '\n') : null;
   }
-  const item = pathTo(document, from).findLast((node) => node.kind === 'listItem');
+  if (line && !line.isInList) return breakLine(selection, line, samePrefix(source, line));
+  const item = path.findLast((node) => node.kind === 'listItem');
   if (!item || from < item.children[0].to) return null;
-  const { source } = document;
   const indent = ' '.repeat(contentStart(item) - item.from);
   return insert(from, to, `\n${prefix(source, item)}${indent}`);
 };
