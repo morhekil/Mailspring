@@ -85,6 +85,17 @@ test('Enter on an empty quoted line leaves one quote at a time', async ({ page }
   await expectFaithful(page);
 });
 
+test('Shift+Enter keeps blank lines and new paragraphs in the quote', async ({ page }) => {
+  await start(page, reply);
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('new');
+  expect(await marked(page)).toBe(reply.replace('|', '\n> > \n> > new|'));
+  await expect(quotes(page)).toHaveCount(2);
+  await expect(quotes(page).last().locator('p')).toHaveCount(2);
+  await expectFaithful(page);
+});
+
 const isMac = process.platform === 'darwin';
 for (const key of isMac ? ['Alt+Backspace', 'Meta+Backspace'] : ['Control+Backspace'])
   for (const [draft, result] of [

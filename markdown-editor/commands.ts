@@ -33,9 +33,11 @@ export const enter: Command = (document, selection) => {
   return insert(from, to, `\n${nextItem(source, item)}`);
 };
 
-/** Starts a new line inside a list item. */
+/** Starts a new line inside a quote or list item. */
 export const lineBreak: Command = (document, selection) => {
   const { from, to } = ordered(selection);
+  const quoted = quotedLine(document, from);
+  if (quoted) return continueQuote(document.source, selection, quoted);
   const item = pathTo(document, from).findLast((node) => node.kind === 'listItem');
   if (!item || from < item.children[0].to) return null;
   const { source } = document;
