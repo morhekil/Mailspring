@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { renderEmail } from '../email.ts';
+import { parse } from '../parser.ts';
+
+const p = '<p style="margin:1em 0">';
+
+function sends(name: string, fixtures: Record<string, string>) {
+  test(name, () => {
+    for (const [source, expected] of Object.entries(fixtures)) {
+      assert.equal(renderEmail(parse(source)), expected, JSON.stringify(source));
+    }
+  });
+}
+
+sends('nothing for a blank draft', { '': '', ' \n\t\n': '' });
+
+sends('paragraphs with a line break at every line ending', {
+  'one\ntwo  \r\n\r\n  three\n': `${p}one<br>\ntwo</p>\n${p}three</p>\n`,
+});
+
+sends('bold, italic and links', {
+  '**a *b*** [**c**](http://e.com/?a=1&b="2" "say \\"hi\\"") [d](mailto:a@example.com)':
+    `${p}<strong>a <em>b</em></strong> ` +
+    '<a href="http://e.com/?a=1&amp;b=%222%22" title="say &quot;hi&quot;"><strong>c</strong></a> ' +
+    '<a href="mailto:a@example.com">d</a></p>\n',
+});
+
+sends('HTML and blocked links as text', {
+  '<img src=x onerror="a"> & [a](javascript:x)': `${p}&lt;img src=x onerror=&quot;a&quot;&gt; &amp; [a](javascript:x)</p>\n`,
+});
