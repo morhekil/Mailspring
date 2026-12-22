@@ -230,8 +230,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     if (isBesideTable(focusNode!, focusOffset)) return leaveTableEdge(shownAt);
     const isCursor = selection.anchor === selection.head;
     // Between two words, a click stays with the one that the browser chose.
-    const isBetweenWords = isCursor && lineEdge(selection.head, false) === selection.head;
-    if (isBetweenWords) return void reveal();
+    if (isCursor && !isAtEdge(selection.head, clicked)) return void reveal();
     const anchor = outsideSyntax(selection.anchor, anchorNode!, isCursor ? clicked : focusNode!);
     const head = outsideSyntax(selection.head, focusNode!, isCursor ? clicked : anchorNode!);
     // Selecting it again would move the cursor from the end of a wrapped line to the next one.
@@ -247,8 +246,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   function outsideSyntax(offset: number, node: Node, other: Node): number {
     let element = node.parentElement!;
     while (element.matches(inlineElements) && !element.contains(other)) {
-      const from = view.offsetAt(element, 0);
-      const to = view.offsetAt(element, element.childNodes.length);
+      const { from, to } = rangeIn(element);
       if (view.isHidden(offset, to)) offset = to;
       else if (view.isHidden(from, offset)) offset = from;
       else break;
@@ -256,6 +254,19 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     }
     return offset;
   }
+
+  /** Whether an offset has text on one side only, in its line or in the cell that was clicked. */
+  function isAtEdge(offset: number, clicked: Node): boolean {
+    const { from, to } = rangeIn(clicked);
+    if (view.isHidden(from, offset) || view.isHidden(offset, to)) return true;
+    return lineEdge(offset, false) !== offset;
+  }
+
+  const rangeIn = (node: Node): Range => ({
+    from: view.offsetAt(node, 0),
+    to: view.offsetAt(node, node.childNodes.length),
+  });
+
   const releases = ['pointerup', 'pointercancel', 'contextmenu'];
   for (const type of releases) window.addEventListener(type, release);
 

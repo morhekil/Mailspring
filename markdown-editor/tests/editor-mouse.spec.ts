@@ -167,6 +167,14 @@ for (const [draft, text, clicked] of [
   });
 }
 
+test('clicking behind the text of a table cell leaves the bold word', async ({ page }) => {
+  const header = '| A wide first column | C |\n|---|---|\n';
+  await mountEditor(page, `${header}| **b** | c |`);
+  const { right, y } = await boxOf(page, 'b');
+  await page.mouse.click(right + 60, y);
+  expect(await marked(page)).toBe(`${header}| **b**| | c |`);
+});
+
 for (const [draft, past] of [
   ['a **two**', -1],
   ['a **two** b', -1],
