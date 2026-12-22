@@ -95,3 +95,28 @@ test('no input reaches the text without the editor', async ({ page }) => {
   await expect(body(page).locator('u, b, i')).toHaveCount(0);
   await expectFaithful(page);
 });
+
+test('the clipboard uses a selection that the browser has not announced yet', async ({ page }) => {
+  await mountEditor(page, 'one **two** three');
+  await select(page, '|one **two** three');
+  const copied = await page.evaluate(() => {
+    const root = document.querySelector('[role=textbox]')!;
+    const give = (type: string, text = '') => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', text);
+      root.dispatchEvent(
+        new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true })
+      );
+      return clipboardData.getData('text/plain');
+    };
+    getSelection()!.selectAllChildren(root);
+    const all = give('copy');
+    getSelection()!.selectAllChildren(root.querySelector('strong')!);
+    const bold = give('cut');
+    getSelection()!.selectAllChildren(root);
+    give('paste', 'new');
+    return [all, bold];
+  });
+  expect(copied).toEqual(['one **two** three', '**two**']);
+  expect(await page.evaluate(() => window.changes)).toEqual(['one  three', 'new']);
+});

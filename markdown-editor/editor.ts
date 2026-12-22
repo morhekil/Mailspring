@@ -157,6 +157,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
 
   /** Puts the selected source on a clipboard, and returns the range it took. */
   function copyTo(data: DataTransfer): Range | null {
+    readSelection();
     if (selection.anchor === selection.head) return null;
     const range = copiedRange(current, rangeOf(selection));
     data.clearData();
@@ -249,7 +250,9 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   });
   root.addEventListener('paste', (event) => {
     event.preventDefault();
-    if (!readOnly) receive(event.clipboardData!, rangeOf(selection));
+    if (readOnly) return;
+    readSelection();
+    receive(event.clipboardData!, rangeOf(selection));
   });
 
   /** Hands files to the host, or puts text in place of a range. */
