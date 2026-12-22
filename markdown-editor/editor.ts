@@ -351,7 +351,6 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   function jump({ key, ctrlKey, metaKey, shiftKey }: KeyboardEvent): boolean {
     const target = jumps[(ctrlKey ? 'Control+' : '') + (metaKey ? 'Meta+' : '') + key];
     if (!target || readOnly) return false;
-    readSelection();
     if (target === 'start') moveTo(0, shiftKey);
     else if (target === 'end') moveTo(current.to, shiftKey);
     else moveToLineEdge(target, shiftKey);
@@ -394,8 +393,10 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
 
   root.addEventListener('keydown', (event) => {
     // The key belongs to the input method. The host must not send the draft on its Enter.
-    if (event.isComposing) event.stopPropagation();
-    if (event.isComposing || event.altKey) return;
+    if (event.isComposing) return event.stopPropagation();
+    // Quick keys arrive before the browser reports the cursor move of the last one.
+    readSelection();
+    if (event.altKey) return;
     if (jump(event)) return event.preventDefault();
     if (!hasCommandKey(event)) return;
     const key = event.key.toLowerCase();
@@ -404,7 +405,6 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     if (key !== 'z' && !isRedo && !command) return;
     event.preventDefault();
     if (readOnly) return;
-    readSelection();
     if (command) apply(command(current, selection));
     else travel(isRedo ? history.redo() : history.undo());
   });

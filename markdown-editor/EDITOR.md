@@ -88,6 +88,7 @@ is taller than in the email, because its fence always shows.
 | Does not scroll to a selection that a script makes | `scrollToCursor` |
 | Measures nothing for a cursor between an element and the line ending behind it | `cursorRect` |
 | Puts the cursor at the start when the focus comes from another field | The `focus` listener |
+| Reports a cursor move only after the next key, if that one is quick | `keydown` reads the selection first |
 | Changes a block's nodes while it composes, and deletes hidden Markdown next to a line that becomes empty | `view.forget` builds the block again |
 | Never reports the end of a composition whose text a script has replaced | `endComposition` |
 | Lays out all blocks of a box again when one of them changes | `view.ts` puts about 100 blocks in a box of their own, a `Group` |
