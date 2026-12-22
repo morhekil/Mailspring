@@ -20,8 +20,9 @@ export interface InlineNode {
 }
 
 interface Bracket {
-  /** Index of the text node holding `[`. */
+  /** Index of the text node holding `[` or `![`. */
   node: number;
+  image: boolean;
   delimiters: number;
 }
 
@@ -41,7 +42,7 @@ interface Delimiter {
   closer?: number;
 }
 
-const plainText = /[^\n\\*_~[\]`<&]+/y;
+const plainText = /[^\n\\*_~[\]`<&!]+/y;
 const delimiterRun = /\*+|_+|~+/y;
 const escape = /\\[!-/:-@[-`{-~]/y;
 const backtickRun = /`+/y;
@@ -92,9 +93,11 @@ class InlineParser {
         return this.parseAutolink();
       case '&':
         return this.parseCharacterReference();
-      case '[':
-        this.brackets.push({ node: this.nodes.length, delimiters: this.delimiters.length });
+      case '!':
+        if (this.text[this.position + 1] === '[') return this.openBracket(2);
         return this.push('text', this.position + 1);
+      case '[':
+        return this.openBracket(1);
       case ']':
         return this.closeBracket();
       default:
@@ -215,6 +218,12 @@ class InlineParser {
     this.forbidEnclosingLink();
   }
 
+  private openBracket(width: 1 | 2) {
+    const node = this.nodes.length;
+    this.brackets.push({ node, image: width === 2, delimiters: this.delimiters.length });
+    this.push('text', this.position + width);
+  }
+
   private closeBracket() {
     const opener = this.brackets.pop();
     const tail = opener && parseLinkTail(this.text, this.position + 1);
@@ -223,7 +232,7 @@ class InlineParser {
     const { from } = this.nodes[opener.node];
     const label = this.nodes.splice(opener.node).slice(1);
     const delimiters = this.delimiters.splice(opener.delimiters);
-    if (!isAllowedUrl(tail.target.href)) {
+    if (opener.image || !isAllowedUrl(tail.target.href)) {
       this.position = from;
       return this.push('text', tail.end);
     }

@@ -134,3 +134,15 @@ parses('decodes character references without changing the source', {
     '[<[> "a" <](http://e.com/?a&amp;b \\"&quot;\\")>] " [b](jav&#x61;script:x) " ' +
     'link(form=inline href=http://e.com)[<[> "c" <](http&#58;//e.com)>]]',
 });
+
+parses('shows images and HTML exactly as typed', {
+  '![a](b) ![*a*](https://e.com/_x_ "t") *c*':
+    'paragraph["![a](b) ![*a*](https://e.com/_x_ \\"t\\") " emphasis[<*> "c" <*>]]',
+  '[![a](http://e.com/i)](http://e.com)':
+    'paragraph[link(form=inline href=http://e.com)[<[> "![a](http://e.com/i)" <](http://e.com)>]]',
+  '![a *b*] !\\[a](http://e.com)':
+    'paragraph["![a " emphasis[<*> "b" <*>] "] !" escape[<\\\\> "["] "a](http://e.com)"]',
+  '<img src=x onerror=alert(1)> <!-- a -->': 'paragraph["<img src=x onerror=alert(1)> <!-- a -->"]',
+  '<div>\n**a**\n</div>':
+    'paragraph["<div>" softBreak"\\n" strong[<**> "a" <**>] softBreak"\\n" "</div>"]',
+});
