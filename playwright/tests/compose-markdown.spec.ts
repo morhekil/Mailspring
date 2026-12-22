@@ -1,4 +1,5 @@
-import { ElectronApplication, expect, Page, test } from '@playwright/test';
+import { ElectronApplication, expect, FrameLocator, Page, test } from '@playwright/test';
+import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -385,12 +386,74 @@ test('Send commits the final Markdown keystroke with pasted and dropped attachme
     const sentTasks = () => mainWindow.evaluate(() => (window as any).markdownSendTasks);
     await expect.poll(sentTasks).toHaveLength(1);
     const [{ saved, sent }] = await sentTasks();
-    expect(saved.body).toContain('<p>The <strong>final</strong> x</p>');
-    expect(sent.draft.body.match(/<p>The <strong>final<\/strong> x<\/p>/g)).toHaveLength(1);
+    expect(saved.body).toContain('<p style="margin:1em 0">The <strong>final</strong> x</p>');
+    expect(
+      sent.draft.body.match(/<p style="margin:1em 0">The <strong>final<\/strong> x<\/p>/g)
+    ).toHaveLength(1);
     expect(sent.draft.body).toContain('synthetic message');
     expect(sent.draft.files.map((file) => file.filename)).toEqual(['Pasted File', 'drop-note.txt']);
     expect(JSON.stringify(sent)).not.toContain('**final**');
     expect(sent.draft).not.toHaveProperty('markdownSource');
+  } finally {
+    await closeComposerWindows(electronApp);
+    await closeApp(electronApp, configDir);
+  }
+});
+
+test('a sent Markdown message keeps the spacing of its preview in the message viewer', async () => {
+  const { replaceMarkdownBody } = require('../../app/src/components/composer-editor/markdown-body');
+  const source =
+    'First paragraph\n\nSecond paragraph\n\n# One\n\n## Two\n\n### Three\n\n- item\n  - nested\n\n' +
+    '1. ordered\n\n> quoted\n>\n> again\n\n```\nfenced\n```\n\n    indented\n\n' +
+    '| a | b |\n| - | - |\n| c | d |\n\nLast paragraph';
+  const dir = prepareTestConfigDir();
+  const db = new Database(path.join(dir, 'edgehill.db'), { fileMustExist: true });
+  const bodyColumn = (db.pragma('table_info(MessageBody)') as any[])[1].name;
+  db.prepare(`UPDATE MessageBody SET ${bodyColumn} = ?`).run(replaceMarkdownBody(source, ''));
+  db.close();
+
+  // In ems, because the viewer and the preview have different base font sizes.
+  const spacing = (frame: FrameLocator, scope: string) =>
+    frame
+      .locator(`${scope} .mailspring-markdown-body`)
+      .first()
+      .evaluate((body) =>
+        Array.from(body.querySelectorAll('p, h1, h2, h3, ul, ol, blockquote, pre, table')).map(
+          (el) => {
+            const style = getComputedStyle(el);
+            const em = (value: string) =>
+              (parseFloat(value) / parseFloat(style.fontSize)).toFixed(2);
+            return [
+              el.tagName,
+              em(style.marginTop),
+              em(style.marginBottom),
+              em(style.marginLeft),
+              style.borderLeftWidth,
+              style.whiteSpace,
+            ].join(' ');
+          }
+        )
+      );
+
+  const { electronApp, mainWindow, configDir } = await launchApp(dir);
+  try {
+    await mainWindow.evaluate(() => AppEnv.config.set('core.composing.markdown', true));
+    await openThread(mainWindow, 0);
+    const viewer = mainWindow.locator('#message-list iframe').first().contentFrame();
+    const paragraphs = viewer.locator('.mailspring-markdown-body > p');
+    await expect(paragraphs).toHaveCount(3);
+    const gap = await paragraphs.nth(1).evaluate((second) => {
+      const first = second.previousElementSibling;
+      return second.getBoundingClientRect().top - first.getBoundingClientRect().bottom;
+    });
+    expect(gap).toBeGreaterThan(10);
+    const sent = await spacing(viewer, '#inbox-html-wrapper');
+
+    await mainWindow.keyboard.press('r');
+    await mainWindow.getByRole('textbox', { name: 'Markdown source' }).fill(source);
+    const preview = mainWindow.frameLocator('iframe[title="Markdown preview"]');
+    await expect(preview.locator('#authored table')).toHaveCount(1);
+    expect(sent).toEqual(await spacing(preview, '#authored'));
   } finally {
     await closeComposerWindows(electronApp);
     await closeApp(electronApp, configDir);
