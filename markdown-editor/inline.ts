@@ -1,42 +1,199 @@
 import type { LeafKind, MarkdownElement } from './parser.ts';
 
-type InlineKind =
-  | Extract<
-      MarkdownElement['kind'],
-      'strong' | 'emphasis' | 'strikethrough' | 'code' | 'link' | 'escape' | 'hardBreak'
-    >
-  | LeafKind;
+type InlineElementKind = Extract<
+  MarkdownElement['kind'],
+  'strong' | 'emphasis' | 'strikethrough' | 'code' | 'link' | 'escape' | 'hardBreak'
+>;
 
 /** A node whose offsets refer to the text of one block, without the line prefixes around it. */
 export interface InlineNode {
-  kind: InlineKind;
+  kind: InlineElementKind | LeafKind;
   from: number;
   to: number;
   children?: InlineNode[];
 }
 
-const plainText = /[^\n]+/y;
+/** One delimiter character. A pair of two adjacent openers and closers makes strong text. */
+interface Delimiter {
+  character: string;
+  /** Index of the character's own text node. */
+  node: number;
+  run: { start: number; length: number };
+  opens: boolean;
+  closes: boolean;
+  /** Index of the matching closer. */
+  closer?: number;
+}
+
+const plainText = /[^\n*_]+/y;
+const delimiterRun = /\*+|_+/y;
 const trailingSpace = /[ \t]+$/;
+const whitespace = /\s/;
+const punctuation = /[\p{P}\p{S}]/u;
 
 export function parseInline(text: string): InlineNode[] {
-  const nodes: InlineNode[] = [];
-  let position = 0;
+  return new InlineParser(text).parse();
+}
 
-  const push = (kind: InlineKind, to: number) => {
-    if (to > position) nodes.push({ kind, from: position, to });
-    position = to;
-  };
+class InlineParser {
+  private text: string;
+  private position = 0;
+  private nodes: InlineNode[] = [];
+  private delimiters: Delimiter[] = [];
 
-  const contentEnd = text.length - (trailingSpace.exec(text)?.[0].length ?? 0);
-  while (position < contentEnd) {
-    if (text[position] === '\n') {
-      push('softBreak', position + 1);
-      continue;
-    }
-    plainText.lastIndex = position;
-    plainText.exec(text);
-    push('text', Math.min(plainText.lastIndex, contentEnd));
+  constructor(text: string) {
+    this.text = text;
   }
-  push('space', text.length);
-  return nodes;
+
+  parse(): InlineNode[] {
+    const contentEnd = this.text.length - (trailingSpace.exec(this.text)?.[0].length ?? 0);
+    while (this.position < contentEnd) this.parseNext(contentEnd);
+    const nodes = nest(this.nodes, this.delimiters);
+    if (contentEnd < this.text.length) {
+      nodes.push({ kind: 'space', from: contentEnd, to: this.text.length });
+    }
+    return nodes;
+  }
+
+  private parseNext(contentEnd: number) {
+    switch (this.text[this.position]) {
+      case '\n':
+        return this.push('softBreak', this.position + 1);
+      case '*':
+      case '_':
+        return this.parseDelimiterRun();
+      default:
+        return this.push('text', Math.min(this.matchEnd(plainText), contentEnd));
+    }
+  }
+
+  private matchEnd(pattern: RegExp): number {
+    pattern.lastIndex = this.position;
+    return pattern.test(this.text) ? pattern.lastIndex : this.position;
+  }
+
+  private push(kind: LeafKind, to: number) {
+    this.nodes.push({ kind, from: this.position, to });
+    this.position = to;
+  }
+
+  private parseDelimiterRun() {
+    const character = this.text[this.position];
+    const end = this.matchEnd(delimiterRun);
+    const { opens, closes } = this.flanking(this.position, end);
+    const run = { start: this.delimiters.length, length: end - this.position };
+    while (this.position < end) {
+      this.delimiters.push({ character, node: this.nodes.length, run, opens, closes });
+      this.push('text', this.position + 1);
+    }
+  }
+
+  /** https://spec.commonmark.org/0.31.2/#left-flanking-delimiter-run */
+  private flanking(from: number, to: number): { opens: boolean; closes: boolean } {
+    const before = characterBefore(this.text, from);
+    const after = characterAfter(this.text, to);
+    const spaceBefore = whitespace.test(before);
+    const spaceAfter = whitespace.test(after);
+    const punctuationBefore = punctuation.test(before);
+    const punctuationAfter = punctuation.test(after);
+    const left = !spaceAfter && (!punctuationAfter || spaceBefore || punctuationBefore);
+    const right = !spaceBefore && (!punctuationBefore || spaceAfter || punctuationAfter);
+    if (this.text[from] !== '_') return { opens: left, closes: right };
+    return {
+      opens: left && (!right || punctuationBefore),
+      closes: right && (!left || punctuationAfter),
+    };
+  }
+}
+
+function characterBefore(text: string, position: number): string {
+  const pair = text.slice(Math.max(0, position - 2), position);
+  return pair.length === 2 && pair.codePointAt(0)! > 0xffff ? pair : pair.slice(-1) || ' ';
+}
+
+function characterAfter(text: string, position: number): string {
+  return position < text.length ? String.fromCodePoint(text.codePointAt(position)!) : ' ';
+}
+
+/**
+ * Matches each closer with the nearest opener that can pair with it. Openers between the two are
+ * dropped, so pairs never cross. `searched` keeps a failed search from being repeated, which
+ * bounds the work on long runs of unmatched delimiters.
+ */
+function pair(delimiters: Delimiter[]) {
+  const openers: number[] = [];
+  const searched = new Map<string, number>();
+  delimiters.forEach((closer, index) => {
+    if (closer.closes) {
+      const search = `${closer.character}${closer.opens}${closer.run.length % 3}`;
+      const floor = searched.get(search) ?? 0;
+      for (let top = openers.length - 1; top >= 0 && openers[top] >= floor; top--) {
+        const opener = delimiters[openers[top]];
+        if (openers[top] < closer.run.start && canPair(opener, closer)) {
+          opener.closer = index;
+          openers.length = top;
+          return;
+        }
+      }
+      searched.set(search, closer.run.start);
+    }
+    if (closer.opens) openers.push(index);
+  });
+}
+
+/** Rules 9 and 10 of https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis */
+function canPair(opener: Delimiter, closer: Delimiter): boolean {
+  if (opener.character !== closer.character) return false;
+  if (!opener.closes && !closer.opens) return true;
+  const [a, b] = [opener.run.length, closer.run.length];
+  return (a + b) % 3 !== 0 || (a % 3 === 0 && b % 3 === 0);
+}
+
+function nest(nodes: InlineNode[], delimiters: Delimiter[]): InlineNode[] {
+  pair(delimiters);
+  const opened = new Map<number, InlineElementKind>();
+  const closed = new Set<number>();
+  const absorbed = new Set<number>();
+  for (let index = delimiters.length - 1; index >= 0; index--) {
+    const opener = delimiters[index];
+    if (opener.closer === undefined) continue;
+    const closer = delimiters[opener.closer];
+    const outer = delimiters[index - 1];
+    if (outer?.run === opener.run && outer.closer === opener.closer + 1) {
+      nodes[outer.node].to = nodes[opener.node].to;
+      nodes[closer.node].to++;
+      absorbed.add(opener.node).add(closer.node + 1);
+      opened.set(outer.node, 'strong');
+      index--;
+    } else {
+      opened.set(opener.node, 'emphasis');
+    }
+    closed.add(closer.node);
+  }
+
+  const root: InlineNode[] = [];
+  const open: { kind: InlineElementKind; children: InlineNode[] }[] = [];
+  let siblings = root;
+  nodes.forEach((node, index) => {
+    if (absorbed.has(index)) return;
+    const kind = opened.get(index);
+    if (kind) {
+      siblings = [{ ...node, kind: 'marker' }];
+      open.push({ kind, children: siblings });
+    } else if (closed.has(index)) {
+      const element = open.pop()!;
+      element.children.push({ ...node, kind: 'marker' });
+      siblings = open.length ? open[open.length - 1].children : root;
+      siblings.push({ ...element, from: element.children[0].from, to: node.to });
+    } else {
+      append(siblings, node);
+    }
+  });
+  return root;
+}
+
+function append(nodes: InlineNode[], node: InlineNode) {
+  const last = nodes[nodes.length - 1];
+  if (last?.kind === 'text' && node.kind === 'text') last.to = node.to;
+  else nodes.push(node);
 }

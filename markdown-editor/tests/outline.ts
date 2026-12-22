@@ -58,7 +58,9 @@ function describe(node: MarkdownNode, source: string): string {
 }
 
 function attributes(node: MarkdownElement): string {
-  const { kind, from, to, children, ...rest } = node;
-  const values = Object.entries(rest).filter(([, value]) => value !== '');
+  const structural = ['kind', 'from', 'to', 'children'];
+  const values = Object.entries(node).filter(
+    ([key, value]) => !structural.includes(key) && value !== ''
+  );
   return values.length ? `(${values.map(([key, value]) => `${key}=${value}`).join(' ')})` : '';
 }
