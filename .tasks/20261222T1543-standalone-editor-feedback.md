@@ -38,7 +38,7 @@ Checks: unit tests for source and parse result, browser tests with real keys inc
 
 ## 3. Gap in the outer quote border (QA)
 
-Oleg's screenshot shows the outer border broken between "Last year they ran over by half an hour." and "Can we start them earlier?" after Enter and Backspace. In headless Chromium the pixels after both keys match the original, so this is not reproduced yet. The existing border check uses static text (`tests/visual-parity.spec.ts:200-208`).
+Oleg's screenshot shows the outer border broken between "Last year they ran over by half an hour." and "Can we start them earlier?" after Enter and Backspace. In headless Chromium the pixels after both keys match the original. The existing border check uses static text (`tests/visual-parity.spec.ts:200-208`).
 
 ## 4. Selecting and copying from a heading (parser and editor agents)
 
@@ -52,6 +52,20 @@ Oleg decided that pressing Enter several times must leave visible space in the e
 - The space matches the height of those lines in the editor.
 - An empty draft stays an empty email.
 - This assumes nothing about how Mailspring adds a signature. That belongs to Stage 3.
+
+## Progress
+
+| Problem | Fixed in | Left |
+|---|---|---|
+| 1. Cursor and new lines | 13922d875, 9a34b56d0 | QA |
+| 2. Quote keys | 6b6392d4a, bb65dec8e, d8ca9ddd9, 10b9a03f3, e6a389d6d | QA |
+| 3. Gap in the quote border | The quote keys, and 9a34b56d0 for empty lines | QA commits `tests/editor-quotes.spec.ts` |
+| 4. Heading selection | 3f92b0f2c, 531ff94ad | QA |
+| 5. Blank lines in the email | 8957ca032, c231af616 | QA |
+
+Enter in a quote caused the gap: it added a line without a `>`, which split the outer quote. With the original source the border was always whole.
+
+QA runs the final regression and the timing tests.
 
 ## Done when
 
