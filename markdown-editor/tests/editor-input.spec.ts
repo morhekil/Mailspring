@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { body, expectFaithful, marked, mountEditor, select, source } from './editor-helpers.ts';
+import {
+  body,
+  expectFaithful,
+  marked,
+  mod,
+  mountEditor,
+  select,
+  source,
+} from './editor-helpers.ts';
 
 test('typing edits the source at the cursor and reports each change at once', async ({ page }) => {
   await mountEditor(page, 'Hello there');
@@ -29,4 +37,61 @@ test('typing into an empty draft starts its first paragraph', async ({ page }) =
   await page.keyboard.type('Hi');
   expect(await source(page)).toBe('Hi');
   expect(await marked(page)).toBe('Hi|');
+});
+
+test('Enter, Backspace and Delete edit the source', async ({ page }) => {
+  await mountEditor(page, 'one,two');
+  await select(page, 'one,|two');
+  await page.keyboard.press('Enter');
+  expect(await marked(page)).toBe('one,\n|two');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  expect(await marked(page)).toBe('one|two');
+  await page.keyboard.press('Delete');
+  expect(await marked(page)).toBe('one|wo');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Backspace');
+  expect(await marked(page)).toBe('one|o');
+  await expectFaithful(page);
+});
+
+test('a word is deleted up to the formatting around it', async ({ page }) => {
+  await mountEditor(page, 'one **two three**');
+  await select(page, 'one **two three|**');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Alt+Backspace' : 'Control+Backspace');
+  expect(await marked(page)).toBe('one **two |**');
+});
+
+test('copy, cut and paste carry the source', async ({ page }) => {
+  await mountEditor(page, 'one **two** three');
+  await select(page, 'on^e **two** t|hree');
+  await page.keyboard.press(`${mod}+c`);
+  expect(await marked(page)).toBe('on^e **two** t|hree');
+  await page.keyboard.press(`${mod}+x`);
+  expect(await marked(page)).toBe('on|hree');
+  await page.keyboard.press(`${mod}+v`);
+  await page.keyboard.press(`${mod}+v`);
+  expect(await marked(page)).toBe('one **two** te **two** t|hree');
+  await expectFaithful(page);
+});
+
+test('dragging a selection moves its source', async ({ page }) => {
+  await mountEditor(page, 'one two\n\nthree');
+  await page.getByText('one').dblclick({ position: { x: 5, y: 10 } });
+  expect(await marked(page)).toBe('^one| two\n\nthree');
+  const box = (await page.getByText('three').boundingBox())!;
+  await page.mouse.down();
+  // Moving at once would start a new selection. macOS needs the button held to drag text.
+  await page.waitForTimeout(250);
+  await page.mouse.move(box.x + 60, box.y + 4, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => marked(page)).toBe(' two\n\nthree^one|');
+});
+
+test('no input reaches the text without the editor', async ({ page }) => {
+  await mountEditor(page, 'one two');
+  await select(page, '^one| two');
+  for (const key of ['u', 'b', 'i']) await page.keyboard.press(`${mod}+${key}`);
+  await expect(body(page).locator('u, b, i')).toHaveCount(0);
+  await expectFaithful(page);
 });
