@@ -19,6 +19,11 @@
   unicode-bidi: plaintext;
 }
 
+/* Chromium then repaints only the blocks that an edit or a cursor move changes. */
+.md-editor > * {
+  isolation: isolate;
+}
+
 .md-editor :is(.md-mark, .md-definition) {
   color: var(--md-dim);
 }
