@@ -60,6 +60,18 @@ test('typing leaves the scroll position alone while the cursor is in view', asyn
   expect(await scrollTop(page)).toBe(before);
 });
 
+test('finishing bold text above another line leaves the scroll position alone', async ({
+  page,
+}) => {
+  const draft = paragraphs(40);
+  await mountInPane(page, draft);
+  await selectRange(page, draft.indexOf('\nParagraph 20'));
+  await page.keyboard.type('**typed*');
+  const before = await scrollTop(page);
+  await page.keyboard.type('*');
+  expect(await scrollTop(page)).toBe(before);
+});
+
 test('coming back from another field shows the cursor again', async ({ page }) => {
   await mountInPane(page, paragraphs(40));
   await page.evaluate(() => document.body.append(document.createElement('input')));

@@ -307,6 +307,9 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     const [, , node, offset] = selectedNodes();
     const range = document.createRange();
     range.setStart(node!, offset);
+    // Chromium measures nothing between an element and the line ending behind it.
+    if (node instanceof Text && !range.getClientRects().length && offset < node.length)
+      range.setEnd(node, offset + 1);
     // An empty line has no text to measure, only the `br` that the cursor stands in front of.
     const line = node!.childNodes[offset] as HTMLElement | undefined;
     return range.getClientRects()[0] ?? (line ?? root).getBoundingClientRect();

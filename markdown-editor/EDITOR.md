@@ -94,6 +94,7 @@ is taller than in the email, because its fence always shows.
 | Scrolls on Home and End on a Mac, and does not move the cursor | `jumps` |
 | Moves the cursor to the next line when the end of a wrapped line is selected again | The editor does not set a selection that is already there |
 | Does not scroll to a selection that a script makes | `scrollToCursor` |
+| Measures nothing for a cursor between an element and the line ending behind it | `cursorRect` |
 | Puts the cursor at the start when the focus comes from another field | The `focus` listener |
 | Changes a block's nodes while it composes, and deletes hidden Markdown next to a line that becomes empty | `view.forget` builds the block again |
 | Never reports the end of a composition whose text a script has replaced | `endComposition` |
