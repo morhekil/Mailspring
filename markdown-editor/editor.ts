@@ -1,5 +1,13 @@
 import { copiedRange, pastedFiles, pastedText } from './clipboard.ts';
-import { backspace, deleteForward, enter, keyCommands, lineBreak } from './commands.ts';
+import {
+  backspace,
+  deleteForward,
+  enter,
+  keyCommands,
+  lineBreak,
+  linePrefix,
+  lineStart,
+} from './commands.ts';
 import { deletedRange } from './deletion.ts';
 import {
   cursorAt,
@@ -15,9 +23,25 @@ import { parse, type MarkdownDocument } from './parser.ts';
 import type { Range, RevealState } from './reveal.ts';
 import { View } from './view.ts';
 
+const isMac = /Mac/.test(navigator.platform);
+
 /** Ctrl+K and other Ctrl keys already edit text on a Mac. */
 const hasCommandKey = ({ metaKey, ctrlKey }: KeyboardEvent) =>
-  metaKey !== ctrlKey && (metaKey || !/Mac/.test(navigator.platform));
+  metaKey !== ctrlKey && (metaKey || !isMac);
+
+/** Keys that go to an edge of the draft, or to the edge of the line in a direction. */
+const jumps: Record<string, 'start' | 'end' | 'backward' | 'forward' | 'left' | 'right'> = {
+  'Meta+ArrowUp': 'start',
+  'Control+Home': 'start',
+  'Meta+ArrowDown': 'end',
+  'Control+End': 'end',
+  // On a Mac, the browser would scroll for these two and leave the cursor behind.
+  Home: 'backward',
+  End: 'forward',
+  'Meta+ArrowLeft': 'left',
+  'Meta+ArrowRight': 'right',
+  ...(isMac && { 'Control+a': 'backward', 'Control+e': 'forward' }),
+};
 
 const selectedNodes = () => {
   const { anchorNode, anchorOffset, focusNode, focusOffset } = document.getSelection()!;
@@ -214,10 +238,57 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     return range;
   }
 
+  /** Handles the keys in `jumps`, and returns whether this was one. */
+  function jump({ key, ctrlKey, metaKey, shiftKey }: KeyboardEvent): boolean {
+    const target = jumps[(ctrlKey ? 'Control+' : '') + (metaKey ? 'Meta+' : '') + key];
+    if (!target || readOnly) return false;
+    readSelection();
+    if (target === 'start') moveTo(0, shiftKey);
+    else if (target === 'end') moveTo(current.to, shiftKey);
+    else moveToLineEdge(target, shiftKey);
+    scrollToCursor();
+    return true;
+  }
+
+  const moveTo = (head: number, extend: boolean) =>
+    select({ anchor: extend ? selection.anchor : head, head });
+
+  function moveToLineEdge(direction: string, extend: boolean) {
+    const before = selection.head;
+    document.getSelection()!.modify(extend ? 'extend' : 'move', direction, 'lineboundary');
+    const [, , node, offset] = selectedNodes();
+    const reached = view.offsetAt(node!, offset);
+    const head = lineEdge(reached, reached === before && /backward|left/.test(direction));
+    // Selecting it again would move the cursor from the end of a wrapped line to the next one.
+    if (head === reached) readSelection();
+    else moveTo(head, extend);
+  }
+
+  /**
+   * The edge of a line's text, if only hidden syntax separates it from an offset. Repeating the key
+   * at the start of the text goes on to the list or quote marker in front of it.
+   */
+  function lineEdge(offset: number, isRepeated: boolean): number {
+    const { source } = current;
+    const start = lineStart(source, offset);
+    const prefix = linePrefix(current, start);
+    const textStart = prefix.at(-1)?.to ?? start;
+    if (isRepeated && offset <= textStart) {
+      const marker = prefix.findLast(({ kind, from }) => kind !== 'indent' && from < offset);
+      return marker?.from ?? offset;
+    }
+    // Text typed after the backslash of a hard break would undo the break.
+    const end = offset + source.slice(offset).search(/\\?[\r\n]|$/);
+    if (offset < end && view.isHidden(offset, end)) return end;
+    return textStart < offset && view.isHidden(textStart, offset) ? textStart : offset;
+  }
+
   root.addEventListener('keydown', (event) => {
     // The key belongs to the input method. The host must not send the draft on its Enter.
     if (event.isComposing) event.stopPropagation();
-    if (event.isComposing || event.altKey || !hasCommandKey(event)) return;
+    if (event.isComposing || event.altKey) return;
+    if (jump(event)) return event.preventDefault();
+    if (!hasCommandKey(event)) return;
     const key = event.key.toLowerCase();
     const isRedo = key === 'z' ? event.shiftKey : key === 'y' && event.ctrlKey;
     const command = event.shiftKey ? undefined : keyCommands[key];

@@ -91,6 +91,16 @@ export class View {
     return best ?? after ?? before ?? [this.root, 0];
   }
 
+  /** Whether nothing between two offsets of a line shows. */
+  isHidden(from: number, to: number): boolean {
+    const hides = (node: LayoutNode): boolean =>
+      isText(node)
+        ? node.from >= to || node.from + node.text.length <= from
+        : !this.isShown(node) || node.children.every(hides);
+    const block = this.blockAt(from);
+    return !block || hides(block);
+  }
+
   private blockAt = (offset: number) => this.blocks.findLast(({ from }) => from <= offset);
 
   private isShown({ className, dom }: LayoutElement): boolean {

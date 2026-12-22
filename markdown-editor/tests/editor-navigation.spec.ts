@@ -1,0 +1,142 @@
+import { expect, test, type Page } from '@playwright/test';
+import { marked, mountEditor, select, selectRange, shown, source } from './editor-helpers.ts';
+
+const isMac = process.platform === 'darwin';
+const lineKeys = [['Home', 'End'], ...(isMac ? [['Meta+ArrowLeft', 'Meta+ArrowRight']] : [])];
+const [documentStart, documentEnd] = isMac
+  ? ['Meta+ArrowUp', 'Meta+ArrowDown']
+  : ['Control+Home', 'Control+End'];
+
+/** Mounts a draft in a pane that scrolls, where a Mac uses Home and End for scrolling. */
+async function mountInPane(page: Page, draft: string) {
+  await mountEditor(page, `${draft}\n\n${'after\n\n'.repeat(40)}`);
+  await page
+    .locator('#host')
+    .evaluate((host: HTMLElement) => (host.style.cssText = 'height:200px;overflow-y:auto'));
+}
+
+const press = async (page: Page, key: string) => {
+  await page.keyboard.press(key);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+};
+
+/** The first line of the draft with the selection marked in it. */
+const line = async (page: Page) => (await marked(page)).split('\n\nafter')[0];
+
+for (const [home, end] of lineKeys) {
+  for (const [draft, atStart, atEnd] of [
+    ['one t|wo', '|one two', 'one two|'],
+    ['- one t|wo', '- |one two', '- one two|'],
+    // The line ends in syntax that is hidden until the cursor touches it.
+    ['one| **two**', '|one **two**', 'one **two**|'],
+    [
+      '**one** t|wo [l](https://a.test)',
+      '|**one** two [l](https://a.test)',
+      '**one** two [l](https://a.test)|',
+    ],
+    ['- **one** t|wo ~~x~~', '- |**one** two ~~x~~', '- **one** two ~~x~~|'],
+    ['one\nt|wo\nthree', 'one\n|two\nthree', 'one\ntwo|\nthree'],
+    ['# T|wo #', '|# Two #', '# Two #|'],
+    ['> on|e', '> |one', '> one|'],
+  ]) {
+    test(`${home} and ${end} in ${JSON.stringify(draft)}`, async ({ page }) => {
+      await mountInPane(page, draft.replace('|', ''));
+      await select(page, draft);
+      await press(page, end);
+      expect(await line(page)).toBe(atEnd);
+      await press(page, end);
+      expect(await line(page)).toBe(atEnd);
+      await select(page, draft);
+      await press(page, home);
+      expect(await line(page)).toBe(atStart);
+    });
+  }
+
+  test(`${home} again reaches the marker in front of the text`, async ({ page }) => {
+    await mountInPane(page, '> - one');
+    await select(page, '> - on|e');
+    expect(await shown(page)).not.toContain('-');
+    const stops = [];
+    for (let i = 0; i < 4; i++) {
+      await press(page, home);
+      stops.push(await line(page));
+    }
+    expect(stops).toEqual(['> - |one', '> |- one', '|> - one', '|> - one']);
+    expect(await shown(page)).toContain('>');
+  });
+
+  test(`Shift extends the selection with ${home} and ${end}`, async ({ page }) => {
+    await mountInPane(page, 'one two **three**');
+    await select(page, 'one |two **three**');
+    await press(page, `Shift+${end}`);
+    expect(await line(page)).toBe('one ^two **three**|');
+    await mountInPane(page, '**one** two three');
+    await select(page, '**one** two| three');
+    await press(page, `Shift+${home}`);
+    expect(await line(page)).toBe('|**one** two^ three');
+  });
+
+  test(`${home} and ${end} stay on a line that is wrapped`, async ({ page }) => {
+    const text = 'word '.repeat(60).trim();
+    await mountInPane(page, text);
+    await page.locator('#host').evaluate((host: HTMLElement) => (host.style.width = '300px'));
+    await selectRange(page, 150);
+    await press(page, home);
+    const start = (await line(page)).indexOf('|');
+    await press(page, home);
+    expect((await line(page)).indexOf('|')).toBe(start);
+    await selectRange(page, 150);
+    await press(page, end);
+    const stop = (await line(page)).indexOf('|');
+    expect(start).toBeGreaterThan(0);
+    expect(start).toBeLessThan(150);
+    expect(stop).toBeGreaterThan(150);
+    expect(stop - start).toBeLessThan(60);
+  });
+}
+
+test('Ctrl+A and Ctrl+E go to the edges of the line on a Mac', async ({ page }) => {
+  test.skip(!isMac, 'Ctrl+A selects everything elsewhere');
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' })
+  );
+  await mountEditor(page, '- one **two**');
+  await select(page, '- on|e **two**');
+  await press(page, 'Control+e');
+  expect(await marked(page)).toBe('- one **two**|');
+  await press(page, 'Control+a');
+  expect(await marked(page)).toBe('- |one **two**');
+  await press(page, 'Control+a');
+  expect(await marked(page)).toBe('|- one **two**');
+});
+
+test('End stays in front of the backslash of a hard break', async ({ page }) => {
+  await mountEditor(page, 'one **two**\\\nthree');
+  await select(page, 'on|e **two**\\\nthree');
+  await press(page, 'End');
+  await page.keyboard.type('x');
+  expect(await source(page)).toBe('one **two**x\\\nthree');
+});
+
+test('keys for the start and the end of the draft collapse a selection', async ({ page }) => {
+  await mountEditor(page, 'one two');
+  await select(page, 'one ^two|');
+  await press(page, documentEnd);
+  expect(await marked(page)).toBe('one two|');
+  await select(page, '|one^ two');
+  await press(page, documentStart);
+  expect(await marked(page)).toBe('|one two');
+});
+
+test('keys for the start and the end of the draft pass hidden syntax', async ({ page }) => {
+  const draft = '- one\n\ntwo\n\n**three**';
+  await mountEditor(page, draft);
+  await select(page, '- one\n\nt|wo\n\n**three**');
+  await press(page, documentEnd);
+  expect(await marked(page)).toBe(`${draft}|`);
+  await press(page, documentStart);
+  expect(await marked(page)).toBe(`|${draft}`);
+  await press(page, `Shift+${documentEnd}`);
+  await page.keyboard.type('x');
+  expect(await source(page)).toBe('x');
+});
