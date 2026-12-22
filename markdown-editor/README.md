@@ -62,6 +62,14 @@ Use Cmd on a Mac and Ctrl elsewhere.
 
 [Typora](https://support.typora.io/Markdown-Reference/#blockquotes) and [CodeMirror](https://github.com/codemirror/lang-markdown/blob/main/src/commands.ts) also add the `>` for you. CodeMirror leaves a quote only after two empty quoted lines. Here one is enough, as in a list.
 
+#### Blank lines
+
+The editor always shows the blank lines you type, wherever the cursor is, and the email keeps them at the same height.
+
+- **One blank line between two blocks** is the normal gap between them. Each further one adds an empty line.
+- **At the start or end of a draft or quote**, every blank line adds an empty line, including the first.
+- **An empty draft** gives an empty email.
+
 ### Copy, cut and paste
 
 The clipboard holds Markdown as plain text, never as formatted text.
@@ -78,7 +86,7 @@ The clipboard holds Markdown as plain text, never as formatted text.
 
 These differences are known. The email matches what Mailspring's current composer sends in each case.
 
-- **Spaces and tabs.** The editor shows runs of them as you typed them. In the email they collapse to one space, except in code. The **Blank lines and tabs** draft shows this.
+- **Spaces and tabs.** The editor shows runs of them as you typed them. In the email they collapse to one space, except in code. The **Blank lines and tabs** draft shows this. Blank lines look the same in both.
 - **Hebrew, Arabic and other right-to-left text.** The editor aligns each line, quote border and list by its own text. The email does not state a direction, so mail programs that assume left-to-right align these lines to the left and can put the final full stop on the wrong side. Quote borders in the email are always on the left. The **Languages and emoji** draft shows this.
 - **Link colour.** On a light background the editor uses a darker blue than Mailspring's message view, whose links are too faint to edit comfortably. Each mail program picks its own colour.
 
