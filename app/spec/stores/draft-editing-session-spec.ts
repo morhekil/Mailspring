@@ -412,6 +412,23 @@ describe('Markdown draft recovery', () => {
     expect(reopen()).toBe(null);
   });
 
+  it('sends one separator before the signature of a Markdown forward', () => {
+    const signatureAndQuote =
+      '<signature id="initial">---<br>Team</signature><div class="gmail_quote"><br>Forward</div>';
+    const generated = '\n        <br/>\n        <br/>' + signatureAndQuote;
+    const forwarded = replaceMarkdownBody('GambleGrip works :)\n\n', generated);
+    session.setMarkdownSource('GambleGrip works :)\n\n', forwarded);
+
+    const [authored] = splitMarkdownBody(forwarded);
+    expect(SendDraftTask.forSending(session.draft()).draft.body).toBe(
+      authored + '<br>' + signatureAndQuote
+    );
+    expect(session.draft().body).toBe(forwarded);
+    expect(SendDraftTask.forSending(new Message({ body: 'Hello' + generated })).draft.body).toBe(
+      'Hello\n        <br>\n        <br>' + signatureAndQuote
+    );
+  });
+
   it('sends the current HTML unchanged when a signature or quote has changed outside the session', async () => {
     session.setMarkdownSource(source, body);
     await session.changes.commit();
