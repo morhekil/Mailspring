@@ -206,3 +206,86 @@ test('a spelling correction is one edit that can be undone', async ({ page }) =>
   expect(await marked(page)).toBe('a **tx|eh** cat');
   await expectFaithful(page);
 });
+
+/** Things that reach the editor from outside while text is being composed. */
+const interruptions: Record<string, (page: Page) => Promise<unknown>> = {
+  paste: (page) =>
+    body(page).evaluate((root) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', 'x');
+      root.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }));
+    }),
+  'paste a file': (page) =>
+    body(page).evaluate((root) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([''], 'a.txt'));
+      root.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }));
+    }),
+  drop: (page) =>
+    body(page).evaluate((root) => {
+      const end = document.createRange();
+      end.selectNodeContents(root);
+      const { right, top } = [...end.getClientRects()].at(-1)!;
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData('text/plain', 'x');
+      root.dispatchEvent(
+        new DragEvent('drop', { clientX: right, clientY: top + 5, dataTransfer, cancelable: true })
+      );
+    }),
+  undo: (page) =>
+    body(page).evaluate((root) =>
+      root.dispatchEvent(
+        new InputEvent('beforeinput', { inputType: 'historyUndo', cancelable: true })
+      )
+    ),
+  focusEnd: (page) => page.evaluate(() => window.editor.focusEnd()),
+};
+
+for (const [name, reported, result] of [
+  ['paste', ['a **boにld** b', 'a **boにxld** b'], 'a **boにx|ld** b'],
+  ['paste a file', ['a **boにld** b'], 'a **boに|ld** b'],
+  ['drop', ['a **boにld** b', 'a **boにld** bx'], 'a **boにld** bx|'],
+  ['undo', ['a **boにld** b', 'a **bold** b'], 'a **bo|ld** b'],
+  ['focusEnd', ['a **boにld** b'], 'a **boにld** b|'],
+] as const) {
+  test(`${name} while composing keeps the composed text once`, async ({ page }) => {
+    await mountEditor(page, 'a **bold** b');
+    await select(page, 'a **bo|ld** b');
+    const ime = await inputMethod(page);
+    await ime.compose('に');
+    await interruptions[name](page);
+    expect(await changes(page)).toEqual(reported);
+    expect(await marked(page)).toBe(result);
+    await expectFaithful(page);
+    await page.keyboard.type('z');
+    expect(await marked(page)).toBe(result.replace('|', 'z|'));
+  });
+}
+
+test('replacing the draft while composing drops the composed text and reports nothing', async ({
+  page,
+}) => {
+  await mountEditor(page, 'a **bold** b');
+  await select(page, 'a **bo|ld** b');
+  const ime = await inputMethod(page);
+  await ime.compose('に');
+  await page.evaluate(() => window.editor.replaceDocument('a **bold** b'));
+  expect(await body(page).innerText(), 'the same text leaves the composition open').toContain('に');
+  await page.evaluate(() => window.editor.replaceDocument('new **text**'));
+  expect(await changes(page)).toEqual([]);
+  await expectFaithful(page);
+  await page.keyboard.type('z');
+  expect(await marked(page)).toBe('new **z|text**');
+});
+
+test('locking the draft while composing keeps the composed text', async ({ page }) => {
+  await mountEditor(page, 'a **bold** b');
+  await select(page, 'a **bo|ld** b');
+  const ime = await inputMethod(page);
+  await ime.compose('に');
+  await page.evaluate(() => window.editor.setReadOnly(false));
+  expect(await changes(page), 'an editable draft is not disturbed').toEqual([]);
+  await page.evaluate(() => window.editor.setReadOnly(true));
+  expect(await changes(page)).toEqual(['a **boにld** b']);
+  await expectFaithful(page);
+});

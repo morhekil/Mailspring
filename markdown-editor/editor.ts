@@ -109,6 +109,20 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   /** The range that an input method is replacing. */
   let composition: Range | null = null;
 
+  /**
+   * Makes the browser stop composing, because it writes to the page until then. The composed text
+   * stays, as it does before a click, unless the draft that it belongs to goes away.
+   */
+  function endComposition(isKept = true) {
+    if (!composition) return;
+    if (!isKept) {
+      view.forget(composition.from);
+      composition = null;
+    }
+    root.blur();
+    root.focus({ preventScroll: true });
+  }
+
   /** Where the page shows `selection`, which is only close if an end is in hidden text. */
   let shownAt = selectedNodes();
 
@@ -261,6 +275,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
 
   /** Puts the selected source on a clipboard, and returns the range it took. */
   function copyTo(data: DataTransfer): Range | null {
+    endComposition();
     readSelection();
     if (selection.anchor === selection.head) return null;
     const range = copiedRange(current, rangeOf(selection));
@@ -336,7 +351,8 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   root.addEventListener('beforeinput', (event) => {
     if (!event.cancelable) return;
     event.preventDefault();
-    if (readOnly || composition) return;
+    if (readOnly) return;
+    endComposition();
     readSelection();
     if (event.inputType === 'historyUndo') travel(history.undo());
     else if (event.inputType === 'historyRedo') travel(history.redo());
@@ -387,7 +403,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     composition = null;
     // Chromium has changed this block, and removes its hidden syntax when a line becomes empty.
     view.forget(replaced.from);
-    if (data && !readOnly) return apply(replacement(replaced, data));
+    if (data) return apply(replacement(replaced, data));
     view.render(current);
     select(selection);
   });
@@ -403,6 +419,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   root.addEventListener('paste', (event) => {
     event.preventDefault();
     if (readOnly) return;
+    endComposition();
     readSelection();
     receive(event.clipboardData!, rangeOf(selection));
   });
@@ -425,6 +442,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   root.addEventListener('drop', (event) => {
     event.preventDefault();
     if (readOnly) return;
+    endComposition();
     const point = document.caretPositionFromPoint(event.clientX, event.clientY);
     if (!point || !root.contains(point.offsetNode)) return;
     const at = view.offsetAt(point.offsetNode, point.offset);
@@ -462,11 +480,14 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     getDocument: () => current,
     focus: () => root.focus(),
     focusEnd() {
+      endComposition();
       root.focus();
       select(cursorAt(current.to));
       scrollToCursor();
     },
     setReadOnly(value) {
+      if (value === readOnly) return;
+      endComposition();
       readOnly = value;
       root.contentEditable = String(!readOnly);
       reveal();
@@ -476,6 +497,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     },
     replaceDocument(source) {
       if (source === current.source) return;
+      endComposition(false);
       history = new History();
       current = parse(source);
       view.render(current);
