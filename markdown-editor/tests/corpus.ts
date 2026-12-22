@@ -96,9 +96,45 @@ export const differentFromCurrent: Record<string, { source: string; html: string
     source: '`a\n   b`',
     html: '<p style="margin:1em 0"><code>a b</code></p>\n',
   },
-  'a heading or list marker wins over a table': {
+  'a heading marker wins over a table': {
     source: '# a|b\n-|-',
     html: '<h1 style="margin:.67em 0">a|b</h1>\n<p style="margin:1em 0">-|-</p>\n',
+  },
+  'a list marker wins over a table': {
+    source: '- a|b\n-|-',
+    html: '<ul style="margin:1em 0">\n<li>a|b<br>\n-|-</li>\n</ul>\n',
+  },
+  'a quote marker wins over a table': {
+    source: '> a|b\n-|-',
+    html:
+      '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
+      '<p style="margin:1em 0">a|b<br>\n-|-</p>\n</blockquote>\n',
+  },
+  'a fence wins over a table': {
+    source: '~~~ a|b\n-|-',
+    html: '<pre style="margin:1em 0;white-space:pre-wrap"><code class="language-a|b">-|-</code></pre>\n',
+  },
+  'an indented line after a definition is text': {
+    source: '[a]: http://e.com\n    b',
+    html: '<p style="margin:1em 0">b</p>\n',
+  },
+  'a no-break space cannot separate a label from its destination': {
+    source: '[a]:\u00a0http://e.com',
+    html: '<p style="margin:1em 0">[a]:\u00a0http://e.com</p>\n',
+  },
+  'a tab ends a destination even after a backslash': {
+    source: '[a]: http://e.com\\\tb',
+    html: '<p style="margin:1em 0">[a]: http://e.com\\\tb</p>\n',
+  },
+  'spaces on the last line of an unclosed fence are kept': {
+    source: '```\n  ',
+    html: '<pre style="margin:1em 0;white-space:pre-wrap"><code>  </code></pre>\n',
+  },
+  'empty code in a tight list starts on its own line of HTML': {
+    source: '- a\n  ```',
+    html:
+      '<ul style="margin:1em 0">\n<li>a\n' +
+      '<pre style="margin:1em 0;white-space:pre-wrap"><code></code></pre>\n</li>\n</ul>\n',
   },
   'text after a definition continues its quote, as after any other text': {
     source: '> [a]: http://e.com\nb',

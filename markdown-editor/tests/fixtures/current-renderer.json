@@ -46,6 +46,14 @@
     "&check;": "<p style=\"margin:1em 0\">✓</p>\n",
     "`a\n   b`": "<p style=\"margin:1em 0\"><code>a    b</code></p>\n",
     "# a|b\n-|-": "<table>\n<thead>\n<tr>\n<th># a</th>\n<th>b</th>\n</tr>\n</thead>\n</table>\n",
+    "- a|b\n-|-": "<table>\n<thead>\n<tr>\n<th>- a</th>\n<th>b</th>\n</tr>\n</thead>\n</table>\n",
+    "> a|b\n-|-": "<table>\n<thead>\n<tr>\n<th>&gt; a</th>\n<th>b</th>\n</tr>\n</thead>\n</table>\n",
+    "~~~ a|b\n-|-": "<table>\n<thead>\n<tr>\n<th>~~~ a</th>\n<th>b</th>\n</tr>\n</thead>\n</table>\n",
+    "[a]: http://e.com\n    b": "<pre style=\"margin:1em 0;white-space:pre-wrap\"><code>b\n</code></pre>\n",
+    "[a]: http://e.com": "",
+    "[a]: http://e.com\\\tb": "",
+    "```\n  ": "<pre style=\"margin:1em 0;white-space:pre-wrap\"><code></code></pre>\n",
+    "- a\n  ```": "<ul style=\"margin:1em 0\">\n<li>a<pre style=\"margin:1em 0;white-space:pre-wrap\"><code></code></pre>\n</li>\n</ul>\n",
     "> [a]: http://e.com\nb": "<blockquote style=\"margin:0;padding:0 0 0 1em;border-left:2px solid #ccc\"></blockquote>\n<p style=\"margin:1em 0\">b</p>\n",
     "-\n\n\n- a": "<ul style=\"margin:1em 0\">\n<li></li>\n</ul>\n<ul style=\"margin:1em 0\">\n<li>a</li>\n</ul>\n"
   }

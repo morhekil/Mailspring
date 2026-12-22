@@ -72,15 +72,20 @@ took 0.5 ms.
 output are in [tests/corpus.ts](tests/corpus.ts):
 
 - Single line endings become `<br>`. This is decision D1 in the plan.
-- Images and blocked links stay as typed. The current renderer sends an image with an absolute
+- Images and blocked links stay as typed, including any formatting in the label. The current renderer sends an image with an absolute
   address as `!` and a link.
 - Links never nest, and a link without a destination is text.
 - An address in angle brackets shows as typed, without decoding `%C3%A9`.
 - Entity names outside HTML 4 stay literal.
 - Inline code drops the indentation of its continuation lines.
-- A heading or list marker wins over a table header on the same line.
-- Text on the line after a definition in a quote continues the quote.
+- A heading, list, quote or fence marker wins over a table header on the same line.
+- The line after a link definition continues that paragraph. An indented line or a lone `*` there is
+  text, and unmarked text stays in the quote or list item.
+- A no-break space (Option+Space on a Mac) between `[label]:` and the address makes the definition
+  text. So does a backslash and a tab after the address.
 - Two blank lines after an empty list item do not split the list.
+- Two differences do not show: spaces on the last line of an unclosed fence are kept, and empty code
+  in a list item starts on a new line of HTML.
 
 After changing a source in the corpus, freeze it again with
 `node tests/freeze-current-renderer.ts`. That script needs the app's dependencies. The tests do not.
