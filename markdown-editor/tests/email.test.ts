@@ -29,3 +29,5 @@ sends('bold, italic and links', {
 sends('HTML and blocked links as text', {
   '<img src=x onerror="a"> & [a](javascript:x)': `${p}&lt;img src=x onerror=&quot;a&quot;&gt; &amp; [a](javascript:x)</p>\n`,
 });
+
+sends('strikethrough', { '~~a~~ ~b~': `${p}<s>a</s> ~b~</p>\n` });

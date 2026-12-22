@@ -24,6 +24,8 @@ export function renderEmail(document: MarkdownDocument): string {
         return `<strong>${content(node.children)}</strong>`;
       case 'emphasis':
         return `<em>${content(node.children)}</em>`;
+      case 'strikethrough':
+        return `<s>${content(node.children)}</s>`;
       case 'link': {
         const title = node.title && ` title="${escapeHtml(node.title)}"`;
         return `<a href="${escapeHtml(node.href)}"${title}>${content(node.children)}</a>`;

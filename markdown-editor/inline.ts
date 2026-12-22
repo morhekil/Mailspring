@@ -23,11 +23,15 @@ interface Bracket {
   delimiters: number;
 }
 
-/** One delimiter character. A pair of two adjacent openers and closers makes strong text. */
+/**
+ * One `*` or `_`, or two `~`. Two adjacent openers paired with two adjacent closers make strong
+ * text.
+ */
 interface Delimiter {
   character: string;
-  /** Index of the character's own text node. */
+  /** Index of the delimiter's own text node. */
   node: number;
+  /** `start` is the index of the run's first delimiter. */
   run: { start: number; length: number };
   opens: boolean;
   closes: boolean;
@@ -35,8 +39,8 @@ interface Delimiter {
   closer?: number;
 }
 
-const plainText = /[^\n*_[\]]+/y;
-const delimiterRun = /\*+|_+/y;
+const plainText = /[^\n*_~[\]]+/y;
+const delimiterRun = /\*+|_+|~+/y;
 const trailingSpace = /[ \t]+$/;
 const whitespace = /\s/;
 const punctuation = /[\p{P}\p{S}]/u;
@@ -72,6 +76,7 @@ class InlineParser {
         return this.push('softBreak', this.position + 1);
       case '*':
       case '_':
+      case '~':
         return this.parseDelimiterRun();
       case '[':
         this.brackets.push({ node: this.nodes.length, delimiters: this.delimiters.length });
@@ -126,11 +131,16 @@ class InlineParser {
     const character = this.text[this.position];
     const end = this.matchEnd(delimiterRun);
     const { opens, closes } = this.flanking(this.position, end);
+    const width = character === '~' ? 2 : 1;
     const run = { start: this.delimiters.length, length: end - this.position };
-    while (this.position < end) {
+    const spare = run.length % width;
+    // The odd tilde stays outside the struck text.
+    if (spare && !(closes && !opens)) this.push('text', this.position + spare);
+    while (this.position + width <= end) {
       this.delimiters.push({ character, node: this.nodes.length, run, opens, closes });
-      this.push('text', this.position + 1);
+      this.push('text', this.position + width);
     }
+    if (this.position < end) this.push('text', end);
   }
 
   /** https://spec.commonmark.org/0.31.2/#left-flanking-delimiter-run */
@@ -189,7 +199,7 @@ function pair(delimiters: Delimiter[]) {
 /** Rules 9 and 10 of https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis */
 function canPair(opener: Delimiter, closer: Delimiter): boolean {
   if (opener.character !== closer.character) return false;
-  if (!opener.closes && !closer.opens) return true;
+  if (opener.character === '~' || (!opener.closes && !closer.opens)) return true;
   const [a, b] = [opener.run.length, closer.run.length];
   return (a + b) % 3 !== 0 || (a % 3 === 0 && b % 3 === 0);
 }
@@ -204,7 +214,9 @@ function nest(nodes: InlineNode[], delimiters: Delimiter[]): InlineNode[] {
     if (opener.closer === undefined) continue;
     const closer = delimiters[opener.closer];
     const outer = delimiters[index - 1];
-    if (outer?.run === opener.run && outer.closer === opener.closer + 1) {
+    if (opener.character === '~') {
+      opened.set(opener.node, 'strikethrough');
+    } else if (outer?.run === opener.run && outer.closer === opener.closer + 1) {
       nodes[outer.node].to = nodes[opener.node].to;
       nodes[closer.node].to++;
       absorbed.add(opener.node).add(closer.node + 1);

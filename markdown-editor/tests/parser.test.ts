@@ -73,3 +73,10 @@ parses('leaves unfinished links as text', {
     'paragraph["[a] (http://e.com) [b](http://e.com \\"t)"]',
   'a] [b *c*': 'paragraph["a] [b " emphasis[<*> "c" <*>]]',
 });
+
+parses('strikes text between double tildes only', {
+  '~~a **b**~~ ~c~ ~~d~':
+    'paragraph[strikethrough[<~~> "a " strong[<**> "b" <**>] <~~>] " ~c~ ~~d~"]',
+  'x ~~~a~~~ b': 'paragraph["x ~" strikethrough[<~~> "a" <~~>] "~ b"]',
+  'a ~~*b~~ c*': 'paragraph["a " strikethrough[<~~> "*b" <~~>] " c*"]',
+});
