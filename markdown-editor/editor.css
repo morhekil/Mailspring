@@ -19,8 +19,18 @@
   unicode-bidi: plaintext;
 }
 
-/* Chromium then repaints only the blocks that an edit or a cursor move changes. */
-.md-editor > * {
+/* Chromium then lays out only the group, and repaints only the blocks, that a change is in. */
+.md-editor .md-group {
+  position: relative;
+}
+
+/* Keeps the first margin inside, below any blank lines that the draft starts with. */
+.md-editor .md-group:first-child::before {
+  content: '';
+  display: table;
+}
+
+.md-editor .md-group > * {
   isolation: isolate;
 }
 

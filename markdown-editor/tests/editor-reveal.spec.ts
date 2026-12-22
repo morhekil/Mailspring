@@ -12,7 +12,9 @@ import {
 /** The visible text of each block. */
 const lines = (page: Page) =>
   body(page).evaluate((root) =>
-    Array.from(root.children as HTMLCollectionOf<HTMLElement>, (block) => block.innerText.trim())
+    Array.from(root.querySelectorAll<HTMLElement>('.md-group > *'), (block) =>
+      block.innerText.trim()
+    )
   );
 
 test('T3.19 markers show where the cursor is and hide when it leaves', async ({ page }) => {

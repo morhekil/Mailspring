@@ -12,17 +12,32 @@ import { isRevealed, type RevealState } from './reveal.ts';
 
 type Position = [node: Node, offset: number];
 
+/**
+ * Neighbouring blocks in a positioned box of their own. After a change Chromium lays out the box
+ * it is in, and not every block and blank line of the draft.
+ */
+interface Group {
+  dom: HTMLElement;
+  /** How many blocks it holds. */
+  size: number;
+}
+
+const groupSize = 100;
+
 /** Keeps an element's DOM equal to a layout and maps between source offsets and DOM positions. */
 export class View {
   private root: HTMLElement;
   private blocks: LayoutElement[] = [];
   /** What `blocks` shows, unless the browser has changed the DOM. */
   private document: MarkdownDocument | null = null;
+  private groups: Group[];
   private revealable = new WeakMap<LayoutElement, LayoutElement[]>();
   private revealed = new Set<HTMLElement>();
 
   constructor(root: HTMLElement) {
     this.root = root;
+    this.groups = [{ dom: createGroup(), size: 0 }];
+    root.append(this.groups[0].dom);
   }
 
   render(document: MarkdownDocument) {
@@ -31,7 +46,45 @@ export class View {
       ? relayout(document, { document: this.document, blocks })
       : layout(document);
     this.document = document;
-    patch(this.root, blocks, this.blocks);
+    this.regroup(blocks, this.blocks);
+  }
+
+  /**
+   * Updates the groups that hold a changed block. Only the first group may start with a blank line,
+   * because the space above one depends on the block in front of it.
+   */
+  private regroup(before: LayoutElement[], after: LayoutElement[]) {
+    const { groups } = this;
+    const { start, end } = commonEnds(before, after);
+    const changedTo = before.length - end;
+    let first = 0;
+    let from = 0;
+    while (first < groups.length - 1 && from + groups[first].size <= start)
+      from += groups[first++].size;
+    if (first && from === start && isBlank(after[start])) from -= groups[--first].size;
+    let last = first;
+    let to = from + groups[first].size;
+    while (to < changedTo) to += groups[++last].size;
+
+    // The blocks after the change stay in the last group, and all others go to the first one.
+    let staying = last > first ? to - changedTo : 0;
+    const newTo = after.length - (before.length - to);
+    while (staying && isBlank(after[newTo - staying])) staying--;
+    for (const { dom } of before.slice(from + groups[first].size, to - staying)) dom!.remove();
+    const blocks = after.slice(from, newTo - staying);
+    patch(groups[first].dom, before.slice(from, from + groups[first].size), blocks);
+
+    const parts = split(blocks);
+    const updated = parts.map((part, i) => {
+      const group = { dom: i ? createGroup() : groups[first].dom, size: part.length };
+      if (i) group.dom.append(...part.map(({ dom }) => dom!));
+      return group;
+    });
+    groups[first].dom.after(...updated.slice(1).map(({ dom }) => dom));
+    if (last > first) updated.push({ dom: groups[last].dom, size: staying });
+    const kept = updated.filter(({ size }) => size);
+    for (const { dom } of groups.splice(first, last - first + 1, ...kept))
+      if (!kept.some((group) => group.dom === dom)) dom.remove();
   }
 
   /** Makes the next render rebuild the block at an offset, because the browser changed its DOM. */
@@ -155,6 +208,23 @@ function collectRevealable(node: LayoutNode, found: LayoutElement[]) {
   for (const child of node.children) collectRevealable(child, found);
 }
 
+function createGroup(): HTMLElement {
+  const dom = document.createElement('div');
+  dom.className = 'md-group';
+  return dom;
+}
+
+/** Shares out blocks among groups, once there are far more than one should hold. */
+function split(blocks: LayoutElement[]): LayoutElement[][] {
+  const parts: LayoutElement[][] = [[]];
+  for (const block of blocks) {
+    const isFull = blocks.length > 2 * groupSize && parts[parts.length - 1].length >= groupSize;
+    if (isFull && !isBlank(block)) parts.push([]);
+    parts[parts.length - 1].push(block);
+  }
+  return parts;
+}
+
 const childIndex = (node: Node) => Array.prototype.indexOf.call(node.parentNode!.childNodes, node);
 
 /**
@@ -162,6 +232,19 @@ const childIndex = (node: Node) => Array.prototype.indexOf.call(node.parentNode!
  * keeps the browser's spelling marks and the selection inside them.
  */
 function patch(parent: Node, before: LayoutNode[], after: LayoutNode[]) {
+  const { start, end } = commonEnds(before, after);
+  const removed = before.slice(start, before.length - end);
+  const next = end ? before[before.length - end].dom! : null;
+  for (const [i, node] of after.slice(start, after.length - end).entries()) {
+    const old = removed[i];
+    if (!old) parent.insertBefore(create(node), next);
+    else if (!update(old, node)) parent.replaceChild(create(node), old.dom!);
+  }
+  for (const old of removed.slice(after.length - end - start)) old.dom!.remove();
+}
+
+/** Counts the identical nodes at both ends and takes over their DOM. */
+function commonEnds(before: LayoutNode[], after: LayoutNode[]): { start: number; end: number } {
   const shared = Math.min(before.length, after.length);
   let start = 0;
   while (start < shared && adopt(before[start], after[start])) start++;
@@ -171,14 +254,7 @@ function patch(parent: Node, before: LayoutNode[], after: LayoutNode[]) {
     adopt(before[before.length - 1 - end], after[after.length - 1 - end])
   )
     end++;
-  const removed = before.slice(start, before.length - end);
-  const next = end ? before[before.length - end].dom! : null;
-  for (const [i, node] of after.slice(start, after.length - end).entries()) {
-    const old = removed[i];
-    if (!old) parent.insertBefore(create(node), next);
-    else if (!update(old, node)) parent.replaceChild(create(node), old.dom!);
-  }
-  for (const old of removed.slice(after.length - end - start)) old.dom!.remove();
+  return { start, end };
 }
 
 /** Takes over the DOM of an identical node. */

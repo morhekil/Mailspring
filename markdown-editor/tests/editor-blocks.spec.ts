@@ -50,7 +50,7 @@ test('each block is drawn with its native element and without its syntax', async
   expect(await visible('h1')).toEqual(['Setext']);
   expect(await visible('ul > li > ul > li')).toEqual(['nested']);
   expect(await visible('ol > li')).toEqual(['seven', 'eight']);
-  expect(await visible(':scope > blockquote > p')).toEqual(['quoted\nline']);
+  expect(await visible('.md-group > blockquote > p')).toEqual(['quoted\nline']);
   expect(await visible('blockquote > blockquote > p')).toEqual(['deeper']);
   expect(await visible('pre')).toEqual(['let a = 1;\n\nlet b;', 'indented\n  more']);
   expect(await visible('th')).toEqual(['North', 'South']);
