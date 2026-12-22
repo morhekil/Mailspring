@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { backspace, deleteForward, enter, lineBreak } from '../commands.ts';
+import { backspace, deleteForward, enter, keyCommands, lineBreak } from '../commands.ts';
 import type { Command } from '../edits.ts';
+import { renderEmail } from '../email.ts';
 import { parse } from '../parser.ts';
 
 /** Runs a command on a source with `|` at the cursor and `^` at the other end of a selection. */
@@ -97,3 +98,60 @@ check(deleteForward, [
   ['Delete within a line is ordinary', '- |ab', 'nothing'],
   ['Delete at the end is ordinary', '- a|', 'nothing'],
 ]);
+
+const indent = keyCommands[']'];
+const outdent = keyCommands['['];
+
+check(indent, [
+  ['indents an item under the one above', '- a\n- b|', '- a\n  - b|'],
+  ['indents to the width of a number', '1. a\n2. b|', '1. a\n   1. b|'],
+  ['indents to the width of a tab', '-\ta\n- b|', '-\ta\n    - b|'],
+  ['joins the nested list above', '- a\n  1. x\n- b|', '- a\n  1. x\n  2. b|'],
+  [
+    'takes nested items and paragraphs along',
+    '- a\n- b|\n  - c\n\n  d',
+    '- a\n  - b|\n    - c\n\n    d',
+  ],
+  [
+    'takes nested items along when the number shrinks',
+    '9. a\n10. b|\n    - c',
+    '9. a\n   1. b|\n      - c',
+  ],
+  ['indents inside a quote', '> - a\n> - b|', '> - a\n>   - b|'],
+  ['indents each selected item once', '- a\n- ^b\n- c|', '- a\n  - ^b\n  - c|'],
+  ['numbers the selected items', '1. a\n2. ^b\n3. c|\n4. d', '1. a\n   1. ^b\n   2. c|\n4. d'],
+  [
+    'leaves an item that the selection only reaches the start of',
+    '- a\n- ^b\n|- c',
+    '- a\n  - ^b\n|- c',
+  ],
+  ['cannot indent the first item', '- a|\n- b', 'nothing'],
+  ['cannot indent text outside a list', 'a|', 'nothing'],
+]);
+
+check(outdent, [
+  ['outdents a nested item', '- a\n  - b|', '- a\n- b|'],
+  ['takes the marker of the outer list', '1. a\n   - b|', '1. a\n2. b|'],
+  [
+    'takes nested items along when the number grows',
+    '9. a\n   - b|\n     - c',
+    '9. a\n10. b|\n    - c',
+  ],
+  ['keeps later items in a list', '1. a\n   1. b|\n   2. c', '1. a\n2. b|\n   1. c'],
+  ['outdents inside a quote', '> - a\n>   - b|', '> - a\n> - b|'],
+  ['outdents each selected item once', '- a\n  - ^b\n  - c|', '- a\n- ^b\n- c|'],
+  ['cannot outdent the outermost list', '- a|', 'nothing'],
+  ['cannot outdent an item that shares a line with its parent', '- - a|', 'nothing'],
+]);
+
+test('indenting and outdenting keep the items that the mail shows', () => {
+  const items = (source: string) => renderEmail(parse(source)).match(/<li/g)!.length;
+  const source = '1. a\n2. b\n   1. c\n   2. d\n      - e\n3. f\n\n   g\n4. h';
+  for (const command of [indent, outdent])
+    for (let offset = 0; offset <= source.length; offset++) {
+      const edit = command(parse(source), { anchor: offset, head: offset });
+      if (!edit) continue;
+      const result = source.slice(0, edit.from) + edit.text + source.slice(edit.to);
+      assert.equal(items(result), 7, JSON.stringify(result));
+    }
+});

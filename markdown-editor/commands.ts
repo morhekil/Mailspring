@@ -64,6 +64,168 @@ export const deleteForward: Command = (document, { head }) => {
   return next.length ? insert(head, next.at(-1)!.to, '') : null;
 };
 
+/** Keys that work with Cmd on a Mac and Ctrl elsewhere. */
+export const keyCommands: Record<string, Command> = {
+  ']': (document, selection) => moveItems(document, selection, nestUnderPrevious),
+  '[': (document, selection) => moveItems(document, selection, liftOutOfParent),
+};
+
+/** An item with its neighbours. `parent` is the item whose nested list holds it. */
+interface PlacedItem {
+  item: ListItem;
+  siblings: ListItem[];
+  index: number;
+  parent: ListItem | null;
+  quotes: number;
+}
+
+/** Where a run of items goes: the first marker, and the column it starts in. */
+interface Destination {
+  marker: string;
+  column: number;
+}
+
+type Move = (source: string, first: PlacedItem) => Destination | null;
+
+const nestUnderPrevious: Move = (source, { item, siblings, index }) => {
+  const previous = siblings[index - 1];
+  if (!previous) return null;
+  const nested = previous.children.findLast((node) => 'children' in node);
+  if (nested?.kind === 'list') {
+    const items = nested.children.filter((node) => node.kind === 'listItem');
+    return { marker: nextMarker(source, items.at(-1)!), column: column(source, items[0].from) };
+  }
+  // A list after text has to start at 1, or its number counts as text.
+  const marker = markerOf(source, item).replace(/\d+/, '1');
+  const space = previous.children[1]?.kind === 'indent' ? 0 : 1;
+  return { marker, column: column(source, contentStart(previous)) + space };
+};
+
+const liftOutOfParent: Move = (source, { parent }) =>
+  parent && { marker: nextMarker(source, parent), column: column(source, parent.from) };
+
+function moveItems(document: MarkdownDocument, selection: Selection, move: Move): Edit | null {
+  const { source } = document;
+  const changes: Change[] = [];
+  const touched = touchedItems(document, selection);
+  let marker = '';
+  let target: Destination | null = null;
+  touched.forEach((placed, i) => {
+    const { siblings, index, parent } = placed;
+    if (index === 0 || touched[i - 1]?.item !== siblings[index - 1]) {
+      target = move(source, placed);
+      marker = target?.marker ?? '';
+    } else marker = increment(marker);
+    if (!target) return;
+    changes.push(...shiftItem(source, placed, marker, target.column));
+
+    const next = siblings[index + 1];
+    const leavesNextBehind = move === liftOutOfParent && next && touched[i + 1]?.item !== next;
+    if (parent && leavesNextBehind)
+      changes.push({
+        from: next.children[0].from,
+        to: next.children[0].to,
+        text: markerOf(source, next).replace(/\d+/, '1'),
+      });
+  });
+  return combine(source, changes, selection);
+}
+
+/** Moves an item and everything in it to a column. */
+function shiftItem(
+  source: string,
+  { item, quotes }: PlacedItem,
+  marker: string,
+  target: number
+): Change[] {
+  const [oldMarker] = item.children;
+  const distance = target - column(source, item.from);
+  const growth = marker.length - (oldMarker.to - oldMarker.from);
+  const outer = new RegExp(`^(?:[ \\t]*>){0,${quotes}}`);
+  const changes: Change[] = [];
+  const end = contentEnd(source, item);
+  for (let start = lineStart(source, item.from); start < end; ) {
+    const [line] = source.slice(start).match(/^.*(?:\r\n|\r|\n)?/)!;
+    const from = start + line.match(outer)![0].length;
+    const to = from + source.slice(from, start + line.length).match(/^[ \t]*/)![0].length;
+    const isFirst = start <= item.from;
+    if (isFirst && to !== item.from) return [];
+    const width = column(source, to) - column(source, from) + distance + (isFirst ? 0 : growth);
+    if (source.slice(to, start + line.length).trim())
+      changes.push({ from, to, text: ' '.repeat(Math.max(width, 0)) });
+    if (isFirst) changes.push({ from: oldMarker.from, to: oldMarker.to, text: marker });
+    start += line.length;
+  }
+  return changes;
+}
+
+/** The items whose own lines the selection reaches, leaving out items inside another of them. */
+function touchedItems(document: MarkdownDocument, selection: Selection): PlacedItem[] {
+  const { source } = document;
+  const { from, to } = ordered(selection);
+  const touched: PlacedItem[] = [];
+  const visit = (nodes: MarkdownNode[], parent: ListItem | null, quotes: number) => {
+    for (const node of nodes) {
+      if (!('children' in node) || node.from > to || node.to < from) continue;
+      if (node.kind === 'blockquote') visit(node.children, null, quotes + 1);
+      if (node.kind !== 'list') continue;
+      const siblings = node.children.filter((child) => child.kind === 'listItem');
+      for (const [index, item] of siblings.entries()) {
+        const nested = item.children.find(({ kind }) => kind === 'list' || kind === 'blockquote');
+        const start = lineStart(source, item.from);
+        const end = nested ? lineAbove(source, nested.from) : contentEnd(source, item);
+        const reaches = from === to ? from >= start : to > start;
+        if (reaches && from <= Math.max(end, contentStart(item)))
+          touched.push({ item, siblings, index, parent, quotes });
+        else visit(item.children, item, quotes);
+      }
+    }
+  };
+  visit(document.children, null, 0);
+  return touched;
+}
+
+/** Counts columns with a tab stop every four, as Markdown indentation does. */
+function column(source: string, offset: number): number {
+  let count = 0;
+  for (const character of source.slice(lineStart(source, offset), offset))
+    count += character === '\t' ? 4 - (count % 4) : 1;
+  return count;
+}
+
+interface Change {
+  from: number;
+  to: number;
+  text: string;
+}
+
+/** Joins changes, given in source order, into one edit that keeps the selection on its text. */
+function combine(source: string, changes: Change[], selection: Selection): Edit | null {
+  const real = changes.filter(({ from, to, text }) => source.slice(from, to) !== text);
+  if (!real.length) return null;
+  const { from } = real[0];
+  const { to } = real.at(-1)!;
+  let text = '';
+  let position = from;
+  for (const change of real) {
+    text += source.slice(position, change.from) + change.text;
+    position = change.to;
+  }
+  const moved = (offset: number) =>
+    real.reduce((result, change) => {
+      if (change.to <= offset) return result + change.text.length - (change.to - change.from);
+      return change.from < offset
+        ? result - (offset - change.from) + Math.min(offset - change.from, change.text.length)
+        : result;
+    }, offset);
+  return {
+    from,
+    to,
+    text,
+    selection: { anchor: moved(selection.anchor), head: moved(selection.head) },
+  };
+}
+
 const codeIndent = 4;
 
 const startsQuote = (marker: MarkdownLeaf) => (node: MarkdownElement) =>
@@ -103,9 +265,15 @@ function nextItem(source: string, item: ListItem): string {
   return prefix(source, item) + nextMarker(source, item) + space;
 }
 
-function nextMarker(source: string, { children: [marker], number }: ListItem): string {
-  return source.slice(marker.from, marker.to).replace(/\d+/, String(number + 1));
+function nextMarker(source: string, item: ListItem): string {
+  return markerOf(source, item).replace(/\d+/, String(item.number + 1));
 }
+
+function markerOf(source: string, { children: [marker] }: ListItem): string {
+  return source.slice(marker.from, marker.to);
+}
+
+const increment = (marker: string) => marker.replace(/\d+/, (number) => String(+number + 1));
 
 /** What precedes an item's marker on its line, with the markers of outer items blanked out. */
 function prefix(source: string, item: ListItem): string {
@@ -122,8 +290,9 @@ function contentEnd(source: string, { from, to }: MarkdownNode): number {
 }
 
 function lineStart(source: string, offset: number): number {
-  const before = source.slice(0, Math.max(offset, 0));
-  return Math.max(before.lastIndexOf('\n'), before.lastIndexOf('\r')) + 1;
+  let start = Math.max(offset, 0);
+  while (start > 0 && source[start - 1] !== '\n' && source[start - 1] !== '\r') start--;
+  return start;
 }
 
 function lineAbove(source: string, start: number): number {
