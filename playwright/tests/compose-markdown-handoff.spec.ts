@@ -1,7 +1,8 @@
-import { expect, Page, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import Database from 'better-sqlite3';
 import path from 'path';
 import { closeApp, closeComposerWindows, launchApp, openThread } from '../helpers';
+import { markdownEditor, sessionSource, setSource, waitForPopout } from '../markdown-helpers';
 
 test('returning from a pop-out refreshes equivalent Markdown without overwriting unsaved text', async () => {
   const { electronApp, mainWindow, configDir } = await launchApp();
@@ -11,38 +12,28 @@ test('returning from a pop-out refreshes equivalent Markdown without overwriting
     );
     await openThread(mainWindow, 0);
     await mainWindow.keyboard.press('r');
-    const inlineSource = mainWindow.getByRole('textbox', { name: 'Markdown source' });
-    await inlineSource.fill('**draft**');
+    await expect(markdownEditor(mainWindow)).toBeVisible();
+    await setSource(mainWindow, '**draft**');
     await mainWindow.locator('.show-popout').click();
 
-    let popout: Page;
-    await expect
-      .poll(async () => {
-        for (const page of electronApp.windows()) {
-          if (page !== mainWindow && (await page.locator('.composer-inner-wrap').count())) {
-            popout = page;
-            return true;
-          }
-        }
-        return false;
-      })
-      .toBe(true);
-    const source = '__draft__\n';
-    const popoutSource = popout!.getByRole('textbox', { name: 'Markdown source' });
-    await expect(popoutSource).toHaveValue('**draft**');
-    await popoutSource.fill(source);
-    const saved = await popout!.evaluate(async () => {
+    const popout = await waitForPopout(electronApp, mainWindow);
+    // Different Markdown with the same HTML as `**draft**`.
+    const source = '__draft__';
+    await expect(markdownEditor(popout)).toBeVisible();
+    expect(await sessionSource(popout)).toBe('**draft**');
+    await setSource(popout, source);
+    const saved = await popout.evaluate(async () => {
       const app = window as any;
       const { headerMessageId } = app.AppEnv.getWindowProps();
       const session = await app.$m.DraftStore.sessionForClientId(headerMessageId);
       await session.changes.commit();
       return session.draft().toJSON();
     });
-    const closed = popout!.waitForEvent('close', { timeout: 10_000 });
-    await popout!
+    const closed = popout.waitForEvent('close', { timeout: 10_000 });
+    await popout
       .evaluate(() => (window as any).AppEnv.close())
       .catch((error) => {
-        if (!popout!.isClosed()) throw error;
+        if (!popout.isClosed()) throw error;
       });
     await closed;
 
@@ -87,12 +78,19 @@ test('returning from a pop-out refreshes equivalent Markdown without overwriting
         return { previousBody, source: session.markdownSource };
       }, saved);
     expect(await deliver()).toEqual({ previousBody: saved.body, source });
-    await expect(inlineSource).toHaveValue(source);
+    const inline = markdownEditor(mainWindow);
+    await expect(inline).toContainText('__draft__');
 
-    const unsaved = '**draft**\n\n';
-    await inlineSource.fill(unsaved);
+    // Undo must not bring back the text from before the refresh.
+    await inline.focus();
+    await inline.press('Meta+z');
+    expect(await sessionSource(mainWindow)).toBe(source);
+
+    const unsaved = '**draft**';
+    await setSource(mainWindow, unsaved);
     expect(await deliver()).toEqual({ previousBody: saved.body, source: unsaved });
-    await expect(inlineSource).toHaveValue(unsaved);
+    expect(await sessionSource(mainWindow)).toBe(unsaved);
+    await expect(inline).toContainText('**draft**');
   } finally {
     await closeComposerWindows(electronApp);
     await closeApp(electronApp, configDir);

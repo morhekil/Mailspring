@@ -225,9 +225,12 @@ class Builder {
     line: LayoutNode[],
     from: number
   ): LayoutElement {
-    const bullet = element('span', 'md-bullet', from, []);
+    const marker = node.children[0];
+    const ordered = /[.)]/.test(this.source[marker.to - 1]);
+    const classes = ordered ? 'md-bullet' : 'md-bullet md-bullet-unordered';
+    const bullet = element('span', classes, from, []);
     bullet.style = `counter-set:list-item ${node.number}`;
-    bullet.reveal = { ...range(node.children[0]), cursorOnly: true };
+    bullet.reveal = { ...range(marker), cursorOnly: true };
     const blocks = this.blocks(node.children, line);
     if (!node.children.some((child) => 'children' in child)) blocks[0].className = 'md-line';
     return element('li', '', from, [bullet, ...blocks]);
@@ -259,6 +262,19 @@ class Builder {
     const inTable = parent.kind === 'tableRow' || parent.kind === 'tableCell';
     const reveal = inTable ? this.table : revealRange(parent);
     if (reveal && parent === this.openCode) reveal.to = parent.to;
+    // Chromium skips trailing empty lines on Up unless the last one has a caret stop.
+    const lastCodeBreak =
+      parent.kind === 'codeBlock' && parent.children.at(-1)?.kind === 'marker'
+        ? parent.children.findLastIndex(({ kind }) => kind === 'newline')
+        : -1;
+    const beforeLastCodeBreak =
+      lastCodeBreak > 0
+        ? parent.children.findLast(
+            ({ kind }, i) => i < lastCodeBreak && kind !== 'quoteMarker' && kind !== 'indent'
+          )
+        : undefined;
+    const blankCodeBreak =
+      beforeLastCodeBreak?.kind === 'newline' ? parent.children[lastCodeBreak] : undefined;
     const nodes: LayoutNode[] = [];
     for (const node of parent.children) {
       switch (node.kind) {
@@ -274,7 +290,8 @@ class Builder {
           break;
         case 'softBreak':
         case 'newline':
-          nodes.push(...this.lineBreak(node));
+          if (node === blankCodeBreak) nodes.push(filler(node.from), this.hidden(node));
+          else nodes.push(...this.lineBreak(node));
           break;
         case 'tableCell': {
           const isHeader = parent.kind === 'tableRow' && parent.header;

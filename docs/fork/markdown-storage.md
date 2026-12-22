@@ -38,6 +38,14 @@ A signature update saves the existing source with the new signed HTML. A replace
 
 A From change flushes pending source before the new account receives its copy. Removing the old account row leaves the record intact. Undo Send, unscheduling and delivery failure retain it for editing. Discard, closing a pristine popout and confirmed delivery remove it.
 
+## Saved HTML from an earlier renderer
+
+The record format does not depend on the renderer. A record whose checksum matches the body loads its source, and the body stays as saved until the text changes. Each edit reuses the editor's parsed document to render the outgoing HTML.
+
+The open session also keeps, in memory only, the source and authored HTML it loaded. When the source returns to that text, the session reuses that HTML and keeps the current signature and quote. Another window saving different source replaces this pair. Nothing about it is written to the profile.
+
+On 2026-12-22, `npm test -- --spec-file-pattern='draft-editing-session'` passed 20 specs, five of them on this behaviour. Send is checked up to the body of the send task.
+
 ## Application checks
 
 On the storage patch ending at `6bd8a61bc`, a temporary Node harness loaded the real DraftEditingSession, Message and SyncbackDraftTask. It replaced the app's window and queue dependencies, then passed the serialized save task to the stock engine on loopback. After one background pass, an engine restart and another pass, a fresh Node process loaded the Message row and MessageBody under the same test profile. It recovered the exact source, including indentation, blank lines, trailing spaces, Unicode and the final newline. The draft body matched the rendered HTML including the signature and quote. The serialized save task omitted the private source. This exercised a process restart independently of the desktop UI.

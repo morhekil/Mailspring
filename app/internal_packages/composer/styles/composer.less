@@ -2,6 +2,7 @@
 @import 'ui-variables';
 @import 'ui-mixins';
 @import 'buttons';
+@import (inline) '../../../../markdown-editor/editor.css';
 
 @compose-width: 800px;
 @compose-min-height: 70px;
@@ -11,85 +12,78 @@
 
 // Basic Rich Editor
 
-// Source, preview and toolbar read as one framed editor.
 .composer-editor-markdown {
   margin: 8px 22px;
   min-width: 0;
   border: 1px solid @border-color-divider;
   border-radius: @border-radius-base;
   overflow: hidden;
-  // Source and preview sit side by side, and stack once a column would be under 300px.
-  display: flex;
-  flex-wrap: wrap;
-
-  textarea,
-  iframe {
-    flex: 1 1 300px;
-    min-width: 0;
-  }
-
-  textarea {
-    box-sizing: border-box;
-    font-family: @font-family-monospace;
-    resize: vertical;
-    padding: 8px;
-    border: none;
-    box-shadow: none;
-    background: transparent;
-  }
-
-  // Stretches to the height of the source beside it; 16em is its height when stacked.
-  // The shadows draw the divider on whichever edge meets the source: the other one
-  // falls outside the frame and is clipped.
-  iframe {
-    min-height: 16em;
-    border: none;
-    box-shadow:
-      -1px 0 @border-color-divider,
-      0 -1px @border-color-divider;
-  }
 
   &:focus-within {
     border-color: @text-color-link;
   }
 
-  textarea:focus,
+  .md-editor {
+    // The scroll region sets `none` while it scrolls. Inheriting it would restyle the whole draft,
+    // about 47 ms in a 150 KB one, and send clicks to what is behind the editor.
+    pointer-events: auto;
+    min-height: @compose-min-height;
+    padding: 5px 8px;
+    font-family: 'Nylas-Pro', 'Helvetica', 'Lucidia Grande', sans-serif;
+
+    // The message viewer uses browser defaults for these elements.
+    :is(h1, h2, h3, h4, h5, h6) {
+      color: inherit;
+      font-family: inherit;
+      font-size: revert;
+      font-weight: bold;
+      line-height: inherit;
+    }
+
+    :is(pre, code) {
+      font-family: monospace;
+    }
+
+    table:not(.md-on) {
+      border-collapse: revert;
+      border-spacing: revert;
+
+      :is(td, th) {
+        padding: 1px;
+      }
+    }
+  }
+
+  body.platform-win32 & .md-editor {
+    font-family: system-ui;
+
+    strong {
+      font-weight: @font-weight-semi-bold;
+    }
+  }
+
+  .md-editor:focus,
   iframe:focus {
     outline: none;
   }
 
-  button:focus-visible {
+  iframe {
+    display: block;
+    border: 0;
+  }
+
+  .composer-markdown-suffix {
+    width: calc(100% - 16px);
+    max-height: 24em;
+    height: 0;
+    margin: 0 8px;
+    font-size: 14.5px;
+  }
+
+  .md-editor:focus-visible,
+  iframe:focus-visible {
     outline: 2px solid @text-color-link;
     outline-offset: -2px;
-  }
-}
-
-.composer-editor-markdown-toolbar {
-  order: 1;
-  flex: 0 0 100%;
-  display: flex;
-  justify-content: flex-end;
-  border-top: 1px solid @border-color-divider;
-  background: @background-off-primary;
-
-  button {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 10px;
-    border: none;
-    background: none;
-    font-size: 12px;
-    cursor: pointer;
-    color: rgb(from color-mix(in srgb, @btn-default-text-color 88%, @component-active-color) r g b / 70%);
-
-    &:hover {
-      color: rgb(from color-mix(in srgb, @btn-default-text-color 88%, @component-active-color) r g b / 95%);
-    }
-
-    &[aria-pressed='true'] {
-      color: @component-active-color;
-    }
   }
 }
 

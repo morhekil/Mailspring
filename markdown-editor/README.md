@@ -2,7 +2,7 @@
 
 A standalone inline Markdown editor. You write in one pane and see the formatting in place. Moving the cursor into formatted text shows its Markdown. The text you typed is the document, character for character.
 
-It runs in a browser without Mailspring, Electron, an account or a build step, and has no runtime dependencies. Mailspring does not use it yet.
+The playground runs in a browser without Mailspring, Electron, an account or a build step. Mailspring's Markdown composer uses the same editor, parser and email renderer. The shared modules have no third-party runtime dependencies.
 
 ## Try it
 
@@ -25,6 +25,7 @@ Edits to the source files appear when you reload the page. Restart the server af
 - **Check spelling** and **Read-only** set the flags a mail composer would set.
 - The inspector shows the exact source, the email as Mailspring's message view styles it, and the email HTML. Clicking its tabs leaves your selection alone.
 - **Host** simulates another window saving the draft, and lists the edits, files and send requests that the editor passes on. Files you paste or drop appear under the message.
+- A drag that starts in the margin beside the text selects from the start of that line, or from its right end in right-to-left text. A click there puts the cursor on the line, and a click below the text puts it at the end of the draft.
 - **Simulate send** and Cmd/Ctrl+Enter record a send request. Nothing is sent.
 
 ### Keys
@@ -92,6 +93,8 @@ Each `·` stands for a space. In a quoted list the spaces come after the `>`, so
 
 This matches Lettera. Other Markdown programs can read a line without the spaces as part of the item, so leave a blank line above it if the draft goes to one of them. A draft that you open is never changed.
 
+In a code block inside an item, Enter and Shift+Enter add a line of code and indent it for you, also on an empty line of a block that is not closed yet. Close the block with its three backticks to leave it with Enter.
+
 #### Blank lines
 
 Every blank line is as high as a line of text, in the editor and in the email. That includes the first one and the last one, and it does not matter where the cursor is.
@@ -114,7 +117,7 @@ The clipboard holds Markdown as plain text, never as formatted text.
 
 ### Where the email looks different
 
-These differences are known. The email matches what Mailspring's current composer sends in each case.
+These differences are known. The email matches what Mailspring's Markdown composer sends in each case.
 
 - **Spaces and tabs.** The editor shows runs of them as you typed them. In the email they collapse to one space, except in code. The **Blank lines and tabs** draft shows this. Blank lines look the same in both.
 - **Hebrew, Arabic and other right-to-left text.** The editor aligns each line, quote border and list by its own text. The email does not state a direction, so mail programs that assume left-to-right align these lines to the left and can put the final full stop on the wrong side. Quote borders in the email are always on the left. The **Languages and emoji** draft shows this.
@@ -148,6 +151,6 @@ Browser tests of the editor use `/harness.html`, a bare page that provides `wind
 | `playground/` | | The page around the editor. Uses the public APIs only |
 | `server.ts` | | Serves this directory and strips types from TypeScript files |
 
-[EDITOR.md](EDITOR.md) describes what a page that embeds the editor can rely on, how an edit works, and the files behind `mount`. [PARSER.md](PARSER.md) describes the supported Markdown, the document tree, and where the email differs from Mailspring's current renderer.
+[EDITOR.md](EDITOR.md) describes what a page that embeds the editor can rely on, how an edit works, and the files behind `mount`. [PARSER.md](PARSER.md) describes the supported Markdown, the document tree, and where the email differs from the historical Mailspring renderer.
 
 Node and the browser both run the TypeScript files directly. Import files with their `.ts` extension, use `import type` for types, and avoid syntax that needs compiling, such as enums and parameter properties.

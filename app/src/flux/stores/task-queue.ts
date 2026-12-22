@@ -3,6 +3,8 @@ import MailspringStore from 'mailspring-store';
 import { Rx } from 'mailspring-exports';
 import { Task } from '../tasks/task';
 import DatabaseStore from './database-store';
+import * as Actions from '../actions';
+import { localized } from '../../intl';
 
 // TaskQueue is constructed as a module-level side effect below (`export default
 // new TaskQueue()`), and its constructor calls `Rx.Observable.fromQuery`, which
@@ -57,7 +59,11 @@ class TaskQueue extends MailspringStore {
   _completed: Task[] = [];
   _currentSequentialId = Date.now();
 
-  _waitingForLocal: Array<{ task: Task; resolve: (arg: any) => void }> = [];
+  _waitingForLocal: Array<{
+    task: Task;
+    resolve: (arg: any) => void;
+    reject?: (error: Error) => void;
+  }> = [];
   _waitingForRemote: Array<{ task: Task; resolve: (arg: any) => void }> = [];
 
   constructor() {
@@ -65,6 +71,13 @@ class TaskQueue extends MailspringStore {
     Rx.Observable.fromQuery(DatabaseStore.findAll<Task>(Task)).subscribe(
       this._onQueueChangedDebounced
     );
+    this.listenTo(Actions.taskQueueRefused, (taskId: string) => {
+      this._waitingForLocal = this._waitingForLocal.filter(({ task, reject }) => {
+        if (task.id !== taskId || !reject) return true;
+        reject(new Error(localized('The account is unavailable. Please try again.')));
+        return false;
+      });
+    });
   }
 
   _onQueueChangedDebounced = _.throttle((tasks: Task[]) => {
@@ -143,6 +156,19 @@ class TaskQueue extends MailspringStore {
       this._waitingForLocal.push({ task, resolve });
     });
   };
+
+  queueAndWaitForLocal<T extends Task>(task: T): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const waiter = { task, resolve, reject };
+      this._waitingForLocal.push(waiter);
+      try {
+        Actions.queueTask(task, { requireLocalAck: true });
+      } catch (err) {
+        this._waitingForLocal = this._waitingForLocal.filter((entry) => entry !== waiter);
+        reject(err);
+      }
+    });
+  }
 
   waitForPerformRemote = <T extends Task>(task: T) => {
     const upToDateTask = [...this._queue, ...this._completed].find((t) => t.id === task.id);

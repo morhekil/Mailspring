@@ -207,6 +207,92 @@ test('a spelling correction is one edit that can be undone', async ({ page }) =>
   await expectFaithful(page);
 });
 
+/**
+ * Replaces the selection the way an app or a browser feature does when `beforeinput` cannot stop it.
+ * Chromium sends no `beforeinput` for a script's edit, so `isAnnounced` adds one.
+ */
+const replaceNatively = (page: Page, text: string, isAnnounced: boolean) =>
+  body(page).evaluate(
+    (root, { text, isAnnounced }) => {
+      const inputType = 'insertReplacementText';
+      if (isAnnounced)
+        root.dispatchEvent(new InputEvent('beforeinput', { inputType, data: text, bubbles: true }));
+      document.execCommand('insertText', false, text);
+    },
+    { text, isAnnounced }
+  );
+
+for (const isAnnounced of [true, false])
+  for (const [draft, text, replaced] of [
+    ['a **^teh|** cat', 'the', 'a **the|** cat'],
+    ['a **^b** c| d', 'x', 'a **x| d'],
+    ['> ^alot|\n> on', 'a lot', '> a lot|\n> on'],
+    ['> > - [ ] ^alot|', 'a lot', '> > - [ ] a lot|'],
+    ['- one\n- ^alot|\n- two', 'a lot', '- one\n- a lot|\n- two'],
+    ['1. ^alot|\n\nb', 'a lot', '1. a lot|\n\nb'],
+    ['[^teh|](https://example.com)', 'the', '[the|](https://example.com)'],
+    ['one ^two\n\n- three\n- fo|ur', 'x', 'one x|ur'],
+  ] as const)
+    test(`a native replacement ${isAnnounced ? 'after' : 'without'} beforeinput in ${JSON.stringify(draft)}`, async ({
+      page,
+    }) => {
+      await mountEditor(page, draft.replace(/[\^|]/g, ''));
+      await select(page, draft);
+      const before = await structure(page);
+      await replaceNatively(page, text, isAnnounced);
+      expect(await marked(page)).toBe(replaced);
+      expect(await changes(page)).toEqual([replaced.replace('|', '')]);
+      await expectFaithful(page);
+      await page.keyboard.type('z');
+      expect(await marked(page)).toBe(replaced.replace('|', 'z|'));
+      await page.keyboard.press(`${mod}+z`);
+      await page.keyboard.press(`${mod}+z`);
+      expect(await marked(page)).toBe(draft);
+      expect(await structure(page)).toEqual(before);
+      await page.keyboard.press(`${mod}+Shift+z`);
+      expect(await marked(page)).toBe(replaced);
+      await expectFaithful(page);
+    });
+
+test('formatting that the browser adds leaves the draft and its history alone', async ({
+  page,
+}) => {
+  await mountEditor(page, 'a b');
+  await select(page, 'a |b');
+  await page.keyboard.type('x');
+  await select(page, 'a ^xb|');
+  const before = await structure(page);
+  await page.evaluate(() => document.execCommand('bold'));
+  expect(await marked(page)).toBe('a ^xb|');
+  expect(await changes(page)).toEqual(['a xb']);
+  expect(await structure(page)).toEqual(before);
+  await page.keyboard.press(`${mod}+z`);
+  expect(await marked(page)).toBe('a |b');
+});
+
+test('a native deletion joins two quoted lines without leaving a marker', async ({ page }) => {
+  await mountEditor(page, '> a\n> b');
+  await select(page, '> a\n> |b');
+  await page.evaluate(() => document.execCommand('delete'));
+  expect(await marked(page)).toBe('> a|b');
+  await expectFaithful(page);
+  await page.keyboard.press(`${mod}+z`);
+  expect(await marked(page)).toBe('> a\n> |b');
+});
+
+test('composing goes on after a native replacement', async ({ page }) => {
+  await mountEditor(page, '> wat');
+  await select(page, '> ^wat|');
+  await replaceNatively(page, 'his', false);
+  const ime = await inputMethod(page);
+  await ime.compose('に', 'にほ');
+  expect(await changes(page)).toEqual(['> his']);
+  await ime.commit('日本');
+  expect(await marked(page)).toBe('> his日本|');
+  expect(await changes(page)).toEqual(['> his', '> his日本']);
+  await expectFaithful(page);
+});
+
 /** Things that reach the editor from outside while text is being composed. */
 const interruptions: Record<string, (page: Page) => Promise<unknown>> = {
   paste: (page) =>

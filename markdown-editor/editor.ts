@@ -103,7 +103,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   root.setAttribute('aria-label', options.label);
   element.append(root);
 
-  const view = new View(root);
+  let view = new View(root);
   let current = parse(options.source);
   let history = new History();
   let selection: Selection = { anchor: 0, head: 0 };
@@ -322,14 +322,19 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
 
   /** Scrolls as little as it takes. The browser only does this for selections that it makes. */
   function scrollToCursor() {
+    const focus = document.getSelection()!.focusNode;
+    const lineHeight = parseFloat(getComputedStyle(focus?.parentElement ?? root).lineHeight);
     for (let box: HTMLElement | null = root; (box = box.parentElement); ) {
       const cursor = cursorRect();
+      // The range measures the glyphs. Keep the leading around them visible too.
+      const leading = Math.max(0, Math.ceil((lineHeight - cursor.height) / 2)) || 0;
       const isPage = box === document.documentElement;
       const { top, bottom } = isPage
         ? { top: 0, bottom: innerHeight }
         : box.getBoundingClientRect();
-      if (cursor.top < top) box.scrollTop -= Math.ceil(top - cursor.top);
-      else if (cursor.bottom > bottom) box.scrollTop += Math.ceil(cursor.bottom - bottom);
+      if (cursor.top - leading < top) box.scrollTop -= Math.ceil(top - cursor.top + leading);
+      else if (cursor.bottom + leading > bottom)
+        box.scrollTop += Math.ceil(cursor.bottom + leading - bottom);
     }
   }
 
@@ -438,8 +443,8 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     else travel(isRedo ? history.redo() : history.undo());
   });
 
-  // Every change goes through the source. The browser edits the text itself only for an input
-  // method, which cannot be cancelled.
+  // Every change goes through the source. What cannot be cancelled ends in `compositionend` for an
+  // input method, and in `input` for anything else.
   root.addEventListener('beforeinput', (event) => {
     if (!event.cancelable) return;
     event.preventDefault();
@@ -450,6 +455,43 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     else if (event.inputType === 'historyRedo') travel(history.redo());
     else apply(editFor(event), event.inputType);
   });
+
+  // Chromium sends only `input` for `execCommand` and for Electron's `webContents.replace`.
+  root.addEventListener('input', () => {
+    if (!composition) adoptPage();
+  });
+
+  /**
+   * Makes an edit of what the browser did to the page, and builds the page again from the source.
+   * Line breaks that the browser adds are elements, not text, so they do not get into the draft.
+   */
+  function adoptPage() {
+    const { source } = current;
+    const text = root.textContent!;
+    const behindCursor = document.createRange();
+    behindCursor.selectNodeContents(root);
+    const [, , node, offset] = selectedNodes();
+    if (root.contains(node)) behindCursor.setStart(node!, offset);
+    const trailing = behindCursor.toString().length;
+
+    const shared = Math.min(source.length, text.length);
+    let from = 0;
+    while (from < shared && source[from] === text[from]) from++;
+    let end = 0;
+    while (end < shared - from && source.at(-1 - end) === text.at(-1 - end)) end++;
+    const inserted = text.slice(from, text.length - end);
+    const to = source.length - end;
+    // Chromium also deletes a hidden list or quote marker in front of a line that it replaces.
+    while (from < to && view.isHidden(from, from + 1)) from++;
+    const length = from + inserted.length + source.length - to;
+
+    root.replaceChildren();
+    view = new View(root);
+    view.render(current);
+    select(selection);
+    const cursor = cursorAt(Math.max(0, length - trailing));
+    apply({ from, to, text: inserted, selection: cursor });
+  }
 
   /** Where the cursor stands right after a typed quote mark, which already added its space. */
   let behindQuoteMark: Selection | null = null;

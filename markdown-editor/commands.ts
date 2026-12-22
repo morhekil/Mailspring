@@ -631,12 +631,24 @@ function pathTo({ source, children }: MarkdownDocument, offset: number): Markdow
   for (;;) {
     const inside = nodes.findLast(
       (node): node is MarkdownElement =>
-        'children' in node && node.from <= offset && offset <= contentEnd(source, node)
+        'children' in node && node.from <= offset && offset <= cursorEnd(source, node)
     );
     if (!inside) return path;
     path.push(inside);
     nodes = inside.children;
   }
+}
+
+/** The last offset at which the cursor is in an element. Unclosed code keeps its empty lines. */
+function cursorEnd(source: string, node: MarkdownElement): number {
+  if (!endsInOpenFence(node)) return contentEnd(source, node);
+  return node.from + source.slice(node.from, node.to).replace(/(\r\n|\r|\n)$/, '').length;
+}
+
+function endsInOpenFence(node: MarkdownNode): boolean {
+  if (!('children' in node)) return false;
+  if (node.kind !== 'codeBlock') return endsInOpenFence(node.children.at(-1)!);
+  return node.fenced && node.children.filter(({ kind }) => kind === 'marker').length === 1;
 }
 
 /** The elements that hold the character at an offset, from the outside in. */

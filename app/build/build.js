@@ -199,6 +199,28 @@ function writeFileEnsureDir(filePath, contents) {
   fs.writeFileSync(filePath, contents);
 }
 
+// Keep the standalone modules beside app.asar, matching their location beside app in development.
+function runCopyMarkdownEditor({ buildPath }) {
+  const sourcePath = path.join(rootDir, 'markdown-editor');
+  const targetPath = path.resolve(buildPath, '..', 'markdown-editor');
+  fs.mkdirSync(targetPath, { recursive: true });
+  for (const filename of fs.readdirSync(sourcePath)) {
+    if (!filename.endsWith('.ts') || filename === 'server.ts') continue;
+    const tsCode = fs.readFileSync(path.join(sourcePath, filename), 'utf8');
+    const { outputText } = TypeScript.transpileModule(tsCode, {
+      compilerOptions: {
+        ...compilerOptions,
+        rewriteRelativeImportExtensions: true,
+        sourceMap: false,
+        inlineSources: false,
+      },
+      fileName: filename,
+    });
+    fs.writeFileSync(path.join(targetPath, filename.replace(/\.ts$/, '.js')), outputText);
+  }
+  fs.copyFileSync(path.join(sourcePath, 'editor.css'), path.join(targetPath, 'editor.css'));
+}
+
 function runTranspilers({ buildPath }) {
   console.log('---> Running TypeScript Compiler');
   sourceGlobs.forEach((pattern) => {
@@ -210,7 +232,10 @@ function runTranspilers({ buildPath }) {
       if (tsPath.endsWith('.d.ts')) return;
       const outPath = tsPath.replace(path.extname(tsPath), '.js');
       console.log(`  ---> Compiling ${tsPath.slice(tsPath.indexOf('/app') + 4)}`);
-      const res = TypeScript.transpileModule(tsCode, { compilerOptions, fileName: tsPath });
+      const res = TypeScript.transpileModule(tsCode, {
+        compilerOptions: { ...compilerOptions, rewriteRelativeImportExtensions: true },
+        fileName: tsPath,
+      });
       writeFileEnsureDir(outPath, res.outputText);
       if (res.sourceMapText) {
         writeFileEnsureDir(outPath + '.map', res.sourceMapText);
@@ -432,6 +457,7 @@ function buildPackagerOptions() {
       runWriteCommitHashIntoPackage,
       runUpdateSandboxHelperPermissions,
       runCopySymlinkedPackages,
+      runCopyMarkdownEditor,
       runTranspilers,
       runUploadSourceMapsToSentry,
     ],

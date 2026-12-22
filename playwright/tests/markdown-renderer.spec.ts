@@ -12,14 +12,14 @@ test('renders email Markdown with safe links and literal HTML', () => {
   );
 
   for (const fragment of [
-    '<h1 style="margin:.67em 0">Heading</h1>',
-    '<p style="margin:1em 0">First <strong>bold</strong> and <em>italic</em><br>',
+    '<h1 style="margin:0">Heading</h1>',
+    '<p style="margin:0">First <strong>bold</strong> and <em>italic</em><br>',
     'Second <code>x &lt; y</code></p>',
-    '<ul style="margin:1em 0">\n<li>one</li>\n<li>two</li>\n</ul>',
-    '<ol style="margin:1em 0">\n<li>ordered</li>\n</ol>',
+    '<ul style="margin:0">\n<li>one</li>\n<li>two</li>\n</ul>',
+    '<ol style="margin:0">\n<li>ordered</li>\n</ol>',
     '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
-      '<p style="margin:1em 0">quoted</p>\n</blockquote>',
-    '<pre style="margin:1em 0;white-space:pre-wrap"><code class="language-js">  code\n</code></pre>',
+      '<p style="margin:0">quoted</p>\n</blockquote>',
+    '<pre style="margin:0;white-space:pre-wrap"><code class="language-js">  code\n</code></pre>',
     '<a href="https://example.com">Web</a>',
     '<a href="mailto:test@example.com">Mail</a>',
     '&lt;img src=x onerror=alert(1)&gt;',
@@ -27,21 +27,46 @@ test('renders email Markdown with safe links and literal HTML', () => {
     expect(html).toContain(fragment);
   }
   expect(html).not.toMatch(/<img|href="(?:javascript|file):/i);
-  expect(renderMarkdown(' \n\n')).toBe('');
+  expect(renderMarkdown('')).toBe('');
 });
 
-test('styles every block, keeps nested lists tight and never emits a div', () => {
-  const { renderMarkdown } = require('../../app/src/components/composer-editor/markdown-body');
-  const html = renderMarkdown(
-    '- one\n  - two\n    1. three\n\ntext\n\n- four\n\n    <pre>\n\n```\n<div></div>\n```\n\n' +
-      '| a |\n| :-: |\n| b |\n\n<div>raw</div>'
+const markdownBody = () =>
+  require('../../app/src/components/composer-editor/markdown-body') as {
+    splitMarkdownBody: (body: string) => [string, string];
+    replaceMarkdownBody: (source: string, body: string) => string;
+  };
+
+const suffix =
+  '<br/><signature id="a"><div>Sam</div></signature>' +
+  '<div class="gmail_quote"><div>Hi</div>\r\n<div class="mailspring-markdown-body">Old</div></div>';
+
+test('separates the authored text from the signature and quote when it contains blank lines', () => {
+  const { splitMarkdownBody, replaceMarkdownBody } = markdownBody();
+  for (const source of ['one\n\ntwo\n', '- a\n\n\n- b', '> a\n>\n> b', '`</div>`\n\n<div>', '\n']) {
+    const body = replaceMarkdownBody(source, suffix);
+    const [authored, generated] = splitMarkdownBody(body);
+    expect(generated).toBe(suffix);
+    expect(authored + generated).toBe(body);
+    expect(replaceMarkdownBody('', body)).toBe(suffix);
+  }
+});
+
+test('replaces the authored text of a draft saved with paragraph margins', () => {
+  const { replaceMarkdownBody } = markdownBody();
+  const saved =
+    '<div class="mailspring-markdown-body"><p style="margin:1em 0">one\ntwo</p>\n</div>' + suffix;
+  const body = replaceMarkdownBody('one\ntwo\n\nthree', saved);
+  expect(body).toBe(
+    '<div class="mailspring-markdown-body"><p style="margin:0">one<br>\ntwo</p>\n' +
+      '<div><br></div>\n<p style="margin:0">three</p>\n</div>' +
+      suffix
   );
-  expect(html.match(/<[uo]l style="[^"]*"/g)).toEqual([
-    '<ul style="margin:1em 0"',
-    '<ul style="margin:0"',
-    '<ol style="margin:0"',
-    '<ul style="margin:1em 0"',
-  ]);
-  expect(html).toContain('<td style="text-align:center">b</td>');
-  expect(html).not.toMatch(/<(?:p|pre|ul|ol)>|<\/?div/);
+  expect(replaceMarkdownBody('one\ntwo\n\nthree', body)).toBe(body);
+});
+
+test('leaves a body without a complete authored part alone', () => {
+  const { splitMarkdownBody } = markdownBody();
+  for (const body of ['', suffix, '<div class="mailspring-markdown-body"><div>a</div>']) {
+    expect(splitMarkdownBody(body)).toEqual(['', body]);
+  }
 });

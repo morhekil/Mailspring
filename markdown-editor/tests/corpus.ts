@@ -1,8 +1,7 @@
 /**
- * Drafts compared with the frozen output of Mailspring's renderer in fixtures/current-renderer.json.
- * After changing a source here, run `node tests/freeze-current-renderer.ts`.
+ * Drafts paired with the historical output in fixtures/current-renderer.json.
  */
-export const sameAsCurrent: Record<string, string> = {
+export const sameAsBaseline: Record<string, string> = {
   'fresh mail':
     'Hi Ana,\n\nThanks for the **quick** reply. Two things before *Friday*:\n\n1. Send the draft to ' +
     '[the team](https://example.com/team?a=1&b=2 "Team page").\n2. Book the room.\n\n' +
@@ -65,7 +64,7 @@ export const sameAsCurrent: Record<string, string> = {
 };
 
 /** Drafts that intentionally render differently, with the reason and the new output. */
-export const differentFromCurrent: Record<string, { source: string; html: string }> = {
+export const differentFromBaseline: Record<string, { source: string; html: string }> = {
   'images stay literal instead of an exclamation mark and a link': {
     source: '![a](https://e.com/i.png)',
     html: '<p style="margin:0">![a](https://e.com/i.png)</p>\n',

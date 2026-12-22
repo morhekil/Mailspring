@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { closeApp, closeComposerWindows, launchApp, openThread } from '../helpers';
+import { markdownEditor, quoteFrame, sessionSource } from '../markdown-helpers';
 
 test('a fresh rich reply can switch to Markdown after focusing the editor', async () => {
   const { electronApp, mainWindow, configDir } = await launchApp();
@@ -21,14 +22,14 @@ test('a fresh rich reply can switch to Markdown after focusing the editor', asyn
     await expect(changeFormat).toBeVisible();
     await changeFormat.press('Enter');
 
-    const source = mainWindow.getByRole('textbox', { name: 'Markdown source' });
-    await expect(source).toHaveValue('');
-    await source.fill('**Reply**');
-    const preview = mainWindow.frameLocator('iframe[title="Markdown preview"]');
-    await expect(preview.locator('strong')).toHaveText('Reply');
-    await expect(preview.locator('signature a')).toHaveText('Mailspring');
-    await expect(preview.locator('.gmail_quote_attribution')).toHaveCount(1);
-    await expect(preview.locator('blockquote.gmail_quote p').first()).toContainText(
+    await expect(markdownEditor(mainWindow)).toBeFocused();
+    expect(await sessionSource(mainWindow)).toBe('');
+    await mainWindow.keyboard.type('**Reply**');
+    await expect(markdownEditor(mainWindow).locator('strong')).toContainText('Reply');
+    const frame = quoteFrame(mainWindow);
+    await expect(frame.locator('signature a')).toHaveText('Mailspring');
+    await expect(frame.locator('.gmail_quote_attribution')).toHaveCount(1);
+    await expect(frame.locator('blockquote.gmail_quote p').first()).toContainText(
       'synthetic message'
     );
   } finally {

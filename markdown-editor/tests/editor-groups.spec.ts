@@ -78,3 +78,11 @@ test('blank lines at the start stay above the first heading', async ({ page }) =
   );
   expect(blank.top).toBeLessThan(title.top - 10);
 });
+
+test('horizontal rules keep their spacing across groups, even inside quotes', async ({ page }) => {
+  await mountEditor(page, '# Title\n' + '---\n'.repeat(98) + '> ---\n' + '---\n'.repeat(150));
+  const tops = await page
+    .locator('.md-rule')
+    .evaluateAll((rules) => rules.map((rule) => rule.getBoundingClientRect().top));
+  expect(tops[99] - tops[98]).toBeCloseTo(tops[98] - tops[97]);
+});

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectFaithful, marked, mountEditor, select } from './editor-helpers.ts';
 
 async function openElements(page: Page, theme = 'light') {
   await page.goto('/#elements');
@@ -7,7 +8,7 @@ async function openElements(page: Page, theme = 'light') {
 
 const body = (page: Page) => page.getByRole('textbox', { name: 'Message body' });
 
-test('T9.4 exposes a labelled multiline text box and hides drawn list markers', async ({
+test('T9.4 exposes a labelled multiline text box and hides drawn bullet glyphs', async ({
   page,
 }) => {
   await openElements(page);
@@ -15,6 +16,35 @@ test('T9.4 exposes a labelled multiline text box and hides drawn list markers', 
   await expect(body(page)).toHaveJSProperty('isContentEditable', true);
   const announced = await body(page).ariaSnapshot();
   expect(announced).not.toMatch(/[•◦▪]/);
+});
+
+test('ordered lists expose the displayed ordinals until their source markers are revealed', async ({
+  page,
+}) => {
+  const draft = '- bullet\n\n5. five\n5. six\n\n   9) nested\n   9) ten';
+  await mountEditor(page, draft);
+  const cdp = await page.context().newCDPSession(page);
+  const ordinals = async () => {
+    const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+    return nodes
+      .filter(({ ignored, role }) => !ignored && role?.value === 'ListMarker')
+      .map(({ name }) => name?.value.trim());
+  };
+  await expect(body(page).getByRole('listitem')).toHaveCount(5);
+  expect(await ordinals()).toEqual(['5.', '6.', '9.', '10.']);
+
+  await select(page, draft.replace('six', 's|ix'));
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Home');
+  expect(await marked(page)).toBe(draft.replace('5. six', '|5. six'));
+  expect(await ordinals()).toEqual(['5.', '9.', '10.']);
+  const second = body(page).getByRole('listitem').nth(2);
+  await expect(second.getByRole('listitem')).toHaveCount(2);
+  const revealed = await second.ariaSnapshot();
+  expect(revealed.match(/5\./g)).toHaveLength(1);
+  expect(revealed).not.toContain('6.');
+  expect(revealed).toContain('six');
+  await expectFaithful(page);
 });
 
 for (const theme of ['light', 'dark']) {

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { renderEmail } from '../email.ts';
 import { parse } from '../parser.ts';
-import { differentFromCurrent, sameAsCurrent } from './corpus.ts';
+import { differentFromBaseline, sameAsBaseline } from './corpus.ts';
 import { assertLossless } from './outline.ts';
 
 const frozen: { html: Record<string, string> } = JSON.parse(
@@ -11,8 +11,8 @@ const frozen: { html: Record<string, string> } = JSON.parse(
 );
 
 /**
- * The current renderer joins lines where the new one breaks them (decision D1 in the plan). It
- * separates blocks with margins, and the new one with a line for each blank line.
+ * The historical renderer joins lines (decision D1 in the plan) and separates blocks with
+ * margins. The shared renderer inserts line breaks and renders each blank line.
  */
 const withoutSpacing = (html: string) =>
   html
@@ -20,18 +20,18 @@ const withoutSpacing = (html: string) =>
     .replaceAll('<br>\n', '\n')
     .replaceAll(/margin:[^;"]*/g, 'margin:0');
 
-for (const [name, source] of Object.entries(sameAsCurrent)) {
-  test(`matches the current renderer: ${name}`, () => {
+for (const [name, source] of Object.entries(sameAsBaseline)) {
+  test(`matches the historical renderer: ${name}`, () => {
     const document = parse(source);
     assertLossless(document);
-    assert.ok(source in frozen.html, 'run node tests/freeze-current-renderer.ts');
+    assert.ok(source in frozen.html, `Missing historical output for ${name}`);
     assert.equal(withoutSpacing(renderEmail(document)), withoutSpacing(frozen.html[source]));
   });
 }
 
-for (const [reason, { source, html }] of Object.entries(differentFromCurrent)) {
-  test(`differs from the current renderer: ${reason}`, () => {
-    assert.ok(source in frozen.html, 'run node tests/freeze-current-renderer.ts');
+for (const [reason, { source, html }] of Object.entries(differentFromBaseline)) {
+  test(`differs from the historical renderer: ${reason}`, () => {
+    assert.ok(source in frozen.html, `Missing historical output for ${reason}`);
     assert.equal(renderEmail(parse(source)), html);
     assert.notEqual(withoutSpacing(html), withoutSpacing(frozen.html[source]));
   });

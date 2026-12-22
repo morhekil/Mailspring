@@ -190,3 +190,106 @@ test('forced colours still show the selected tab and the focused message', async
   await page.getByRole('button', { name: 'Simulate send' }).focus();
   expect(await outline()).toBe('none');
 });
+
+// Where a line of `text` starts and ends on screen, at the middle of its height.
+const lineBox = (page: Page, text: string) =>
+  body(page).evaluate((root, wanted) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const at = walker.currentNode.textContent!.indexOf(wanted);
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(walker.currentNode, at);
+      range.setEnd(walker.currentNode, at + wanted.length);
+      const { left, right, top, height } = range.getBoundingClientRect();
+      return { left, right, y: top + height / 2 };
+    }
+    throw new Error(`No line has ${wanted}`);
+  }, text);
+
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(...to, { steps: 8 });
+  await page.mouse.up();
+}
+
+async function openWith(page: Page, text: string) {
+  await openBlank(page);
+  await page.evaluate((value) => window.playground.editor.replaceDocument(value), text);
+}
+
+const lines = [
+  { kind: 'paragraph', text: 'Venue booked', typed: 'X booked' },
+  { kind: 'heading', text: '# Venue booked', typed: '# X booked' },
+  { kind: 'list item', text: '- Venue booked', typed: '- X booked' },
+  { kind: 'quote', text: '> Venue booked', typed: '> X booked' },
+];
+
+// The margin is the 20px inside each side of the surface.
+async function dragFromMargin(page: Page, inset: number) {
+  const { right, y } = await lineBox(page, 'Venue');
+  const surface = (await page.locator('#surface').boundingBox())!;
+  await drag(page, [surface.x + inset, y], [right, y]);
+  await page.keyboard.type('X');
+}
+
+for (const { kind, text, typed } of lines) {
+  for (const inset of [2, 19]) {
+    test(`a drag from ${inset}px into the margin beside a ${kind} selects it`, async ({ page }) => {
+      await openWith(page, `${text}\n\nend`);
+      // The cursor is on another line, so this one hides its Markdown.
+      await page.keyboard.press(`${mod}+ArrowDown`);
+      await dragFromMargin(page, inset);
+      expect(await source(page)).toBe(`${typed}\n\nend`);
+    });
+  }
+}
+
+test('a click in the margin goes to the line beside it, or below the text to the end', async ({
+  page,
+}) => {
+  await openWith(page, 'one\ntwo');
+  const { y } = await lineBox(page, 'one');
+  const surface = (await page.locator('#surface').boundingBox())!;
+  await page.mouse.click(surface.x + 5, y);
+  await page.keyboard.type('X');
+  expect(await source(page)).toBe('Xone\ntwo');
+  await page.mouse.click(surface.x + 5, surface.y + surface.height - 5);
+  await page.keyboard.type('Y');
+  expect(await source(page)).toBe('Xone\ntwoY');
+});
+
+test('a drag from the margin takes the marker that the line is showing', async ({ page }) => {
+  await openWith(page, '# Venue booked');
+  await body(page).getByText('booked').click();
+  await dragFromMargin(page, 5);
+  expect(await source(page)).toBe('X booked');
+});
+
+test('a drag from the left margin also selects downwards', async ({ page }) => {
+  await openWith(page, 'one\ntwo\nthree');
+  const first = await lineBox(page, 'one');
+  const last = await lineBox(page, 'two');
+  await drag(page, [first.left - 5, first.y], [last.right, last.y]);
+  await page.keyboard.type('X');
+  expect(await source(page)).toBe('X\nthree');
+});
+
+test('a drag from the text into the left margin selects back to the start', async ({ page }) => {
+  await openWith(page, 'Venue booked');
+  const { left, right, y } = await lineBox(page, 'Venue');
+  await drag(page, [right, y], [left - 5, y]);
+  await page.keyboard.type('X');
+  expect(await source(page)).toBe('X booked');
+});
+
+test('a drag from the right margin selects a right-to-left line from its start', async ({
+  page,
+}) => {
+  await openWith(page, 'שלום עולם');
+  const { left, right, y } = await lineBox(page, 'שלום');
+  await drag(page, [right + 5, y], [left, y]);
+  await page.keyboard.type('X');
+  expect(await source(page)).toBe('X עולם');
+});

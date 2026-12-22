@@ -179,10 +179,18 @@ main {
 #surface {
   flex: 1;
   min-height: 24rem;
-  padding: 1.25rem;
+  padding-bottom: 1.25rem;
   overflow-y: auto;
   cursor: text;
   font-family: Helvetica, 'Lucida Grande', sans-serif;
+}
+
+/*
+ * The margin is part of the editor, so a drag that starts in it selects text. The bottom margin is
+ * not: a click below the text goes to the end of the draft.
+ */
+#editor > .md-editor {
+  padding: 1.25rem 1.25rem 0;
 }
 
 /* Both panes give the text the same width, so its lines wrap alike. */

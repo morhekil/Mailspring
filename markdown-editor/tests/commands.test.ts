@@ -415,3 +415,39 @@ test('an edit says whether it changes the quote level of a line', () => {
   assert.equal(changesLevel(deleteForward, '> a|\n> b'), false);
   assert.equal(changesLevel(quoteMark, '|a'), true);
 });
+
+const openCode: [name: string, before: string, after: string][] = [
+  ['an empty line', '- ```\n  one\n  |', '- ```\n  one\n  \n  |'],
+  ['an empty line after a blank one', '- a\n\n  ```\n  one\n  |', '- a\n\n  ```\n  one\n  \n  |'],
+  ['an empty line in a nested item', '- - ```\n    one\n    |', '- - ```\n    one\n    \n    |'],
+  ['an empty line in a quoted list', '> - ```\n>   one\n>   |', '> - ```\n>   one\n>   \n>   |'],
+  ['an empty line above the next item', '- ```\n  |\n- two', '- ```\n  \n  |\n- two'],
+  ['an empty line without indentation', '- ```\n  one\n|\n  two', '- ```\n  one\n\n  |\n  two'],
+  ['an empty line after a shorter fence', '- ````\n  ```\n  |', '- ````\n  ```\n  \n  |'],
+  ['an empty line after CRLF', '1. ~~~\r\n   one\r\n   |', '1. ~~~\r\n   one\r\n   \n   |'],
+];
+const belowItem: [name: string, before: string][] = [
+  ['closed code', '- ```\n  one\n  ```\n\n|'],
+  ['open code, after text outside it', '- ```\n  one\n\ntext|'],
+  ['open code, on an unindented last line', '- ```\n  one\n|'],
+  ['open code in a quote, on an unquoted last line', '> - ```\n>   one\n|'],
+];
+for (const [key, command] of Object.entries({ Enter: enter, 'Shift+Enter': lineBreak })) {
+  check(
+    command,
+    openCode.map(([name, before, after]) => [`${key} in open code on ${name}`, before, after])
+  );
+  check(
+    command,
+    belowItem.map(([name, before]) => [`${key} below ${name} is ordinary`, before, 'nothing'])
+  );
+}
+
+test('text typed after two Enters in open code is in the code of the same item', () => {
+  const once = run(enter, '- ```\n  one|');
+  assert.deepEqual(typedAfterEnter(once), ['list', 'listItem', 'codeBlock']);
+});
+
+check(quoteMark, [
+  ['a quote mark on an empty line of open code in an item', '- ```\n  one\n  |', 'nothing'],
+]);

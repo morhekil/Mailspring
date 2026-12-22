@@ -21,11 +21,9 @@ function isUndoSend(block) {
 
 async function sendMessageNow(block) {
   if (isUndoSend(block)) {
-    const message = await DatabaseStore.find<Message>(
-        Message,
-        (block.tasks[0] as SyncbackMetadataTask).modelId
-      ),
-      newExpiry = Math.floor(Date.now() / 1000);
+    const task = block.tasks[0] as SyncbackMetadataTask;
+    const message = await DatabaseStore.find<Message>(Message, task.modelId);
+    const newExpiry = Math.floor(Date.now() / 1000);
 
     // Message may be null if the sync engine already processed/sent it before
     // the user clicked "Send now". In that case there's nothing to do.
@@ -33,14 +31,14 @@ async function sendMessageNow(block) {
       return true;
     }
 
-    // The task's value replaces the stored one, and the stored one names the send action
-    // (Send and Archive) the draft goes out with when the expiration fires.
+    // The queued value includes the send action even before the row reflects the schedule.
     Actions.queueTask(
       SyncbackMetadataTask.forSaving({
         model: message,
         pluginId: PLUGIN_ID,
         value: {
           ...message.metadataForPluginId(PLUGIN_ID),
+          ...task.value,
           expiration: newExpiry,
         },
       })

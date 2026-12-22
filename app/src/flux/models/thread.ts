@@ -69,6 +69,7 @@ export class Thread extends ModelWithMetadata {
       modelKey: 'categories',
       joinOnField: 'id',
       joinQueryableBy: [
+        'id',
         'inAllMail',
         'lastMessageReceivedTimestamp',
         'lastMessageSentTimestamp',

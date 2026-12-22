@@ -96,9 +96,7 @@ class SendLaterButton extends Component<SendLaterButtonProps, SendLaterButtonSta
       this.setState({ saving: true });
     }
 
-    this.props.session.changes.addPluginMetadata(PLUGIN_ID, {
-      expiration: sendLaterDate,
-    });
+    this.saveExpiration(sendLaterDate);
 
     if (AppEnv.isComposerWindow()) {
       AppEnv.close();
@@ -107,10 +105,16 @@ class SendLaterButton extends Component<SendLaterButtonProps, SendLaterButtonSta
 
   onCancelSendLater = () => {
     Actions.closePopover();
-    this.props.session.changes.addPluginMetadata(PLUGIN_ID, {
-      expiration: null,
-    });
+    this.saveExpiration(null);
   };
+
+  // The main window sends the draft when its saved schedule expires, and it only sees a change made
+  // in this window once the save is queued. changes.commit() would first wait for an earlier save.
+  saveExpiration(expiration: Date | null) {
+    const { session } = this.props;
+    session.changes.addPluginMetadata(PLUGIN_ID, { expiration });
+    session.changeSetCommit();
+  }
 
   onClick = () => {
     const buttonRect = (ReactDOM.findDOMNode(this) as HTMLElement).getBoundingClientRect();

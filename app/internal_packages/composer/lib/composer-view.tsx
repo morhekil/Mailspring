@@ -5,6 +5,7 @@ import {
   Utils,
   Actions,
   DraftStore,
+  AttachmentStore,
   DraftEditingSession,
   MessageWithEditorState,
   DragDropTypes,
@@ -32,6 +33,7 @@ import { QuotedTextControl } from './quoted-text-control';
 import Fields from './fields';
 import { ComposerEditorMarkdown } from '../../../src/components/composer-editor/composer-editor-markdown';
 import { replaceMarkdownBody } from '../../../src/components/composer-editor/markdown-body';
+import type { MarkdownDocument } from '../../../../markdown-editor/parser.ts';
 
 const { hasBlockquote, hasNonTrailingBlockquote, hideQuotedTextByDefault } =
   ComposerSupport.BaseBlockPlugins;
@@ -60,7 +62,7 @@ interface ComposerViewState {
   quotedTextPresent: boolean;
   isDropping: boolean;
   attachingThreadCount: number;
-  awaitingAddsToSend: boolean;
+  preparingToSend: boolean;
   sending: boolean;
 }
 // The ComposerView is a unique React component because it (currently) is a
@@ -162,7 +164,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
   _sendStateFromStore() {
     const { headerMessageId } = this.props.session;
     return {
-      awaitingAddsToSend: DraftStore.isAwaitingAddsToSend(headerMessageId),
+      preparingToSend: DraftStore.isAwaitingAddsToSend(headerMessageId),
       sending: DraftStore.isSendingDraft(headerMessageId),
     };
   }
@@ -174,8 +176,8 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
   };
 
   _sendHasStarted() {
-    const { awaitingAddsToSend, sending } = this._sendStateFromStore();
-    return awaitingAddsToSend || sending;
+    const { preparingToSend, sending } = this._sendStateFromStore();
+    return preparingToSend || sending;
   }
 
   focus() {
@@ -210,10 +212,10 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
     session.setMarkdownSource(session.markdownSource === null ? '' : null, draft.body);
   };
 
-  _onChangeMarkdown = (source: string) => {
+  _onChangeMarkdown = (markdown: MarkdownDocument) => {
     const { session } = this.props;
     if (this._sendHasStarted() || session.markdownSource === null) return;
-    session.setMarkdownSource(source, replaceMarkdownBody(source, session.draft().body));
+    session.setMarkdownSource(markdown.source, replaceMarkdownBody(markdown, session.draft().body));
   };
 
   _renderFormatButton() {
@@ -230,7 +232,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
         style={{ order: 0 }}
         title={label}
         aria-label={label}
-        disabled={this.state.awaitingAddsToSend || this.state.sending}
+        disabled={this.state.preparingToSend || this.state.sending}
         onClick={this._onToggleMarkdown}
       >
         <MarkdownMark />
@@ -240,10 +242,9 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
 
   _renderContent() {
     const restrictWidth = AppEnv.config.get('core.reading.restrictMaxWidth');
-    const { quotedTextHidden, quotedTextPresent, awaitingAddsToSend, sending } = this.state;
+    const { quotedTextHidden, quotedTextPresent, preparingToSend, sending } = this.state;
     const { draft, session } = this.props;
-    // Send uses the draft as it is once the adds it waits for land, so editing stops at Send.
-    const locked = awaitingAddsToSend || sending;
+    const locked = preparingToSend || sending;
     const markdown = session.markdownSource !== null;
 
     return (
@@ -251,6 +252,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
         <ComposerHeader ref={this.header} draft={draft} session={session} />
         <div
           className="compose-body"
+          onDropCapture={this._onDropCaptureComposerBody}
           onMouseUp={this._onMouseUpComposerBody}
           onMouseDown={this._onMouseDownComposerBody}
         >
@@ -259,7 +261,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
               <ComposerEditorMarkdown
                 ref={this.markdownEditor}
                 source={session.markdownSource}
-                body={draft.body}
+                body={session.draft().body}
                 readOnly={locked}
                 onFileReceived={this._onFileReceived}
                 onChange={this._onChangeMarkdown}
@@ -336,10 +338,8 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
   // start and end target are both not in the contenteditable. This ensures
   // that this behavior doesn't interfear with a click and drag selection.
   _onMouseDownComposerBody = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (
-      !this.editor.current ||
-      ReactDOM.findDOMNode(this.editor.current).contains(event.target as Node)
-    ) {
+    const editor = this.markdownEditor.current || this.editor.current;
+    if (!editor || ReactDOM.findDOMNode(editor).contains(event.target as Node)) {
       this._mouseDownTarget = null;
     } else {
       this._mouseDownTarget = event.target as HTMLElement;
@@ -351,29 +351,32 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
   }
 
   _onMouseUpComposerBody = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (
-      !this._sendHasStarted() &&
-      this.editor.current &&
-      event.target === this._mouseDownTarget &&
-      !this._inFooterRegion(event.target as HTMLElement)
-    ) {
-      // We don't set state directly here because we want the native
-      // contenteditable focus behavior. When the contenteditable gets focused
-      const bodyRect = (
-        ReactDOM.findDOMNode(this.editor.current) as HTMLElement
-      ).getBoundingClientRect();
-
-      if (event.pageY < bodyRect.top) {
-        this.editor.current.focus();
-      } else {
-        if (this.state.quotedTextHidden) {
-          this.editor.current.focusEndReplyText();
-        } else {
-          this.editor.current.focusEndAbsolute();
-        }
-      }
-    }
+    const target = this._mouseDownTarget;
     this._mouseDownTarget = null;
+    if (event.target !== target || this._sendHasStarted() || this._inFooterRegion(target)) return;
+
+    if (this.markdownEditor.current) {
+      if (target.matches('.compose-body, .composer-body-wrap'))
+        this.markdownEditor.current.focusEnd();
+      return;
+    }
+
+    const editor = this.editor.current;
+    if (!editor) return;
+    const bodyRect = (ReactDOM.findDOMNode(editor) as HTMLElement).getBoundingClientRect();
+    if (event.pageY < bodyRect.top) {
+      editor.focus();
+    } else if (this.state.quotedTextHidden) {
+      editor.focusEndReplyText();
+    } else {
+      editor.focusEndAbsolute();
+    }
+  };
+
+  _onDropCaptureComposerBody = (event: React.DragEvent<HTMLDivElement>) => {
+    if (!this.markdownEditor.current || !this._shouldAcceptDrop(event)) return;
+    // The attachment zone owns file and thread drops before the editor sees their text payload.
+    this.dropzone.current._onDrop(event);
   };
 
   _shouldAcceptDrop = (event: React.DragEvent<HTMLDivElement>) => {
@@ -680,7 +683,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
                   />
                   <DeleteButton onClick={this._onDestroyDraft} />
                   <AttachFileButton
-                    disabled={this.state.awaitingAddsToSend || this.state.sending}
+                    disabled={this.state.preparingToSend || this.state.sending}
                     onClick={this._onSelectAttachment}
                   />
                   {this._renderFormatButton()}
@@ -692,7 +695,10 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
                     ref={this.sendButton}
                     style={{ order: -100 }}
                     draft={this.props.draft}
-                    attaching={this.state.awaitingAddsToSend}
+                    attaching={
+                      this.state.preparingToSend &&
+                      AttachmentStore.hasPendingAdds(this.props.session.headerMessageId)
+                    }
                     isValidDraft={this._isValidDraft}
                   />
                 </RovingTabIndexToolbar>

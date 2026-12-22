@@ -19,6 +19,10 @@ import { Contact } from '../../src/flux/models/contact';
 import { DestroyDraftTask } from '../../src/flux/tasks/destroy-draft-task';
 import { SendDraftTask } from '../../src/flux/tasks/send-draft-task';
 import { SyncbackDraftTask } from '../../src/flux/tasks/syncback-draft-task';
+import {
+  replaceMarkdownBody,
+  splitMarkdownBody,
+} from '../../src/components/composer-editor/markdown-body';
 
 xdescribe('DraftEditingSession Specs', function () {
   describe('DraftChangeSet', function () {
@@ -552,5 +556,89 @@ describe('Markdown draft recovery', () => {
     } finally {
       DraftStore._draftSessions = sessions;
     }
+  });
+
+  describe('with HTML from an earlier renderer', () => {
+    const oldSource = 'one\ntwo\n\nthree';
+    const oldAuthored =
+      '<div class="mailspring-markdown-body"><p style="margin:1em 0">one\ntwo</p>\n' +
+      '<p style="margin:1em 0">three</p>\n</div>';
+    const suffix = '<br/><signature id="a"><div>Team</div></signature><blockquote>Q</blockquote>';
+
+    const type = (text: string) =>
+      session.setMarkdownSource(text, replaceMarkdownBody(text, session.draft().body));
+    const receive = (body: string) =>
+      session._onDraftChanged({
+        type: 'persist',
+        objects: [new Message({ headerMessageId, body })],
+      });
+
+    beforeEach(async () => {
+      session.setMarkdownSource(oldSource, oldAuthored + suffix);
+      await session.changes.commit();
+      expect(reopen()).toBe(oldSource);
+      queued.reset();
+    });
+
+    it('keeps and sends the saved HTML until the text changes', async () => {
+      expect(session.draft().body).toBe(oldAuthored + suffix);
+      await session.changes.commit();
+      expect(queued.callCount).toBe(0);
+      session.changes.add({ subject: 'A new subject' });
+      await session.changes.commit();
+      expect(saved.body).toBe(oldAuthored + suffix);
+      expect(reopen()).toBe(oldSource);
+      const sent = SendDraftTask.forSending(session.draft()).draft.body;
+      expect(splitMarkdownBody(sent)[0]).toBe(oldAuthored);
+    });
+
+    it('renders the whole text again on the first edit and sends that', async () => {
+      const text = oldSource + '!';
+      type(text);
+      const body = replaceMarkdownBody(text, suffix);
+      expect(session.draft().body).toBe(body);
+      await session.changes.commit();
+      expect(saved.body).toBe(body);
+      expect(reopen()).toBe(text);
+      const sent = SendDraftTask.forSending(session.draft()).draft.body;
+      expect(sent).toContain('<p style="margin:0">one<br>\ntwo</p>\n<div><br></div>\n');
+      expect(sent).toContain('<div>Team</div></signature><blockquote>Q</blockquote>');
+    });
+
+    it('restores the saved HTML with the current signature when undo returns to its text', async () => {
+      type(oldSource + '!');
+      await session.changes.commit();
+      receive(saved.body);
+      const signed = suffix.replace('Team', 'New');
+      session.setMarkdownSource(
+        session.markdownSource,
+        splitMarkdownBody(session.draft().body)[0] + signed
+      );
+      type(oldSource);
+      expect(session.draft().body).toBe(oldAuthored + signed);
+      await session.changes.commit();
+      expect(saved.body).toBe(oldAuthored + signed);
+      expect(reopen()).toBe(oldSource);
+      expect(session.draft().body).toBe(oldAuthored + signed);
+    });
+
+    it('keeps the saved HTML when only the signature changes', () => {
+      const signed = suffix.replace('Team', 'New');
+      session.setMarkdownSource(oldSource, oldAuthored + signed);
+      expect(session.draft().body).toBe(oldAuthored + signed);
+    });
+
+    it('does not restore HTML that another window has replaced', async () => {
+      const text = 'from the pop-out';
+      const body = replaceMarkdownBody(text, suffix);
+      const popout = new DraftEditingSession(headerMessageId, saved.clone());
+      popout.setMarkdownSource(text, body);
+      await popout.changes.commit();
+      popout.teardown();
+      receive(body);
+      expect(session.markdownSource).toBe(text);
+      type(oldSource);
+      expect(session.draft().body).toBe(replaceMarkdownBody(oldSource, suffix));
+    });
   });
 });

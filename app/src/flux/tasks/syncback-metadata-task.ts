@@ -64,6 +64,9 @@ export class SyncbackMetadataTask extends Task {
     undoValue: Attributes.Obj({
       modelKey: 'undoValue',
     }),
+    modelMetadataNewVersion: Attributes.Number({
+      modelKey: 'modelMetadataNewVersion',
+    }),
   };
 
   pluginId: string;
@@ -72,11 +75,17 @@ export class SyncbackMetadataTask extends Task {
   modelHeaderMessageId?: string;
   value: { [key: string]: any };
   undoValue: { [key: string]: any };
+  modelMetadataNewVersion?: number;
 
   constructor(data: AttributeValues<typeof SyncbackMetadataTask.attributes> = {}) {
     super(data);
-    // canBeUndone is computed from undoValue presence
     this.canBeUndone = !!this.undoValue;
+  }
+
+  fromJSON(json: any) {
+    super.fromJSON(json);
+    this.canBeUndone = !!this.undoValue;
+    return this;
   }
 
   description() {

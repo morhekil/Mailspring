@@ -435,7 +435,7 @@ export default class MailsyncBridge {
     }
   }
 
-  _onQueueTask(task: Task) {
+  _onQueueTask(task: Task, { requireLocalAck = false } = {}) {
     if (!DatabaseObjectRegistry.isInRegistry(task.constructor.name)) {
       console.log(task);
       throw new Error(
@@ -452,6 +452,14 @@ export default class MailsyncBridge {
       throw new Error(
         `Tasks must have an accountId. Check your instance of ${task.constructor.name}.`
       );
+    }
+
+    if (
+      requireLocalAck &&
+      (!this._clients[task.accountId]?.spawned || this.isResettingCache(task.accountId))
+    ) {
+      Actions.taskQueueRefused(task.id);
+      return;
     }
 
     task.willBeQueued();

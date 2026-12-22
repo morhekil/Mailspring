@@ -314,7 +314,16 @@ test('a revealed list marker takes the place of the drawn one', async ({ page })
     // The second press goes from the text to the marker in front of it.
     await page.keyboard.press('Home');
     await page.keyboard.press('Home');
-    await expect(page.locator('.md-prefix.md-on')).toHaveCount(1);
+    const revealed = page.locator('.md-prefix.md-on');
+    await expect(revealed).toHaveCount(1);
+    const overlapsText = await revealed.evaluate((marker) => {
+      const range = document.createRange();
+      range.selectNodeContents(marker);
+      return (
+        range.getBoundingClientRect().right > marker.parentElement!.getBoundingClientRect().left
+      );
+    });
+    expect(overlapsText).toBe(false);
     expect((await lefts()).map(({ left }) => left)).toEqual(drawn.map(({ left }) => left));
   }
 });

@@ -1,4 +1,11 @@
-import { Actions, Thread, DatabaseStore, TaskFactory, SendDraftTask } from 'mailspring-exports';
+import {
+  Actions,
+  Thread,
+  DatabaseStore,
+  TaskFactory,
+  SendDraftTask,
+  localized,
+} from 'mailspring-exports';
 
 export const name = 'SendAndArchiveExtension';
 
@@ -15,12 +22,16 @@ export function sendActions() {
 
         if (!draft.threadId) return;
 
-        const threads = await DatabaseStore.modelify(Thread, [draft.threadId]);
-        const tasks = TaskFactory.tasksForArchiving({
-          source: 'Send and Archive',
-          threads: threads,
-        });
-        Actions.queueTasks(tasks);
+        try {
+          const threads = await DatabaseStore.modelify(Thread, [draft.threadId]);
+          const tasks = TaskFactory.tasksForArchiving({ source: 'Send and Archive', threads });
+          Actions.queueTasks(tasks);
+        } catch (error) {
+          AppEnv.reportError(error, { headerMessageId: draft.headerMessageId });
+          AppEnv.showErrorDialog(
+            localized('The message was queued, but the conversation could not be archived.')
+          );
+        }
       },
     },
   ];

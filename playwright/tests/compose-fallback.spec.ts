@@ -45,7 +45,7 @@ test('focus and a subject-only edit preserve the current HTML of a fallback draf
       { headerMessageId, html }
     );
     const composer = (await findComposer(electronApp))!;
-    await expect(composer.getByRole('textbox', { name: 'Markdown source' })).toHaveCount(0);
+    await expect(composer.locator('.composer-editor-markdown')).toHaveCount(0);
     const editor = composer.locator('.RichEditor-root [contenteditable="true"]');
     await editor.focus();
     await editor.press('ArrowRight');

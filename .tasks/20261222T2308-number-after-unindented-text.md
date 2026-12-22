@@ -47,7 +47,6 @@ What Lettera does with this draft has not been observed.
 ## Related
 
 - "How quotes work" in [the editor's README](../markdown-editor/README.md) has the rule for unindented lines.
-- [Enter in code in a list](20261222T1757-enter-in-code-in-list.md) also loses the indentation that keeps a line in its item.
 
 ## Done when
 

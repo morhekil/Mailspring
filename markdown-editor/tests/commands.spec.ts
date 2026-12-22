@@ -70,6 +70,20 @@ for (const [draft, typed, result] of [
     await expect(body(page).locator('li')).toContainText('two');
   });
 
+for (const key of ['Enter', 'Shift+Enter'])
+  test(`${key} twice in open code in an item keeps what is typed in the code`, async ({ page }) => {
+    await start(page, '|');
+    await page.keyboard.type('- ```');
+    await page.keyboard.press(key);
+    await page.keyboard.type('one');
+    await page.keyboard.press(key);
+    await page.keyboard.press(key);
+    await page.keyboard.type('two');
+    expect(await source(page)).toBe('- ```\n  one\n  \n  two');
+    await expect(body(page).locator('li pre')).toContainText('two');
+    await expectFaithful(page);
+  });
+
 const reply = '> Worried.\n>\n> > Last year.|\n>\n> Can we start?\n\nafter';
 const quotes = (page: Page) => body(page).locator('blockquote');
 

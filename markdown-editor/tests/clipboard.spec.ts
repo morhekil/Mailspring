@@ -286,6 +286,16 @@ test('a selection made backwards across a list and a link is copied and restored
   expect(await marked(page)).toBe(before);
 });
 
+test('copying an ordered list backwards keeps the written markers and selection', async ({
+  page,
+}) => {
+  const before = '5. five\n5. |six\n\n   9) nested^';
+  await mountEditor(page, before.replace(/[\^|]/g, ''));
+  await select(page, before);
+  expect(await copy(page)).toBe('5. six\n\n   9) nested');
+  expect(await marked(page)).toBe(before);
+});
+
 for (const [name, edit, after] of [
   ['typing', (page: Page) => page.keyboard.type('x'), 'a [x](https://a.test)'],
   ['pasting', (page: Page) => paste(page, { 'text/plain': 'x' }), 'a [x](https://a.test)'],

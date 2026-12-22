@@ -24,6 +24,12 @@
   position: relative;
 }
 
+/* Chromium can move unchanged groups without visiting every block before paint.
+   A rule at an edge needs its margin to collapse with the next group's. */
+.md-editor .md-group:not(:only-child, :has(.md-rule:is(:first-child, :last-child))) {
+  contain: layout style;
+}
+
 .md-editor .md-group > * {
   isolation: isolate;
 }
@@ -100,10 +106,11 @@
   border-color: transparent;
 }
 
-/* A revealed marker hangs where the drawn one was, so the text stays in place. */
+/* The revealed marker hangs in the gutter but shares the text's line for arrow-key movement. */
 .md-editor .md-bullet + * > .md-prefix.md-on:first-child:not(:has(+ .md-prefix)) {
-  position: absolute;
-  inset-inline-end: 100%;
+  display: inline-flex;
+  inline-size: 0;
+  justify-content: flex-end;
   white-space: pre;
 }
 

@@ -314,7 +314,7 @@ function createElement(node: LayoutElement): HTMLElement {
   node.dom = document.createElement(node.tag);
   if (node.className) node.dom.className = node.className;
   if (node.style) node.dom.style.cssText = node.style;
-  if (node.className === 'md-bullet') node.dom.ariaHidden = 'true';
+  if (node.dom.classList.contains('md-bullet-unordered')) node.dom.ariaHidden = 'true';
   node.dom.append(...node.children.map(create));
   return node.dom;
 }

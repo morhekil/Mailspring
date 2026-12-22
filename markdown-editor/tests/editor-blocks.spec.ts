@@ -58,10 +58,10 @@ test('each block is drawn with its native element and without its syntax', async
   expect(await shown(page)).not.toMatch(/[#=>`|*-]{2}|js|7\./);
 });
 
-test('lists draw a marker that screen readers skip', async ({ page }) => {
+test('lists draw bullets and computed ordinals', async ({ page }) => {
   await mountEditor(page, '- one\n\n5. five\n5. six');
   const drawn = await body(page).evaluate((root) =>
-    Array.from(root.querySelectorAll<HTMLElement>('li [aria-hidden=true]'), (marker) => {
+    Array.from(root.querySelectorAll<HTMLElement>('li .md-bullet'), (marker) => {
       const { display, listStyleType, counterSet } = getComputedStyle(marker, '::before');
       return [display, listStyleType, counterSet].join(' / ');
     })

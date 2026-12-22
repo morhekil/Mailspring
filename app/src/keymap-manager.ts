@@ -69,6 +69,8 @@ mousetrap.prototype.stopCallback = (e: KeyboardEvent, element: HTMLElement, comb
   // Slate handles undo/redo itself in slate-react's `after` plugin but doesn't stop
   // propagation. Because of this, we need to make sure we do not fire core:undo or core:redo.
   const target = e.target as HTMLElement;
+  const withinMarkdownEditor = target.closest?.('.md-editor');
+  if (withinMarkdownEditor && (e.defaultPrevented || e.isComposing)) return true;
   const withinSlateEditor =
     target.isContentEditable &&
     (target.hasAttribute('data-slate-editor') || target.closest('[data-slate-editor]'));
@@ -96,7 +98,11 @@ mousetrap.prototype.stopCallback = (e: KeyboardEvent, element: HTMLElement, comb
   if (withinTextInput) {
     const isPlainKey = !/(mod|command|ctrl)/.test(combo);
     const isReservedTextEditingShortcut = /(mod|command|ctrl)\+(a|x|c|v|left|right)/.test(combo);
-    if (isPlainKey || isReservedTextEditingShortcut) {
+    const isMarkdownAltSend =
+      withinMarkdownEditor &&
+      e.altKey &&
+      AppEnv.keymaps.getActiveBindingsForAllCommands()['composer:send-message']?.includes(combo);
+    if ((isPlainKey && !isMarkdownAltSend) || isReservedTextEditingShortcut) {
       return true;
     }
   }

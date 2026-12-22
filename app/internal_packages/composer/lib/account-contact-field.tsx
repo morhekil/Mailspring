@@ -82,7 +82,7 @@ export default class AccountContactField extends React.Component<AccountContactF
       ...style,
       position: 'relative',
       top: 13,
-      left: '0.5em',
+      insetInlineStart: '0.5em',
     };
 
     return (

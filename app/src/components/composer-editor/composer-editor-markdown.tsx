@@ -1,176 +1,188 @@
 import React from 'react';
 import { localized } from 'mailspring-exports';
-import { handleFilePasted, shouldAttachPastedFile } from './composer-editor';
+import { mount, type Editor } from '../../../../markdown-editor/editor.ts';
+import type { MarkdownDocument } from '../../../../markdown-editor/parser.ts';
+import { localPathForEditorFile } from './composer-editor';
 import { splitMarkdownBody } from './markdown-body';
 
 interface MarkdownEditorProps {
   source: string;
   body: string;
   readOnly: boolean;
-  onChange: (source: string) => void;
+  onChange: (markdown: MarkdownDocument) => void;
   onFileReceived: (path: string | Promise<string>) => void;
 }
 
-// Keep signature and quoted email HTML inside an isolated document. The frame runs no
-// script (sandbox without allow-scripts, plus the CSP); the composer patches the two
-// containers from outside, so the quoted message is parsed and laid out once.
-const previewDocument = `<!doctype html><meta charset="utf-8">
+// The parent patches this script-free frame. Message HTML never enters the editable DOM.
+const frameDocument = `<!doctype html><meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
   <style>
-    :root { color-scheme: light dark; font: 14px system-ui; overflow-wrap: anywhere; }
+    :root { color-scheme: light dark; font: 14.5px system-ui; line-height: 1.5; overflow-wrap: anywhere; }
+    body { margin: 0; }
+    .frame-content { display: flow-root; }
     img, table { max-width: 100%; }
     pre { white-space: pre-wrap; }
     blockquote { margin-inline: 0; padding-inline-start: 1em; border-inline-start: 2px solid GrayText; }
-  </style><div id="authored"></div><div id="generated"></div>`;
+  </style><div class="frame-content"></div>`;
 
-export class ComposerEditorMarkdown extends React.Component<MarkdownEditorProps> {
-  state = { preview: !!AppEnv.config.get('core.composing.markdownPreview') };
-  source = React.createRef<HTMLTextAreaElement>();
-  frame = React.createRef<HTMLIFrameElement>();
-  private pendingPreview = 0;
-  private authoredEl: HTMLElement = null;
-  private generatedEl: HTMLElement = null;
-  private previewScroller: Element = null;
-  private shown = ['', ''];
-  private followedRatio = -1;
+class MarkdownSuffix extends React.PureComponent<{
+  html: string;
+  colorScheme: 'dark' | 'light';
+}> {
+  private frame = React.createRef<HTMLIFrameElement>();
+  private content: HTMLElement;
+  private resize: ResizeObserver;
+  private pendingResize = 0;
 
-  focus() {
-    this.source.current?.focus();
-  }
-
-  componentDidUpdate() {
-    this.schedulePreview();
+  componentDidUpdate(previous: Readonly<MarkdownSuffix['props']>) {
+    if (previous.colorScheme !== this.props.colorScheme) this.applyScheme();
+    if (this.content && previous.html !== this.props.html) this.updateContent();
   }
 
   componentWillUnmount() {
-    cancelAnimationFrame(this.pendingPreview);
+    cancelAnimationFrame(this.pendingResize);
+    this.resize?.disconnect();
   }
 
-  // Coalesced, and runs after the keystroke's frame has painted so that preview layout
-  // stays out of key-to-paint time.
-  private schedulePreview = () => {
-    if (this.pendingPreview || !this.state.preview) return;
-    this.pendingPreview = requestAnimationFrame(() => {
-      setTimeout(() => {
-        this.pendingPreview = 0;
-        this.updatePreview();
-      });
-    });
-  };
+  private applyScheme() {
+    this.content?.ownerDocument.documentElement.style.setProperty(
+      'color-scheme',
+      this.props.colorScheme,
+      'important'
+    );
+  }
 
-  private onPreviewLoad = () => {
+  private updateContent() {
+    this.content.innerHTML = this.props.html;
+    for (const link of this.content.querySelectorAll<HTMLElement>('a[href], area[href]')) {
+      link.tabIndex = -1;
+    }
+  }
+
+  private onLoad = () => {
     const frame = this.frame.current;
     const doc = frame.contentDocument;
-    // Looked up once, while the document holds nothing else: quoted HTML such as
-    // <img name="getElementById"> shadows these properties on the document afterwards.
-    this.authoredEl = doc.getElementById('authored');
-    this.generatedEl = doc.getElementById('generated');
-    this.previewScroller = doc.scrollingElement;
-    // A followed link would replace the preview document with the linked page.
-    doc.addEventListener('click', (event) => event.preventDefault());
-    // Follow the theme rather than the OS, on both sides so the frame stays transparent;
-    // !important outranks a color-scheme declared by quoted mail. Read once per load.
-    const scheme = AppEnv.themes.isActiveThemeDark() ? 'dark' : 'light';
-    frame.style.colorScheme = scheme;
-    doc.documentElement.style.setProperty('color-scheme', scheme, 'important');
-    this.shown = ['', ''];
-    this.updatePreview();
-  };
-
-  private updatePreview() {
-    const { authoredEl, previewScroller } = this;
-    const frame = this.frame.current;
-    if (!frame || authoredEl?.ownerDocument !== frame.contentDocument) return;
-
-    const [authored, generated] = splitMarkdownBody(this.props.body);
-    const authoredChanged = authored !== this.shown[0];
-    // Ceiling: the whole authored subtree is re-parsed per update, so continuous typing
-    // waits on an update that outlasts a frame.
-    if (authoredChanged) authoredEl.innerHTML = authored;
-    if (generated !== this.shown[1]) this.generatedEl.innerHTML = generated;
-    this.shown = [authored, generated];
-
-    // Follow the writer: the source's scroll ratio maps onto the authored part only, so
-    // the end of the source shows the end of the rendered text and not the quote below it.
-    // Other re-renders leave the preview where the reader scrolled it.
-    const source = this.source.current;
-    const sourceRange = source.scrollHeight - source.clientHeight;
-    if (sourceRange <= 0) return;
-    const ratio = source.scrollTop / sourceRange;
-    if (!authoredChanged && ratio === this.followedRatio) return;
-    this.followedRatio = ratio;
-    const authoredBottom = authoredEl.offsetTop + authoredEl.offsetHeight;
-    previewScroller.scrollTop = ratio * Math.max(0, authoredBottom - previewScroller.clientHeight);
-  }
-
-  private togglePreview = () => {
-    const preview = !this.state.preview;
-    AppEnv.config.set('core.composing.markdownPreview', preview);
-    this.setState({ preview });
+    if (!doc || doc.URL !== 'about:srcdoc') return;
+    // Cache the container before quoted HTML can shadow named document properties.
+    this.content = doc.querySelector('.frame-content');
+    if (!this.content) return;
+    this.content.id = 'generated';
+    for (const type of ['click', 'auxclick']) {
+      doc.addEventListener(type, (event) => event.preventDefault(), true);
+    }
+    this.applyScheme();
+    this.updateContent();
+    this.resize?.disconnect();
+    this.resize = new ResizeObserver(() => {
+      if (this.pendingResize) return;
+      this.pendingResize = requestAnimationFrame(() => {
+        this.pendingResize = 0;
+        const height = this.content.scrollHeight;
+        frame.style.height = `${height}px`;
+        frame.tabIndex = height > frame.clientHeight ? 0 : -1;
+      });
+    });
+    this.resize.observe(this.content);
   };
 
   render() {
-    const { preview } = this.state;
-    const { source, readOnly, onChange, onFileReceived } = this.props;
     return (
-      <div className="composer-editor-markdown">
-        <textarea
-          ref={this.source}
-          aria-label={localized('Markdown source')}
-          rows={8}
-          tabIndex={0}
-          value={source}
-          readOnly={readOnly}
-          spellCheck={AppEnv.config.get('core.composing.spellcheck')}
-          onChange={(event) => onChange(event.currentTarget.value)}
-          onScroll={this.schedulePreview}
-          onPaste={(event) => {
-            if (readOnly) return;
-            if (
-              shouldAttachPastedFile(event.clipboardData) &&
-              handleFilePasted(event.nativeEvent, onFileReceived)
-            ) {
-              event.preventDefault();
-            }
-          }}
-        />
-        {/* CSS places the strip last. The preview is out of the Tab order, links included. */}
-        <div className="composer-editor-markdown-toolbar">
-          <button
-            type="button"
-            tabIndex={0}
-            aria-pressed={preview}
-            // A mouse click leaves focus, and the cursor, in the source.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={this.togglePreview}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
-            {localized('Preview')}
-          </button>
-        </div>
-        {preview && (
-          <iframe
-            ref={this.frame}
-            title={localized('Markdown preview')}
-            tabIndex={-1}
-            sandbox="allow-same-origin"
-            srcDoc={previewDocument}
-            onLoad={this.onPreviewLoad}
-          />
-        )}
+      <iframe
+        ref={this.frame}
+        className="composer-markdown-suffix"
+        title={localized('Signature and quoted message')}
+        tabIndex={-1}
+        sandbox="allow-same-origin"
+        style={{ colorScheme: this.props.colorScheme }}
+        srcDoc={frameDocument}
+        onLoad={this.onLoad}
+      />
+    );
+  }
+}
+
+/**
+ * On each commit, React 17 saves the selection of a focused element whose `contentEditable` is
+ * 'true', and walks all of its text to do so (`getSelectionInformation` in ReactInputSelection.js).
+ * In a 150 KB draft that takes about 17 ms per key. The editor keeps its own selection, so scripts
+ * read another value here. The browser goes by the attribute, which stays the same.
+ */
+function skipReactSelectionSaving(field: HTMLElement) {
+  Object.defineProperty(field, 'contentEditable', {
+    get: () => (field.isContentEditable ? 'plaintext-only' : 'false'),
+    set: (value: string) => field.setAttribute('contenteditable', value),
+  });
+}
+
+export class ComposerEditorMarkdown extends React.Component<MarkdownEditorProps> {
+  state = {
+    colorScheme: AppEnv.themes.isActiveThemeDark() ? ('dark' as const) : ('light' as const),
+  };
+  private host = React.createRef<HTMLDivElement>();
+  private editor: Editor;
+  private subscriptions: { dispose(): void }[];
+
+  focus() {
+    this.editor.focus();
+  }
+
+  focusEnd() {
+    this.editor.focusEnd();
+  }
+
+  componentDidMount() {
+    this.editor = mount(this.host.current, {
+      source: this.props.source,
+      label: localized('Message body'),
+      spellcheck: AppEnv.config.get('core.composing.spellcheck'),
+      readOnly: this.props.readOnly,
+      onChange: (markdown) => this.props.onChange(markdown),
+      onFiles: (files) => {
+        for (const file of files) this.props.onFileReceived(localPathForEditorFile(file));
+      },
+    });
+    skipReactSelectionSaving(this.host.current.querySelector('[role="textbox"]'));
+    this.subscriptions = [
+      AppEnv.commands.add(this.host.current, {
+        'core:undo': this.replayHistory('historyUndo'),
+        'core:redo': this.replayHistory('historyRedo'),
+      }),
+      AppEnv.config.onDidChange('core.composing.spellcheck', ({ newValue }) =>
+        this.editor.setSpellcheck(newValue)
+      ),
+      AppEnv.themes.onDidChangeActiveThemes(() =>
+        this.setState({ colorScheme: AppEnv.themes.isActiveThemeDark() ? 'dark' : 'light' })
+      ),
+    ];
+  }
+
+  componentDidUpdate() {
+    this.editor.setReadOnly(this.props.readOnly);
+    this.editor.replaceDocument(this.props.source);
+  }
+
+  componentWillUnmount() {
+    for (const subscription of this.subscriptions) subscription.dispose();
+    this.editor.destroy();
+  }
+
+  private replayHistory = (inputType: 'historyUndo' | 'historyRedo') => (event: Event) => {
+    event.stopPropagation();
+    // Chromium's Edit menu cannot replay edits recorded by the source editor.
+    event.target.dispatchEvent(
+      new InputEvent('beforeinput', { inputType, cancelable: true, bubbles: true })
+    );
+  };
+
+  render() {
+    const { colorScheme } = this.state;
+    const [, generated] = splitMarkdownBody(this.props.body);
+    // DraftFactory seeds an empty rich body with a line break.
+    const hasGenerated = !/^(?:\s|<br\s*\/?>)*$/i.test(generated);
+    return (
+      <div className="composer-editor-markdown" style={{ colorScheme }}>
+        <div ref={this.host} />
+        {hasGenerated && <MarkdownSuffix html={generated} colorScheme={colorScheme} />}
       </div>
     );
   }

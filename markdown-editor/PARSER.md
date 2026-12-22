@@ -6,12 +6,13 @@ import { renderEmail } from './email.ts';
 
 const document = parse('Hello **Ana**');
 document.source; // the exact input
-renderEmail(document); // '<p style="margin:1em 0">Hello <strong>Ana</strong></p>\n'
+renderEmail(document); // '<p style="margin:0">Hello <strong>Ana</strong></p>\n'
 ```
 
 `parse` accepts any string. Unfinished or unsupported syntax becomes text. `renderEmail` returns the
 HTML the writer authored, or an empty string for an empty draft. The host adds its wrapper, signature
-and quoted message. Both functions run in Node and in the browser, without a DOM.
+and quoted message. The standalone playground and Mailspring's Markdown composer share both
+functions. They run in Node and in the browser, without a DOM.
 
 ## The tree
 
@@ -70,17 +71,18 @@ These limits keep pasted text from freezing the editor or filling the mail:
 packed with every element took about 10 ms (median of 100 runs), and 150 KB of plain paragraphs
 took 0.5 ms.
 
-## Differences from Mailspring's current renderer
+## Differences from the historical Mailspring renderer
 
-`tests/comparison.test.ts` compares the email output with output frozen from
-`app/src/components/composer-editor/markdown-body.ts`. The intentional differences and their exact
-output are in [tests/corpus.ts](tests/corpus.ts):
+`tests/comparison.test.ts` compares the shared renderer's email output with the output of
+Mailspring's former renderer at commit `e5975261c`.
+[The fixture](tests/fixtures/current-renderer.json) preserves that baseline.
+[The comparison corpus](tests/corpus.ts) records the intentional differences and their exact output.
 
 - Single line endings become `<br>`. This is decision D1 in the plan.
 - Blocks have no margins. Each blank line is an empty line (`<div><br></div>`) instead, so all of them
   have the same height. A draft that ends in a line ending sends an empty line at the end. An unclosed
   code block has that line inside it. A link definition leaves the email with one blank line above it.
-- Images and blocked links stay as typed, including any formatting in the label. The current renderer sends an image with an absolute
+- Images and blocked links stay as typed, including any formatting in the label. The former renderer sends an image with an absolute
   address as `!` and a link.
 - Links never nest, and a link without a destination is text.
 - An address in angle brackets shows as typed, without decoding `%C3%A9`.
@@ -89,7 +91,7 @@ output are in [tests/corpus.ts](tests/corpus.ts):
 - A heading, list, quote or fence marker wins over a table header on the same line.
 - The line after a link definition continues that paragraph. An indented line or a lone `*` there is
   text.
-- A line with fewer `>` than the quoted text above it is in fewer quotes. The current renderer keeps
+- A line with fewer `>` than the quoted text above it is in fewer quotes. The former renderer keeps
   it in the deeper quote. It also keeps text without indentation in the list item above.
 - A no-break space (Option+Space on a Mac) between `[label]:` and the address makes the definition
   text. So does a backslash and a tab after the address.
@@ -97,8 +99,7 @@ output are in [tests/corpus.ts](tests/corpus.ts):
 - Two differences do not show: spaces on the last line of an unclosed fence are kept, and empty code
   in a list item starts on a new line of HTML.
 
-After changing a source in the corpus, freeze it again with
-`node tests/freeze-current-renderer.ts`. That script needs the app's dependencies. The tests do not.
+Keep the historical fixture and its inputs fixed. Add new cases to the [email tests](tests/email.test.ts).
 
 ## Files
 

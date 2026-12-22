@@ -1,11 +1,22 @@
 import { expect, test, type Page } from '@playwright/test';
-import { body, mountEditor, paintedCaret, select, selectedRange } from './editor-helpers.ts';
+import {
+  body,
+  expectFaithful,
+  marked,
+  mod,
+  mountEditor,
+  paintedCaret,
+  select,
+  selectedRange,
+} from './editor-helpers.ts';
+
+const lineAt = (text: string, offset: number) => text.slice(0, offset).split('\n').length - 1;
 
 /** Presses a key and tells which line of the text the cursor is on, and where the caret shows. */
 async function press(page: Page, key: string, text: string) {
   await page.keyboard.press(key);
   const { head } = await selectedRange(page);
-  return { line: text.slice(0, head).split('\n').length - 1, caret: await paintedCaret(page) };
+  return { line: lineAt(text, head), caret: await paintedCaret(page) };
 }
 
 for (const draft of [
@@ -53,6 +64,80 @@ for (const draft of ['> |', '> a\n> |', '> a\n>|\n> b', '> > a\n> > |\n> b', '- 
     await page.keyboard.press('Home');
     expect(caret).toEqual(await paintedCaret(page));
   });
+
+for (const markers of [
+  ['-', '-', '-'],
+  ['1.', '2.', '3.'],
+]) {
+  const [first, middle, last] = markers;
+  const text = `${first} Alpha\n${middle} Bravo\n${last} Charlie`;
+  test(`vertical arrows leave the revealed ${middle} list marker in one press`, async ({
+    page,
+  }) => {
+    await mountEditor(page, text);
+    for (const [key, line] of [
+      ['ArrowDown', 2],
+      ['ArrowUp', 0],
+    ] as const) {
+      await body(page).locator('li').nth(1).click();
+      await page.keyboard.press('Home');
+      await page.keyboard.press('Home');
+      expect(await marked(page)).toBe(`${first} Alpha\n|${middle} Bravo\n${last} Charlie`);
+      const before = await paintedCaret(page);
+      const after = await press(page, key, text);
+      expect.soft(after.line, key).toBe(line);
+      expect.soft(after.caret, key).not.toBeNull();
+      expect.soft(after.caret?.top, key).not.toBe(before?.top);
+    }
+    await expectFaithful(page);
+  });
+}
+
+for (const [name, text] of [
+  ['at the top level', '```\nAlpha\n\n\n```\n\nBravo'],
+  ['in a quote', '> ```\n> Alpha\n>\n>\n> ```\n>\n> Bravo'],
+  ['in a list', '- ```\n  Alpha\n\n\n  ```\n\n  Bravo'],
+] as const) {
+  test(`Up from below a closed fence stops on both trailing blank lines ${name}`, async ({
+    page,
+  }) => {
+    await mountEditor(page, text);
+    const start = text.replace('Bravo', '|Bravo');
+    await select(page, start);
+    const code = body(page).locator('pre');
+    const heightInLines = () =>
+      code.evaluate((pre) => {
+        const line = parseFloat(getComputedStyle(pre).lineHeight);
+        return pre.getBoundingClientRect().height / line;
+      });
+    expect(await heightInLines()).toBeCloseTo(3);
+    const lines = [5, 3, 2, 1];
+    const stops = [];
+    for (const expected of lines) {
+      const stop = await press(page, 'ArrowUp', text);
+      expect.soft(stop.line).toBe(expected);
+      expect.soft(stop.caret).not.toBeNull();
+      stops.push(stop.caret?.top);
+    }
+    // The opening fence appears above the caret when it enters the block.
+    for (const [i, top] of stops.slice(2).entries()) expect(top!).toBeLessThan(stops[i + 1]!);
+    expect(await heightInLines()).toBeCloseTo(5);
+
+    await select(page, text.replace('Bravo', 'B|ravo'));
+    for (const line of lines) {
+      await page.keyboard.press('Shift+ArrowUp');
+      const { anchor, head } = await selectedRange(page);
+      expect(anchor).toBe(text.indexOf('Bravo') + 1);
+      expect(lineAt(text, head)).toBe(line);
+    }
+    const { anchor, head } = await selectedRange(page);
+    await page.keyboard.press(`${mod}+c`);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      text.slice(head, anchor)
+    );
+    await expectFaithful(page);
+  });
+}
 
 /** The height of the editor, where each block in it starts, and where the caret shows. */
 async function look(page: Page) {

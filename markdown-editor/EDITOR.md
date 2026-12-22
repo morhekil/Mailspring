@@ -50,7 +50,11 @@ Every character of the source is in a text node of the editable element, in orde
 `textContent` is the source. Hidden Markdown is there with `display: none`. That makes a position on
 the page a position in the source, and nothing that the writer typed can go missing.
 
-1. The editor cancels the browser's own edit in `beforeinput`.
+Chromium exposes each ordered-list number in the accessibility tree through the same generated
+marker that draws it. When the caret reveals the Markdown marker, Chromium exposes the written
+marker and drops the generated number. Unordered bullet glyphs stay hidden from assistive technology.
+
+1. The editor cancels the browser's own edit when `beforeinput` is cancelable.
 2. A command turns the key into an `Edit`: a range of the source, its new text and the selection.
 3. `parse` reads the new source and `layout.ts` describes the elements to show for it.
 4. `view.ts` changes the DOM nodes that differ. The others stay, with their spelling marks.
@@ -60,9 +64,17 @@ Moving the cursor only adds or removes the class `md-on`, which shows the Markdo
 markers never show, because the borders stand for them. So `outsideQuoteMarkers` keeps the cursor and the
 ends of a selection behind them, except when the whole draft is selected.
 
-An input method is the exception, because the browser does not let a page cancel its edits. The
-browser writes to the page, and the source gets the result once, at `compositionend`. Anything else
-that changes the draft has to call `endComposition` first.
+During input method composition, Chromium writes provisional text to the page. The editor saves the
+source selection at `compositionstart` and ignores provisional `input` events. At `compositionend`,
+it rebuilds the affected block and applies the committed text once at the saved range. If composition
+ends without committed text, it restores the source view and selection. Commands that change the
+draft during composition first call `endComposition`.
+
+Outside composition, `adoptPage` handles native edits that reach `input` without a cancelable
+`beforeinput`, such as a spelling replacement. It compares the page's text with the Markdown source
+to find the changed range, preserves hidden syntax at the beginning of that range, and rebuilds the
+DOM from the source. A text change enters the editor's undo history with the cursor taken from the
+native edit. Browser-added markup alone leaves the source and its history unchanged.
 
 An edit runs `layout.ts` only for the blocks that it changes, and a cursor move looks only at the
 blocks that it touches. `tests/performance.spec.ts` measures both in a 150 KB draft.
@@ -76,6 +88,9 @@ exception: it keeps the browser's own margin.
 A code block without its closing fence also shows the empty line that it ends in. If it has no text, it
 is taller than in the email, because its fence always shows.
 
+Arrow Up enters a closed code block from below on its last visible line, even if that line is empty.
+Arrow Up and Arrow Down also leave a list item in one press when the cursor is on its revealed marker.
+
 ## Chromium behaviour that the code works around
 
 | What Chromium does | Where the editor deals with it |
@@ -86,6 +101,8 @@ is taller than in the email, because its fence always shows.
 | Chooses the clicked node before the page hears of the click | Nothing shows or hides while the button is down. `selectAround` repeats a double or triple click after the text has moved |
 | Has an extra place for the cursor on each side of a table | `leaveTableEdge` |
 | Scrolls on Home and End on a Mac, and does not move the cursor | `jumps` |
+| Treats an absolutely positioned list marker as a separate line | The revealed marker hangs in the gutter from a zero-width box on the item's first line |
+| Skips trailing newlines when entering a code block from below | A `br` draws the break before the closing fence. The source newline stays hidden beside it |
 | Moves the cursor to the next line when the end of a wrapped line is selected again | The editor does not set a selection that is already there |
 | Does not scroll to a selection that a script makes | `scrollToCursor` |
 | Measures nothing for a cursor between an element and the line ending behind it | `cursorRect` |
@@ -93,6 +110,7 @@ is taller than in the email, because its fence always shows.
 | Can put the cursor in front of hidden Markdown at the start of a line | `outsideQuoteMarkers` moves it behind quote markers |
 | Reports a cursor move only after the next key, if that one is quick | `keydown` reads the selection first |
 | Changes a block's nodes while it composes, and deletes hidden Markdown next to a line that becomes empty | `view.forget` builds the block again |
+| Changes the DOM outside composition without a cancelable `beforeinput` | `adoptPage` reconciles the changed text on `input` |
 | Never reports the end of a composition whose text a script has replaced | `endComposition` |
 | Lays out all blocks of a box again when one of them changes | `view.ts` puts about 100 blocks in a box of their own, a `Group` |
 
