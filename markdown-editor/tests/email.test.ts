@@ -35,3 +35,7 @@ sends('strikethrough', { '~~a~~ ~b~': `${p}<s>a</s> ~b~</p>\n` });
 sends('inline code', {
   '`a <b>\nc` ``d`` e': `${p}<code>a &lt;b&gt; c</code> <code>d</code> e</p>\n`,
 });
+
+sends('escaped characters without the backslash', {
+  '\\*a\\* \\<b \\c': `${p}*a* &lt;b \\c</p>\n`,
+});

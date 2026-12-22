@@ -39,8 +39,9 @@ interface Delimiter {
   closer?: number;
 }
 
-const plainText = /[^\n*_~[\]`]+/y;
+const plainText = /[^\n\\*_~[\]`]+/y;
 const delimiterRun = /\*+|_+|~+/y;
+const escape = /\\[!-/:-@[-`{-~]/y;
 const backtickRun = /`+/y;
 const backtickRuns = /`+/g;
 const trailingSpace = /[ \t]+$/;
@@ -77,6 +78,8 @@ class InlineParser {
     switch (this.text[this.position]) {
       case '\n':
         return this.push('softBreak', this.position + 1);
+      case '\\':
+        return this.parseEscape();
       case '*':
       case '_':
       case '~':
@@ -103,11 +106,23 @@ class InlineParser {
     this.position = to;
   }
 
+  private parseEscape() {
+    const from = this.position;
+    const to = this.matchEnd(escape);
+    if (to === from) return this.push('text', from + 1);
+    const children: InlineNode[] = [
+      { kind: 'marker', from, to: from + 1 },
+      { kind: 'text', from: from + 1, to },
+    ];
+    this.nodes.push({ kind: 'escape', from, to, children });
+    this.position = to;
+  }
+
   private parseCode() {
     const from = this.position;
     const openerEnd = this.matchEnd(backtickRun);
     const width = openerEnd - from;
-    const closers = this.backticksByWidth().get(width)!;
+    const closers = this.backticksByWidth().get(width) ?? [];
     while (closers[closers.length - 1] < openerEnd) closers.pop();
     const closer = closers.pop();
     if (closer === undefined) return this.push('text', openerEnd);

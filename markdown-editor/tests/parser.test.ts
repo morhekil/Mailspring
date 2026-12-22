@@ -89,3 +89,17 @@ parses('keeps inline code verbatim', {
   '*a `b* c`': 'paragraph["*a " code[<`> "b* c" <`>]]',
   '[a `](http://e.com)`': 'paragraph["[a " code[<`> "](http://e.com)" <`>]]',
 });
+
+parses('hides the backslash of an escaped character', {
+  '\\*a\\* \\a \\\\ \\':
+    'paragraph[escape[<\\\\> "*"] "a" escape[<\\\\> "*"] " \\\\a " escape[<\\\\> "\\\\"] " \\\\"]',
+  '\\``a` \\``': 'paragraph[escape[<\\\\> "`"] code[<`> "a" <`>] " " escape[<\\\\> "`"] "`"]',
+});
+
+test('escapes every ASCII punctuation character', () => {
+  for (const character of '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~') {
+    const source = `x \\${character}`;
+    const slice = JSON.stringify(character);
+    assert.equal(outline(source), `paragraph["x " escape[<\\\\> ${slice}]]`);
+  }
+});
