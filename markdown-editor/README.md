@@ -42,6 +42,7 @@ Use Cmd on a Mac and Ctrl elsewhere.
 | Cmd+Up and Cmd+Down on a Mac, Ctrl+Home and Ctrl+End elsewhere | Go to the very start and end of the draft. If it starts with a list, the cursor lands in front of the first marker |
 | Shift with any of the keys above that move the cursor | Extends the selection |
 | Cmd/Ctrl+A | Selects the whole draft with its hidden Markdown, so typing over it leaves nothing behind |
+| Cmd/Ctrl+Z, and with Shift | Undoes an edit, and redoes it. Characters typed without a pause of more than a second are undone together. Ctrl+Y also redoes, except on a Mac |
 | Cmd/Ctrl+] and Cmd/Ctrl+[ | Indent and outdent the selected items with everything in them. The first item of a list has nothing to go under, so it stays |
 | Cmd/Ctrl+B and Cmd/Ctrl+I | Add bold or italics to the selection, or remove them when it is exactly the formatted text. Selecting only part of a bold phrase changes nothing |
 | Cmd/Ctrl+K | Makes a link of the selection and puts the cursor where the address goes |

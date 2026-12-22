@@ -26,7 +26,9 @@ the clipboard for writers.
 - **Keys.** Every keydown event bubbles to the host. The shortcuts that the editor uses have
   `defaultPrevented` set. While an input method composes text, keydown events stop at the editor, so
   that the Enter that accepts a word does not send the message.
-- **Files.** `onFiles` runs once for each paste or drop of files, and the editor inserts nothing.
+- **Files.** `onFiles` runs once for each paste or drop of files, and the editor inserts nothing. Text
+  that comes with a picture of itself, such as copied spreadsheet cells, is inserted instead. A locked
+  editor ignores both.
 - **Focus.** `focus()` returns to the last selection. `focusEnd()` goes to the end of the draft and
   scrolls there.
 - **Another copy of the draft.** `replaceDocument` does not call `onChange`. It clears the undo
