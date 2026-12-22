@@ -190,13 +190,36 @@ parses('runs an unclosed fence to the end, trailing line endings included', {
   '```': 'codeBlock(fenced=true)[<```>]',
 });
 
-parses('nests quotes and continues their paragraphs', {
+parses('ends a quote at the first line without its marker', {
   '> a\n> **b\n>c**\nd':
     'blockquote[quoteMarker">" indent" " paragraph["a" softBreak"\\n" quoteMarker">" indent" " ' +
-    'strong[<**> "b" softBreak"\\n" quoteMarker">" "c" <**>] softBreak"\\n" "d"]]',
+    'strong[<**> "b" softBreak"\\n" quoteMarker">" "c" <**>]]] newline"\\n" paragraph["d"]',
   '> > a\n> b\n\nc':
-    'blockquote[quoteMarker">" indent" " blockquote[quoteMarker">" indent" " paragraph["a" softBreak"\\n" ' +
-    'quoteMarker">" indent" " "b"]]] newline"\\n" blank"\\n" paragraph["c"]',
+    'blockquote[quoteMarker">" indent" " blockquote[quoteMarker">" indent" " paragraph["a"]] newline"\\n" ' +
+    'quoteMarker">" indent" " paragraph["b"]] newline"\\n" blank"\\n" paragraph["c"]',
+  '> a\n    b':
+    'blockquote[quoteMarker">" indent" " paragraph["a"]] newline"\\n" indent"    " codeBlock(fenced=false)["b"]',
+  '> [a]: http://e.com\n"t"':
+    'blockquote[quoteMarker">" indent" " definition[<[a]: http://e.com>]] newline"\\n" paragraph["\\"t\\""]',
+});
+
+parses('ends a quote in a list item without ending the item', {
+  '- > a\n  b\nc':
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " blockquote[' +
+    'quoteMarker">" indent" " paragraph["a"]] newline"\\n" indent"  " paragraph["b" softBreak"\\n" "c"]]]',
+  '- > a\nb':
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " blockquote[' +
+    'quoteMarker">" indent" " paragraph["a"]]]] newline"\\n" paragraph["b"]',
+});
+
+parses('continues the text of a list item in a quote only behind the quote marker', {
+  '> - a\n> b\nc':
+    'blockquote[quoteMarker">" indent" " list(ordered=false start=1 tight=true)[listItem(number=1)[' +
+    'listMarker"-" indent" " paragraph["a" softBreak"\\n" quoteMarker">" indent" " "b"]]]] newline"\\n" ' +
+    'paragraph["c"]',
+});
+
+parses('keeps blank lines, code and lists in quotes', {
   '> a\n>\n>  \n> # b\nc':
     'blockquote[quoteMarker">" indent" " paragraph["a"] newline"\\n" quoteMarker">" blank"\\n" ' +
     'quoteMarker">" blank"  \\n" quoteMarker">" indent" " heading(level=1)[<# > "b"]] newline"\\n" paragraph["c"]',
@@ -275,7 +298,7 @@ parses('reads underlined headings', {
   'text\n-': 'heading(level=2)["text" <\\n> <->]',
   '> a\n> ---\n> b\n===':
     'blockquote[quoteMarker">" indent" " heading(level=2)["a" <\\n> quoteMarker">" indent" " <--->] ' +
-    'newline"\\n" quoteMarker">" indent" " paragraph["b" softBreak"\\n" "==="]]',
+    'newline"\\n" quoteMarker">" indent" " paragraph["b"]] newline"\\n" paragraph["==="]',
   '===\na\n    ===\n= =\n==a':
     'paragraph["===" softBreak"\\n" "a" softBreak"\\n" indent"    " "===" softBreak"\\n" "= =" softBreak"\\n" "==a"]',
   '- a\n---':
@@ -306,8 +329,8 @@ parses('leaves near-tables as text', {
     'paragraph["a|b" softBreak"\\n" "-|-|-"] newline"\\n" blank"\\n" paragraph["a" softBreak"\\n" "-|-"]',
   'a\n    b|c\n-|-': 'paragraph["a" softBreak"\\n" indent"    " "b|c" softBreak"\\n" "-|-"]',
   '> a\nb|c\n> -|-':
-    'blockquote[quoteMarker">" indent" " paragraph["a" softBreak"\\n" "b|c" softBreak"\\n" ' +
-    'quoteMarker">" indent" " "-|-"]]',
+    'blockquote[quoteMarker">" indent" " paragraph["a"]] newline"\\n" paragraph["b|c"] newline"\\n" ' +
+    'blockquote[quoteMarker">" indent" " paragraph["-|-"]]',
   '|a|b|\n|-|x|': 'paragraph["|a|b|" softBreak"\\n" "|-|x|"]',
 });
 

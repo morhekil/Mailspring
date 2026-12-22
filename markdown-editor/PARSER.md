@@ -44,6 +44,9 @@ The dialect follows [CommonMark 0.31.2](https://spec.commonmark.org/0.31.2/) wit
 `~~strikethrough~~`. These parts differ from CommonMark:
 
 - Each line ending in a paragraph is a line break in the mail.
+- A line is only in the quotes whose `>` it has. In CommonMark, text directly below a quoted paragraph
+  continues it even without the `>`. Here `> > a⏎> b⏎c` puts `b` in one quote and `c` in none. Text
+  without its indentation still continues a list item, also in a quote: `> - a⏎> b` keeps `b` in the item.
 - Links open `http`, `https` and `mailto` addresses. Any other link, and every image, stays exactly
   as typed.
 - Raw HTML is text.
@@ -83,7 +86,9 @@ output are in [tests/corpus.ts](tests/corpus.ts):
 - Inline code drops the indentation of its continuation lines.
 - A heading, list, quote or fence marker wins over a table header on the same line.
 - The line after a link definition continues that paragraph. An indented line or a lone `*` there is
-  text, and unmarked text stays in the quote or list item.
+  text, and text without indentation stays in the list item.
+- A line with fewer `>` than the quoted text above it is in fewer quotes. The current renderer keeps
+  it in the deeper quote.
 - A no-break space (Option+Space on a Mac) between `[label]:` and the address makes the definition
   text. So does a backslash and a tab after the address.
 - Two blank lines after an empty list item do not split the list.

@@ -107,6 +107,14 @@ spaces('quotes keep the blank lines in them', {
   '> ': '[_]',
 });
 
+spaces('a line without the markers of the quote above is outside it', {
+  '> a\nb': '[a]b',
+  '> > a\n> b\n> > c\nd': '[[a]b[c]]d',
+  '- > a\n  b': '([a]b)',
+  '- > a\nb': '([a])b',
+  '> - a\n> b\nc': '[(a/b)]c',
+});
+
 spaces('every blank line at the end of a quote shows', {
   '> a\n> ': '[a_]',
   '> a\n>\n\nb': '[a_]_b',

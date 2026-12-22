@@ -42,7 +42,7 @@ export const sameAsCurrent: Record<string, string> = {
   'loose lists': '- a\n\n- b\n\n  c\n- d',
   'list after a paragraph': 'text\n- a\n- b\ntext',
   'blocks in lists': '- a\n\n  > b\n\n      c\n\n  ```\n  d\n  ```\n\n  # e\n-\n- f',
-  quotes: '> a\nb\n> c\n\n> d\n\n>e\n>> f\n> g\n\n> - h\n>   i\n> 1. j\n\n> ```\n> k\n> ```\nl',
+  quotes: '> a\n>b\n> c\n\n> d\n\n>e\n>> f\n>\n> g\n\n> - h\n>   i\n> 1. j\n\n> ```\n> k\n> ```\nl',
   'fenced code':
     '```\na\n```\n~~~js x\nb\n~~~\n````\n```\n````\n```&amp;\n```\n   ```\n   c\n  d\n   ```',
   'unclosed fence': 'a\n\n```\nb\n\nc',
@@ -108,7 +108,7 @@ export const differentFromCurrent: Record<string, { source: string; html: string
     source: '> a|b\n-|-',
     html:
       '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
-      '<p style="margin:0">a|b<br>\n-|-</p>\n</blockquote>\n',
+      '<p style="margin:0">a|b</p>\n</blockquote>\n<p style="margin:0">-|-</p>\n',
   },
   'a fence wins over a table': {
     source: '~~~ a|b\n-|-',
@@ -136,11 +136,17 @@ export const differentFromCurrent: Record<string, { source: string; html: string
       '<ul style="margin:0">\n<li>a\n' +
       '<pre style="margin:0;white-space:pre-wrap"><code></code></pre>\n</li>\n</ul>\n',
   },
-  'text after a definition continues its quote, as after any other text': {
-    source: '> [a]: http://e.com\nb',
+  'text after a definition continues its list item, as after any other text': {
+    source: '- [a]: http://e.com\nb',
+    html: '<ul style="margin:0">\n<li>b</li>\n</ul>\n',
+  },
+  'a line is only in the quotes whose markers it has': {
+    source: '> > a\n> b\nc',
     html:
       '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
-      '<p style="margin:0">b</p>\n</blockquote>\n',
+      '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
+      '<p style="margin:0">a</p>\n</blockquote>\n<p style="margin:0">b</p>\n</blockquote>\n' +
+      '<p style="margin:0">c</p>\n',
   },
   'two blank lines do not split a list after an empty item': {
     source: '-\n\n\n- a',

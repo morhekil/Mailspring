@@ -130,6 +130,33 @@ for (const [name, marked] of Object.entries({
   });
 }
 
+/** How many quote borders run beside each word. */
+const levels = ({ tops }: Pane) =>
+  Object.fromEntries(
+    Object.entries(tops)
+      .filter(([name]) => !name.startsWith('quote'))
+      .map(([word, top]) => {
+        const isInside = (i: number) =>
+          tops[`quote ${i} top`] <= top + 1 && top < tops[`quote ${i} bottom`];
+        const quotes = Object.keys(tops).filter((name) => /^quote \d+ top$/.test(name));
+        return [word, quotes.filter((_, i) => isInside(i)).length];
+      })
+  );
+
+for (const [draft, expected] of [
+  ['> Alpha\nBravo', { Alpha: 1, Bravo: 0 }],
+  ['> > Alpha\n> Bravo\nCharlie', { Alpha: 2, Bravo: 1, Charlie: 0 }],
+  ['> > Alpha\n> Bravo\n> > Charlie', { Alpha: 2, Bravo: 1, Charlie: 2 }],
+  ['- > Alpha\n  Bravo\n- Charlie', { Alpha: 1, Bravo: 0, Charlie: 0 }],
+  ['> - Alpha\n> Bravo\nCharlie', { Alpha: 1, Bravo: 1, Charlie: 0 }],
+] as const)
+  test(`only written markers draw quote borders in ${JSON.stringify(draft)}`, async ({ page }) => {
+    const panes = await open(page, draft);
+    expect(levels(panes.editor)).toEqual(expected);
+    expect(levels(panes.email)).toEqual(expected);
+    expectSamePlaces(panes, draft);
+  });
+
 test('a draft with only blank lines is as high in the email as in the editor', async ({ page }) => {
   for (const draft of ['', '\n', '\n\n\n', '> ', '> \n> \n> ']) {
     const { editor, email } = await open(page, draft);
