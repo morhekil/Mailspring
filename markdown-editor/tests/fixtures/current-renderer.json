@@ -56,9 +56,6 @@
     "- a\n  ```": "<ul style=\"margin:1em 0\">\n<li>a<pre style=\"margin:1em 0;white-space:pre-wrap\"><code></code></pre>\n</li>\n</ul>\n",
     "> [a]: http://e.com\nb": "<blockquote style=\"margin:0;padding:0 0 0 1em;border-left:2px solid #ccc\"></blockquote>\n<p style=\"margin:1em 0\">b</p>\n",
     "-\n\n\n- a": "<ul style=\"margin:1em 0\">\n<li></li>\n</ul>\n<ul style=\"margin:1em 0\">\n<li>a</li>\n</ul>\n",
-    "a\n": "<p style=\"margin:1em 0\">a</p>\n",
-    "```\na\n": "<pre style=\"margin:1em 0;white-space:pre-wrap\"><code>a\n</code></pre>\n",
-    "a\tb  \n\n\n\n\tcode\ttab\n\n\n\nend   \n\n": "<p style=\"margin:1em 0\">a\tb</p>\n<pre style=\"margin:1em 0;white-space:pre-wrap\"><code>code\ttab\n</code></pre>\n<p style=\"margin:1em 0\">end</p>\n",
-    "> a\n>\n> > b\n> >\n> >\n> > c\n>\n>\n> d": "<blockquote style=\"margin:0;padding:0 0 0 1em;border-left:2px solid #ccc\">\n<p style=\"margin:1em 0\">a</p>\n<blockquote style=\"margin:0;padding:0 0 0 1em;border-left:2px solid #ccc\">\n<p style=\"margin:1em 0\">b</p>\n<p style=\"margin:1em 0\">c</p>\n</blockquote>\n<p style=\"margin:1em 0\">d</p>\n</blockquote>\n"
+    "```\na\n": "<pre style=\"margin:1em 0;white-space:pre-wrap\"><code>a\n</code></pre>\n"
   }
 }

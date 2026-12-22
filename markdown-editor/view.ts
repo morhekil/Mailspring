@@ -1,5 +1,4 @@
 import {
-  isBlank,
   isText,
   layout,
   relayout,
@@ -14,7 +13,7 @@ type Position = [node: Node, offset: number];
 
 /**
  * Neighbouring blocks in a positioned box of their own. After a change Chromium lays out the box
- * it is in, and not every block and blank line of the draft.
+ * it is in, and not every block of the draft.
  */
 interface Group {
   dom: HTMLElement;
@@ -49,10 +48,7 @@ export class View {
     this.regroup(blocks, this.blocks);
   }
 
-  /**
-   * Updates the groups that hold a changed block. Only the first group may start with a blank line,
-   * because the space above one depends on the block in front of it.
-   */
+  /** Updates the groups that hold a changed block. */
   private regroup(before: LayoutElement[], after: LayoutElement[]) {
     const { groups } = this;
     const { start, end } = commonEnds(before, after);
@@ -61,15 +57,13 @@ export class View {
     let from = 0;
     while (first < groups.length - 1 && from + groups[first].size <= start)
       from += groups[first++].size;
-    if (first && from === start && isBlank(after[start])) from -= groups[--first].size;
     let last = first;
     let to = from + groups[first].size;
     while (to < changedTo) to += groups[++last].size;
 
     // The blocks after the change stay in the last group, and all others go to the first one.
-    let staying = last > first ? to - changedTo : 0;
+    const staying = last > first ? to - changedTo : 0;
     const newTo = after.length - (before.length - to);
-    while (staying && isBlank(after[newTo - staying])) staying--;
     for (const { dom } of before.slice(from + groups[first].size, to - staying)) dom!.remove();
     const blocks = after.slice(from, newTo - staying);
     patch(groups[first].dom, before.slice(from, from + groups[first].size), blocks);
@@ -227,7 +221,7 @@ function split(blocks: LayoutElement[]): LayoutElement[][] {
   const parts: LayoutElement[][] = [[]];
   for (const block of blocks) {
     const isFull = blocks.length > 2 * groupSize && parts[parts.length - 1].length >= groupSize;
-    if (isFull && !isBlank(block)) parts.push([]);
+    if (isFull) parts.push([]);
     parts[parts.length - 1].push(block);
   }
   return parts;

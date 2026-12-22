@@ -64,11 +64,10 @@ Use Cmd on a Mac and Ctrl elsewhere.
 
 #### Blank lines
 
-The editor always shows the blank lines you type, wherever the cursor is, and the email keeps them at the same height.
+Every blank line is as high as a line of text, in the editor and in the email. That includes the first one and the last one, and it does not matter where the cursor is.
 
-- **One blank line between two blocks** is the normal gap between them. Each further one adds an empty line.
-- **One blank line below a heading or list** changes nothing you can see, because the gap is there without it too.
-- **At the start or end of a draft or quote**, every blank line adds an empty line, including the first.
+- **Only blank lines separate text.** A heading or list without a blank line below it stands directly above the next line. Only a horizontal rule has a little space of its own.
+- **A link definition** such as `[1]: https://example.com` is not in the email, and neither is one blank line above it.
 - **An empty draft** gives an empty email.
 
 ### Copy, cut and paste

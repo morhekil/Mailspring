@@ -6,16 +6,14 @@ import type {
   MarkdownNode,
 } from './parser.ts';
 
-// Mail clients restyle bare elements, so every block carries its own spacing.
-const headingMargin = { 1: '.67em', 2: '.83em', 3: '1em', 4: '1.33em', 5: '1.67em', 6: '2.33em' };
+/**
+ * Only blank lines separate blocks, so each adds the same height. Every block says that it has no
+ * margin, because mail clients give bare elements their own.
+ */
+const noMargin = 'margin:0';
 
 // Mail clients drop an element without content, but not a line break.
 const emptyLine = '<div><br></div>\n';
-/**
- * Has the margin of a paragraph. It follows a block, because tables and rules have less space below
- * them than others, or stands where a paragraph would in a container without text.
- */
-const spacedEmptyLine = '<div style="margin-top:1em"><br></div>\n';
 
 /** Renders the HTML fragment a writer sends. The host adds its wrapper, signature and quote. */
 export function renderEmail(document: MarkdownDocument): string {
@@ -36,13 +34,9 @@ export function renderEmail(document: MarkdownDocument): string {
     return kind === 'newline' ? ' ' : '';
   };
 
-  let listDepth = 0;
-
   const list = (node: MarkdownElement & { kind: 'list' }): string => {
     const tag = node.ordered ? 'ol' : 'ul';
     const start = node.ordered && node.start !== 1 ? ` start="${node.start}"` : '';
-    const margin = listDepth ? '0' : '1em 0';
-    listDepth++;
     const items: string[] = [];
     for (const child of withEmptyLines(node.children)) {
       // A list can only hold items, so an empty line between two belongs to the first. If that has
@@ -50,9 +44,8 @@ export function renderEmail(document: MarkdownDocument): string {
       if (typeof child === 'string') items.push((items.pop() || '<br>\n') + child);
       else if (child.kind === 'listItem') items.push(itemContent(child, node.tight));
     }
-    listDepth--;
     const html = items.map((item) => `<li>${item}</li>\n`).join('');
-    return `<${tag}${start} style="margin:${margin}">\n${html}</${tag}>\n`;
+    return `<${tag}${start} style="${noMargin}">\n${html}</${tag}>\n`;
   };
 
   /** The paragraphs of a tight list have no element of their own. */
@@ -97,19 +90,17 @@ export function renderEmail(document: MarkdownDocument): string {
     const isLast = node === document.children.at(-1) && endsInLineEnding;
     const endsInEmptyLine = isLast || /^(quoteMarker|indent)$/.test(children.at(-1)!.kind);
     const lastEnding = !fenced || endsInEmptyLine ? '\n' : '';
-    return `<pre style="margin:1em 0;white-space:pre-wrap"><code${name}>${text}${lastEnding}</code></pre>\n`;
+    return `<pre style="${noMargin};white-space:pre-wrap"><code${name}>${text}${lastEnding}</code></pre>\n`;
   };
 
   const element = (node: MarkdownElement): string => {
     switch (node.kind) {
       case 'paragraph':
-        return `<p style="margin:1em 0">${content(node.children)}</p>\n`;
-      case 'heading': {
-        const margin = headingMargin[node.level];
-        return `<h${node.level} style="margin:${margin} 0">${content(node.children)}</h${node.level}>\n`;
-      }
+        return `<p style="${noMargin}">${content(node.children)}</p>\n`;
+      case 'heading':
+        return `<h${node.level} style="${noMargin}">${content(node.children)}</h${node.level}>\n`;
       case 'blockquote': {
-        const style = 'margin:0;padding:0 0 0 1em;border-left:2px solid #ccc';
+        const style = `${noMargin};padding:0 0 0 1em;border-left:2px solid #ccc`;
         const html = blocks(node.children);
         return `<blockquote style="${style}">${html && `\n${html}`}</blockquote>\n`;
       }
@@ -153,24 +144,23 @@ export function renderEmail(document: MarkdownDocument): string {
 }
 
 /**
- * The blocks of a container, and the HTML of each blank line that shows as an empty one. The first
- * blank line between two blocks does not, because their margins separate them already. Neither does
- * the line that a list item's marker is on.
+ * The blocks of a container, and the HTML of each blank line. The line that a list item's marker is
+ * on is not one.
  */
 function withEmptyLines(nodes: MarkdownNode[], isListItem = false): (MarkdownElement | string)[] {
   const shown: (MarkdownElement | string)[] = [];
-  const addEmptyLine = () =>
-    shown.push(typeof shown.at(-1) === 'object' ? spacedEmptyLine : emptyLine);
-  let isSeparator = isListItem;
+  let isMarkerLine = isListItem;
   const endBlankLine = () => {
-    if (!isSeparator) addEmptyLine();
-    isSeparator = false;
+    if (!isMarkerLine) shown.push(emptyLine);
+    isMarkerLine = false;
   };
   let hasPrefix = false;
   for (const node of nodes) {
     if ('children' in node) {
+      // The email leaves out definitions, so the line that separates one from the text goes too.
+      if (node.kind === 'definition' && shown.at(-1) === emptyLine) shown.pop();
       shown.push(node);
-      isSeparator = true;
+      isMarkerLine = false;
       hasPrefix = false;
     } else if (/^(quoteMarker|listMarker|indent)$/.test(node.kind)) hasPrefix = true;
     else {
@@ -180,10 +170,6 @@ function withEmptyLines(nodes: MarkdownNode[], isListItem = false): (MarkdownEle
     }
   }
   if (hasPrefix) endBlankLine();
-  const hasBlock = shown.some((node) => typeof node === 'object');
-  // At the end, the first blank line after the last block separates it from nothing.
-  if (hasBlock && !isSeparator) addEmptyLine();
-  if (!hasBlock && shown.length) shown[shown.length - 1] = spacedEmptyLine;
   return shown;
 }
 

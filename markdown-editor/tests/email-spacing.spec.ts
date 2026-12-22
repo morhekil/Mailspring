@@ -67,20 +67,34 @@ function expectSamePlaces({ editor, email }: { editor: Pane; email: Pane }, draf
   );
 }
 
-test('every blank line after the first adds a line to the email', async ({ page }) => {
-  const heights: number[] = [];
-  for (const count of [1, 2, 3, 4, 6]) {
-    const { email } = await open(page, `Alpha\n${'\n'.repeat(count)}Bravo`);
-    heights.push(email.tops.Bravo - email.tops.Alpha);
-  }
-  // The margins of two paragraphs share their space until a line stands between them.
-  const [one, two, three, four, six] = heights;
-  expect(one).toBeCloseTo(lineHeight + 14.5, 0);
-  expect(two - one).toBeCloseTo(lineHeight + 14.5, 0);
-  expect(three - two).toBeCloseTo(lineHeight, 0);
-  expect(four - three).toBeCloseTo(lineHeight, 0);
-  expect(six - four).toBeCloseTo(2 * lineHeight, 0);
-});
+for (const [name, marked] of Object.entries({
+  paragraphs: 'Alpha\n*Bravo',
+  'a heading and a paragraph': '## Alpha\n*Bravo',
+  'a paragraph and a heading': 'Alpha\n*### Bravo',
+  'a paragraph and a list': 'Alpha\n*- Bravo',
+  'list items': '- Alpha\n*- Bravo',
+  'a list and a paragraph': '- Alpha\n*## Bravo',
+  'a quote and a paragraph': '> Alpha\n*Bravo',
+  'quoted paragraphs': '> Alpha\n*> Bravo',
+  'code and a paragraph': '```\nAlpha\n```\n*Bravo',
+  'a table and a heading': '| Alpha |\n| - |\n*# Bravo',
+  'a rule and a paragraph': 'Alpha\n\n---\n*Bravo',
+})) {
+  test(`every blank line between ${name} is one line high`, async ({ page }) => {
+    const prefix = name.startsWith('quoted') ? '>\n' : '\n';
+    const gaps = [];
+    for (const count of [1, 2, 3, 6]) {
+      const { editor, email } = await open(page, marked.replace('*', prefix.repeat(count)));
+      gaps.push([editor, email].map(({ tops }) => tops.Bravo - tops.Alpha - count * lineHeight));
+    }
+    for (const [editor, email] of gaps) {
+      expect(editor).toBeCloseTo(gaps[0][0], 0);
+      expect(email).toBeCloseTo(gaps[0][0], 0);
+    }
+    // Nothing else separates two paragraphs.
+    if (/^(quoted )?paragraphs$/.test(name)) expect(gaps[0][0]).toBeCloseTo(lineHeight, 0);
+  });
+}
 
 /** Each draft with one, two and four blank lines at the mark. */
 for (const [name, marked] of Object.entries({

@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { renderEmail } from '../email.ts';
 import { parse } from '../parser.ts';
 
-const p = '<p style="margin:1em 0">';
+const p = '<p style="margin:0">';
+const emptyLine = '<div><br></div>\n';
 
 function sends(name: string, fixtures: Record<string, string>) {
   test(name, () => {
@@ -16,7 +17,7 @@ function sends(name: string, fixtures: Record<string, string>) {
 sends('nothing for an empty draft', { '': '' });
 
 sends('paragraphs with a line break at every line ending', {
-  'one\ntwo  \r\n\r\n  three': `${p}one<br>\ntwo</p>\n${p}three</p>\n`,
+  'one\ntwo  \r\n\r\n  three': `${p}one<br>\ntwo</p>\n${emptyLine}${p}three</p>\n`,
 });
 
 sends('bold, italic and links', {
@@ -52,41 +53,40 @@ sends('decoded character references', {
   '&lt;b&gt; &copy; &nope;': `${p}&lt;b&gt; © &amp;nope;</p>\n`,
 });
 
-sends('headings with their own spacing', {
+sends('headings of every level', {
   '# a\n## b\n### c\n#### d\n##### e\n###### *f* #':
-    '<h1 style="margin:.67em 0">a</h1>\n<h2 style="margin:.83em 0">b</h2>\n' +
-    '<h3 style="margin:1em 0">c</h3>\n<h4 style="margin:1.33em 0">d</h4>\n' +
-    '<h5 style="margin:1.67em 0">e</h5>\n<h6 style="margin:2.33em 0"><em>f</em></h6>\n',
+    '<h1 style="margin:0">a</h1>\n<h2 style="margin:0">b</h2>\n' +
+    '<h3 style="margin:0">c</h3>\n<h4 style="margin:0">d</h4>\n' +
+    '<h5 style="margin:0">e</h5>\n<h6 style="margin:0"><em>f</em></h6>\n',
 });
 
 sends('horizontal rules', { 'a\n***\nb': `${p}a</p>\n<hr>\n${p}b</p>\n` });
 
 sends('fenced code', {
   '```js x\n<b>\n\n  *a*\n```\n~~~\r\na\r\n~~~':
-    '<pre style="margin:1em 0;white-space:pre-wrap"><code class="language-js">&lt;b&gt;\n\n  *a*\n' +
-    '</code></pre>\n<pre style="margin:1em 0;white-space:pre-wrap"><code>a\n</code></pre>\n',
+    '<pre style="margin:0;white-space:pre-wrap"><code class="language-js">&lt;b&gt;\n\n  *a*\n' +
+    '</code></pre>\n<pre style="margin:0;white-space:pre-wrap"><code>a\n</code></pre>\n',
 });
 
 const quote = '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">';
 
 sends('nested quotes', {
-  '> a\n>> b\n\nc': `${quote}\n${p}a</p>\n${quote}\n${p}b</p>\n</blockquote>\n</blockquote>\n${p}c</p>\n`,
+  '> a\n>> b\n\nc': `${quote}\n${p}a</p>\n${quote}\n${p}b</p>\n</blockquote>\n</blockquote>\n${emptyLine}${p}c</p>\n`,
 });
 
-sends('lists that number, nest and space their items', {
+sends('lists that number and nest their items', {
   '3. a\n   - b\n9. c':
-    '<ol start="3" style="margin:1em 0">\n<li>a\n<ul style="margin:0">\n<li>b</li>\n</ul>\n</li>\n' +
+    '<ol start="3" style="margin:0">\n<li>a\n<ul style="margin:0">\n<li>b</li>\n</ul>\n</li>\n' +
     '<li>c</li>\n</ol>\n',
-  '- a\n\n  b\n-': `<ul style="margin:1em 0">\n<li>\n${p}a</p>\n${p}b</p>\n</li>\n<li></li>\n</ul>\n`,
-  '- a\n  # b\n  c':
-    '<ul style="margin:1em 0">\n<li>a\n<h1 style="margin:.67em 0">b</h1>\nc</li>\n</ul>\n',
+  '- a\n\n  b\n-': `<ul style="margin:0">\n<li>\n${p}a</p>\n${emptyLine}${p}b</p>\n</li>\n<li></li>\n</ul>\n`,
+  '- a\n  # b\n  c': '<ul style="margin:0">\n<li>a\n<h1 style="margin:0">b</h1>\nc</li>\n</ul>\n',
 });
 
 sends('indented code', {
-  '    <a>\n\n     b\n\nc': `<pre style="margin:1em 0;white-space:pre-wrap"><code>&lt;a&gt;\n\n b\n</code></pre>\n${p}c</p>\n`,
+  '    <a>\n\n     b\n\nc': `<pre style="margin:0;white-space:pre-wrap"><code>&lt;a&gt;\n\n b\n</code></pre>\n${emptyLine}${p}c</p>\n`,
 });
 
-sends('underlined headings', { 'a\nb\n--': '<h2 style="margin:.83em 0">a<br>\nb</h2>\n' });
+sends('underlined headings', { 'a\nb\n--': '<h2 style="margin:0">a<br>\nb</h2>\n' });
 
 sends('tables with aligned columns', {
   '|a|b|\n|-|:-:|\n|<c>|\n|d|e|f|':
@@ -98,5 +98,5 @@ sends('tables with aligned columns', {
 
 sends('reference links without their definitions', {
   '[a][r]\n\n[r]: http://e.com (t)': `${p}<a href="http://e.com" title="t">a</a></p>\n`,
-  '- [a]: http://e.com': '<ul style="margin:1em 0">\n<li></li>\n</ul>\n',
+  '- [a]: http://e.com': '<ul style="margin:0">\n<li></li>\n</ul>\n',
 });

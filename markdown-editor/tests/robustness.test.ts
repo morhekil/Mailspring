@@ -73,5 +73,5 @@ for (const [name, source] of Object.entries(hostile)) {
 
 test('runs without browser or application globals', () => {
   for (const name of ['window', 'document', 'AppEnv']) assert.ok(!(name in globalThis), name);
-  assert.equal(renderEmail(parse('*a*')), '<p style="margin:1em 0"><em>a</em></p>\n');
+  assert.equal(renderEmail(parse('*a*')), '<p style="margin:0"><em>a</em></p>\n');
 });

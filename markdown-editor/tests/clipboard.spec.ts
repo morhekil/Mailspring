@@ -74,7 +74,7 @@ async function hand(
           : new DragEvent('drop', {
               ...init,
               dataTransfer: transfer,
-              clientX: x + 5,
+              clientX: x + 1,
               clientY: y + 5,
             })
       );

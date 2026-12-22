@@ -67,16 +67,9 @@ blocks that it touches. `tests/performance.spec.ts` measures both in a 150 KB dr
 
 ## Blank lines
 
-Every blank line takes up a line in the editor and in the email, and keeps it when the cursor leaves.
-Two of them stand in a place of their own:
-
-- The first one after a block is centred in the gap between the two blocks, and adds nothing to it. One
-  blank line therefore looks like the space between two paragraphs.
-- The last line of a draft or quote stands where text typed on it would appear. Padding below it brings
-  the editor to the height of the email.
-
-`editor.css` places both by the elements in front of them, so an edit does not lay out the rest of a
-run again.
+Every blank line is an ordinary line, in the editor and in the email, and no block has a margin. So each
+blank line adds the same height, and the cursor stands on it like on any other line. A rule is the
+exception: it keeps the browser's own margin.
 
 A code block without its closing fence also shows the empty line that it ends in. If it has no text, it
 is taller than in the email, because its fence always shows.
@@ -86,7 +79,6 @@ is taller than in the email, because its fence always shows.
 | What Chromium does | Where the editor deals with it |
 |---|---|
 | Cannot show a cursor in hidden text, and moves it to the nearest visible place | `selection` keeps the source offsets until the browser's selection moves away from `shownAt` |
-| Paints no caret in an empty box without width, such as a blank line between two blocks | The `min-width` of `.md-blank` |
 | Ends a word or line deletion at visible text, which can be behind hidden Markdown or on another line | `deletion.ts` |
 | Leaves out hidden Markdown at both ends of Select All, of a triple-click and of a drag, and on a click behind a line | `isSelectAll`, `outsideSyntax`, `highlight` |
 | Chooses the clicked node before the page hears of the click | Nothing shows or hides while the button is down. `selectAround` repeats a double or triple click after the text has moved |
@@ -98,7 +90,7 @@ is taller than in the email, because its fence always shows.
 | Puts the cursor at the start when the focus comes from another field | The `focus` listener |
 | Changes a block's nodes while it composes, and deletes hidden Markdown next to a line that becomes empty | `view.forget` builds the block again |
 | Never reports the end of a composition whose text a script has replaced | `endComposition` |
-| Lays out all blank lines of a box again when a block in it changes | `view.ts` puts about 100 blocks in a box of their own, a `Group` |
+| Lays out all blocks of a box again when one of them changes | `view.ts` puts about 100 blocks in a box of their own, a `Group` |
 
 ## Tests
 

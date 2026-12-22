@@ -230,9 +230,7 @@ test('T6.10 long text wraps without a horizontal scrollbar', async ({ page }) =>
   expect(await overflow(), 'with the long address revealed').toBe(0);
 });
 
-test('T6.11 every further blank line takes up a line in both, wherever the cursor is', async ({
-  page,
-}) => {
+test('T6.11 every blank line takes up a line in both, wherever the cursor is', async ({ page }) => {
   const texts = ['Alpha', 'Bravo'];
   let gap = 0;
   for (const count of [1, 2, 3, 5]) {

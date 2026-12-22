@@ -10,15 +10,22 @@ const frozen: { html: Record<string, string> } = JSON.parse(
   readFileSync(new URL('fixtures/current-renderer.json', import.meta.url), 'utf8')
 );
 
-/** The current renderer joins lines where the new one breaks them (decision D1 in the plan). */
-const withoutBreaks = (html: string) => html.replaceAll('<br>\n', '\n');
+/**
+ * The current renderer joins lines where the new one breaks them (decision D1 in the plan). It
+ * separates blocks with margins, and the new one with a line for each blank line.
+ */
+const withoutSpacing = (html: string) =>
+  html
+    .replaceAll('<div><br></div>\n', '')
+    .replaceAll('<br>\n', '\n')
+    .replaceAll(/margin:[^;"]*/g, 'margin:0');
 
 for (const [name, source] of Object.entries(sameAsCurrent)) {
   test(`matches the current renderer: ${name}`, () => {
     const document = parse(source);
     assertLossless(document);
     assert.ok(source in frozen.html, 'run node tests/freeze-current-renderer.ts');
-    assert.equal(withoutBreaks(renderEmail(document)), withoutBreaks(frozen.html[source]));
+    assert.equal(withoutSpacing(renderEmail(document)), withoutSpacing(frozen.html[source]));
   });
 }
 
@@ -26,6 +33,6 @@ for (const [reason, { source, html }] of Object.entries(differentFromCurrent)) {
   test(`differs from the current renderer: ${reason}`, () => {
     assert.ok(source in frozen.html, 'run node tests/freeze-current-renderer.ts');
     assert.equal(renderEmail(parse(source)), html);
-    assert.notEqual(withoutBreaks(html), withoutBreaks(frozen.html[source]));
+    assert.notEqual(withoutSpacing(html), withoutSpacing(frozen.html[source]));
   });
 }

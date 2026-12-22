@@ -66,110 +66,90 @@ export const sameAsCurrent: Record<string, string> = {
 export const differentFromCurrent: Record<string, { source: string; html: string }> = {
   'images stay literal instead of an exclamation mark and a link': {
     source: '![a](https://e.com/i.png)',
-    html: '<p style="margin:1em 0">![a](https://e.com/i.png)</p>\n',
+    html: '<p style="margin:0">![a](https://e.com/i.png)</p>\n',
   },
   'blocked links stay exactly as typed, markers in the label included': {
     source: '[**a**](file:///x) [b](/x&amp;y)',
-    html: '<p style="margin:1em 0">[**a**](file:///x) [b](/x&amp;amp;y)</p>\n',
+    html: '<p style="margin:0">[**a**](file:///x) [b](/x&amp;amp;y)</p>\n',
   },
   'blocked angle-bracket addresses stay exactly as typed': {
     source: '<file:*a*>',
-    html: '<p style="margin:1em 0">&lt;file:*a*&gt;</p>\n',
+    html: '<p style="margin:0">&lt;file:*a*&gt;</p>\n',
   },
   'a link without a destination is text': {
     source: '[a]()',
-    html: '<p style="margin:1em 0">[a]()</p>\n',
+    html: '<p style="margin:0">[a]()</p>\n',
   },
   'links never nest': {
     source: '[a <http://e.com>](http://f.com)',
-    html: '<p style="margin:1em 0">[a <a href="http://e.com">http://e.com</a>](http://f.com)</p>\n',
+    html: '<p style="margin:0">[a <a href="http://e.com">http://e.com</a>](http://f.com)</p>\n',
   },
   'an autolink shows its address as typed': {
     source: '<http://e.com/%C3%A9>',
-    html: '<p style="margin:1em 0"><a href="http://e.com/%C3%A9">http://e.com/%C3%A9</a></p>\n',
+    html: '<p style="margin:0"><a href="http://e.com/%C3%A9">http://e.com/%C3%A9</a></p>\n',
   },
   'names outside HTML 4 stay literal': {
     source: '&check;',
-    html: '<p style="margin:1em 0">&amp;check;</p>\n',
+    html: '<p style="margin:0">&amp;check;</p>\n',
   },
   'code drops the indentation of continuation lines': {
     source: '`a\n   b`',
-    html: '<p style="margin:1em 0"><code>a b</code></p>\n',
+    html: '<p style="margin:0"><code>a b</code></p>\n',
   },
   'a heading marker wins over a table': {
     source: '# a|b\n-|-',
-    html: '<h1 style="margin:.67em 0">a|b</h1>\n<p style="margin:1em 0">-|-</p>\n',
+    html: '<h1 style="margin:0">a|b</h1>\n<p style="margin:0">-|-</p>\n',
   },
   'a list marker wins over a table': {
     source: '- a|b\n-|-',
-    html: '<ul style="margin:1em 0">\n<li>a|b<br>\n-|-</li>\n</ul>\n',
+    html: '<ul style="margin:0">\n<li>a|b<br>\n-|-</li>\n</ul>\n',
   },
   'a quote marker wins over a table': {
     source: '> a|b\n-|-',
     html:
       '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
-      '<p style="margin:1em 0">a|b<br>\n-|-</p>\n</blockquote>\n',
+      '<p style="margin:0">a|b<br>\n-|-</p>\n</blockquote>\n',
   },
   'a fence wins over a table': {
     source: '~~~ a|b\n-|-',
-    html: '<pre style="margin:1em 0;white-space:pre-wrap"><code class="language-a|b">-|-</code></pre>\n',
+    html: '<pre style="margin:0;white-space:pre-wrap"><code class="language-a|b">-|-</code></pre>\n',
   },
   'an indented line after a definition is text': {
     source: '[a]: http://e.com\n    b',
-    html: '<p style="margin:1em 0">b</p>\n',
+    html: '<p style="margin:0">b</p>\n',
   },
   'a no-break space cannot separate a label from its destination': {
     source: '[a]:\u00a0http://e.com',
-    html: '<p style="margin:1em 0">[a]:\u00a0http://e.com</p>\n',
+    html: '<p style="margin:0">[a]:\u00a0http://e.com</p>\n',
   },
   'a tab ends a destination even after a backslash': {
     source: '[a]: http://e.com\\\tb',
-    html: '<p style="margin:1em 0">[a]: http://e.com\\\tb</p>\n',
+    html: '<p style="margin:0">[a]: http://e.com\\\tb</p>\n',
   },
   'spaces on the last line of an unclosed fence are kept': {
     source: '```\n  ',
-    html: '<pre style="margin:1em 0;white-space:pre-wrap"><code>  </code></pre>\n',
+    html: '<pre style="margin:0;white-space:pre-wrap"><code>  </code></pre>\n',
   },
   'empty code in a tight list starts on its own line of HTML': {
     source: '- a\n  ```',
     html:
-      '<ul style="margin:1em 0">\n<li>a\n' +
-      '<pre style="margin:1em 0;white-space:pre-wrap"><code></code></pre>\n</li>\n</ul>\n',
+      '<ul style="margin:0">\n<li>a\n' +
+      '<pre style="margin:0;white-space:pre-wrap"><code></code></pre>\n</li>\n</ul>\n',
   },
   'text after a definition continues its quote, as after any other text': {
     source: '> [a]: http://e.com\nb',
     html:
       '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
-      '<p style="margin:1em 0">b</p>\n</blockquote>\n',
+      '<p style="margin:0">b</p>\n</blockquote>\n',
   },
   'two blank lines do not split a list after an empty item': {
     source: '-\n\n\n- a',
     html:
-      '<ul style="margin:1em 0">\n<li><br>\n<div style="margin-top:1em"><br></div>\n</li>\n' +
-      '<li>\n<p style="margin:1em 0">a</p>\n</li>\n</ul>\n',
-  },
-  'a line ending at the end keeps its empty line': {
-    source: 'a\n',
-    html: '<p style="margin:1em 0">a</p>\n<div style="margin-top:1em"><br></div>\n',
+      '<ul style="margin:0">\n<li><br>\n<div><br></div>\n<div><br></div>\n</li>\n' +
+      '<li>\n<p style="margin:0">a</p>\n</li>\n</ul>\n',
   },
   'an unclosed fence keeps the empty line it ends in': {
     source: '```\na\n',
-    html: '<pre style="margin:1em 0;white-space:pre-wrap"><code>a\n\n</code></pre>\n',
-  },
-  'repeated blank lines keep their space': {
-    source: 'a\tb  \n\n\n\n\tcode\ttab\n\n\n\nend   \n\n',
-    html:
-      '<p style="margin:1em 0">a\tb</p>\n<div style="margin-top:1em"><br></div>\n<div><br></div>\n' +
-      '<pre style="margin:1em 0;white-space:pre-wrap"><code>code\ttab\n</code></pre>\n' +
-      '<div style="margin-top:1em"><br></div>\n<div><br></div>\n<p style="margin:1em 0">end</p>\n<div style="margin-top:1em"><br></div>\n<div><br></div>\n',
-  },
-  'repeated blank lines keep their space in nested quotes': {
-    source: '> a\n>\n> > b\n> >\n> >\n> > c\n>\n>\n> d',
-    html:
-      '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
-      '<p style="margin:1em 0">a</p>\n' +
-      '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
-      '<p style="margin:1em 0">b</p>\n<div style="margin-top:1em"><br></div>\n<p style="margin:1em 0">c</p>\n' +
-      '</blockquote>\n<div style="margin-top:1em"><br></div>\n<p style="margin:1em 0">d</p>\n</blockquote>\n',
+    html: '<pre style="margin:0;white-space:pre-wrap"><code>a\n\n</code></pre>\n',
   },
 };

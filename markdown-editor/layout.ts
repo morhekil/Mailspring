@@ -170,10 +170,8 @@ class Builder {
     switch (node.kind) {
       case 'blockquote':
         return { ...container('blockquote'), style: this.direction(node) };
-      case 'list': {
-        const list = container(node.ordered ? 'ol' : 'ul', node.tight ? 'md-tight' : '');
-        return { ...list, style: this.direction(node) };
-      }
+      case 'list':
+        return { ...container(node.ordered ? 'ol' : 'ul'), style: this.direction(node) };
       case 'listItem':
         return this.listItem(node, line, from);
       case 'table': {
@@ -251,8 +249,7 @@ class Builder {
   }
 
   private blankLine(from: number, line: LayoutNode[], cursor: number): LayoutElement {
-    const className = cursor === this.source.length ? 'md-blank md-tail' : 'md-blank';
-    return element('div', className, from, [...line, filler(cursor)]);
+    return element('div', 'md-blank', from, [...line, filler(cursor)]);
   }
 
   private inline(parent: MarkdownElement): LayoutNode[] {
@@ -351,8 +348,6 @@ function range(node: MarkdownNode): Reveal {
   const last = 'children' in node ? node.children[node.children.length - 1] : null;
   return { from: node.from, to: last?.kind === 'newline' ? last.from : node.to };
 }
-
-export const isBlank = ({ className }: LayoutElement) => className.startsWith('md-blank');
 
 function end(nodes: LayoutNode[]): number {
   const last = nodes[nodes.length - 1];

@@ -22,45 +22,40 @@ function spaces(name: string, drafts: Record<string, string>) {
   });
 }
 
-test('empty lines have a line break for their height, and the first keeps off a table or rule', () => {
+test('blocks have no margins, so that only blank lines separate them', () => {
+  const line = '<div><br></div>\n';
   assert.equal(
-    renderEmail(parse('\n---\n\n\n\n---')),
-    '<div><br></div>\n<hr>\n<div style="margin-top:1em"><br></div>\n<div><br></div>\n<hr>\n'
+    renderEmail(parse('\n# a\n\nb\n\n\n- c')),
+    `${line}<h1 style="margin:0">a</h1>\n${line}<p style="margin:0">b</p>\n${line}${line}` +
+      '<ul style="margin:0">\n<li>c</li>\n</ul>\n'
   );
 });
 
-test('without text, the last empty line stands where a paragraph would', () => {
-  const line = '<div><br></div>\n';
-  const last = '<div style="margin-top:1em"><br></div>\n';
-  assert.equal(renderEmail(parse('\n')), line + last);
-  assert.equal(renderEmail(parse('\n\n')), line + line + last);
-  for (const [source, lines] of [
-    ['> ', last],
-    ['> \n> ', line + last],
-  ])
-    assert.match(
-      renderEmail(parse(source)),
-      new RegExp(`^<blockquote[^>]*>\n${lines}</blockquote>\n$`)
-    );
+spaces('blocks without a blank line between them stay together', {
+  '# a\nb\n- c\n\t- d\n> e\n***\nf': 'ab(c(d))[e]f',
 });
 
-spaces('one blank line between blocks adds nothing', {
-  'a\n\nb': 'ab',
-  'a\r\n\r\nb': 'ab',
-  'a\n \t\nb': 'ab',
-  '# a\n\n---\n\n> b\n\n- c\n\nd': 'a[b](c)d',
-  '> a\n>\n> > b\n>\n> c': '[a[b]c]',
-  '- a\n\n- b\n\n  c': '(a)(bc)',
+spaces('every blank line between blocks shows', {
+  'a\n\nb': 'a_b',
+  'a\r\n\r\nb': 'a_b',
+  'a\n \t\nb': 'a_b',
+  '# a\n\n---\n\n> b\n\n- c\n\nd': 'a__[b]_(c)_d',
+  '> a\n>\n> > b\n>\n> c': '[a_[b]_c]',
+  '- a\n\n- b\n\n  c': '(a_)(b_c)',
+  'a\n\n\nb': 'a__b',
+  'a\n\n\n\n\n\nb': 'a_____b',
+  'a\r\n\r\n\r\nb': 'a__b',
+  'a\n \n\t\nb': 'a__b',
+  '# a\n\n\n---\n\n\n|b|\n|-|\n\n\nc': 'a____b__c',
+  '```\na\n```\n\n\n    b\n\n\nc': 'a__b__c',
+  '- a\n\n\nb\n\n\n- c': '(a)__b__(c)',
 });
 
-spaces('every further blank line between blocks shows', {
-  'a\n\n\nb': 'a_b',
-  'a\n\n\n\n\n\nb': 'a____b',
-  'a\r\n\r\n\r\nb': 'a_b',
-  'a\n \n\t\nb': 'a_b',
-  '# a\n\n\n---\n\n\n|b|\n|-|\n\n\nc': 'a__b_c',
-  '```\na\n```\n\n\n    b\n\n\nc': 'a_b_c',
-  '- a\n\n\nb\n\n\n- c': '(a)_b_(c)',
+spaces('a link definition takes the blank line above it along', {
+  'a\n\n[b]: http://e.com': 'a',
+  'a\n\n[b]: http://e.com\n\nc': 'a_c',
+  'a\n\n\n[b]: http://e.com\n[c]: http://e.com\n': 'a__',
+  '[b]: http://e.com': '',
 });
 
 spaces('every blank line at the start shows', {
@@ -81,7 +76,7 @@ spaces('every blank line at the end shows', {
 
 test('an unclosed code block keeps the empty line it ends in', () => {
   const code = (source: string) =>
-    renderEmail(parse(source)).match(/<code>([^]*)<\/code><\/pre>\n(?!<div>)/)?.[1];
+    renderEmail(parse(source)).match(/<code>([^]*)<\/code><\/pre>\n(?!<div><br><\/div>\n$)/)?.[1];
   // A line ending at the end of `pre` only ends its line, so it takes one more to show the next.
   assert.equal(code('```\na'), 'a');
   assert.equal(code('```\na\n'), 'a\n\n');
@@ -101,33 +96,33 @@ spaces('a draft with only blank lines keeps them, and an empty one sends nothing
 });
 
 spaces('quotes keep the blank lines in them', {
-  '> a\n> \n> \n> b': '[a_b]',
-  '> a\n>\n>\n>\n> b': '[a__b]',
-  '> > a\n>\n> b': '[[a]b]',
-  '> > a\n>\n>\n> b': '[[a]_b]',
-  '> > a\n> >\n> >\n> > b\n>\n> c': '[[a_b]c]',
+  '> a\n> \n> \n> b': '[a__b]',
+  '> a\n>\n>\n>\n> b': '[a___b]',
+  '> > a\n>\n> b': '[[a]_b]',
+  '> > a\n>\n>\n> b': '[[a]__b]',
+  '> > a\n> >\n> >\n> > b\n>\n> c': '[[a__b]_c]',
   '>\n> a': '[_a]',
   '> \n> \n> a': '[__a]',
-  '> a\n\n\nb': '[a]_b',
+  '> a\n\n\nb': '[a]__b',
   '> ': '[_]',
 });
 
 spaces('every blank line at the end of a quote shows', {
   '> a\n> ': '[a_]',
-  '> a\n>\n\nb': '[a_]b',
-  '> a\n>\n>\n\n\nb': '[a__]_b',
-  '> > a\n> >\n>\n> b': '[[a_]b]',
+  '> a\n>\n\nb': '[a_]_b',
+  '> a\n>\n>\n\n\nb': '[a__]__b',
+  '> > a\n> >\n>\n> b': '[[a_]_b]',
   '> - a\n>': '[(a)_]',
   '> a\n>\n': '[a_]_',
   '- > a\n  >\n- b': '([a_])(b)',
 });
 
 spaces('lists keep the blank lines in and between their items', {
-  '- a\n\n\n- b': '(a_)(b)',
-  '- a\n\n\n  b\n- c': '(a_b)(c)',
-  '- a\n  - b\n\n\n- c': '(a(b)_)(c)',
-  '> - a\n>\n>\n> - b': '[(a_)(b)]',
-  '- > a\n  >\n  >\n  > b': '([a_b])',
+  '- a\n\n\n- b': '(a__)(b)',
+  '- a\n\n\n  b\n- c': '(a__b)(c)',
+  '- a\n  - b\n\n\n- c': '(a(b)__)(c)',
+  '> - a\n>\n>\n> - b': '[(a__)(b)]',
+  '- > a\n  >\n  >\n  > b': '([a__b])',
   '-\n  a\n-\n- b': '(a)()(b)',
-  '-\n\n\n- a': '(/_)(a)',
+  '-\n\n\n- a': '(/__)(a)',
 });

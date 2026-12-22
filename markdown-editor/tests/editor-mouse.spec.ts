@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { marked, mountEditor, selectedRange, shown } from './editor-helpers.ts';
+import { body, marked, mountEditor, selectedRange, shown } from './editor-helpers.ts';
 
 /** The first visible place where a text is drawn. */
 const boxOf = (page: Page, text: string) =>
@@ -101,6 +101,7 @@ test('the menu key and the context menu end a held click', async ({ page }) => {
 test('clicking and dragging in blank space select only what they reach', async ({ page }) => {
   const draft = 'First para\n\nSecond para\n\nThird para';
   await mountEditor(page, draft);
+  await body(page).evaluate((root) => (root.style.height = '300px'));
   const second = (await page.getByText('Second para').boundingBox())!;
   const third = (await page.getByText('Third para').boundingBox())!;
   const below = { x: third.x + 100, y: third.y + third.height + 8 };

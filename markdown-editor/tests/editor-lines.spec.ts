@@ -18,6 +18,8 @@ for (const draft of [
   '- |Alpha\n\n  Bravo\n\n\n- Charlie\n\nDelta',
   '- |Alpha\n  - Bravo\n\n  Charlie\n  - Delta\n\n- Echo\n\n\n- Foxtrot',
   '> |Alpha\n>\n>\n> > Bravo\n> >\n>\n> Charlie\n> \n\n\nDelta',
+  '- |\n\n- Alpha\n\n\n- Bravo\n\n- ',
+  '|North|South\n-|-\nEast|West\n\n---\n\nBravo',
   '```|\nAlpha\n\n\n',
   '> ```|\n> Alpha\n> \n> ',
 ])
