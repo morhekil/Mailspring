@@ -80,8 +80,8 @@ export async function selectRange(page: Page, anchor: number, head = anchor) {
     );
 }
 
-/** The source with `|` at the cursor and, for a range, `^` at the end that stays put. */
-export const marked = (page: Page) =>
+/** The source offsets of the browser's selection. */
+export const selectedRange = (page: Page) =>
   page.evaluate(() => {
     const root = document.querySelector('[role=textbox]')!;
     const offset = (node: Node, at: number) => {
@@ -91,20 +91,18 @@ export const marked = (page: Page) =>
       return range.toString().length;
     };
     const { anchorNode, anchorOffset, focusNode, focusOffset } = getSelection()!;
-    const anchor = offset(anchorNode!, anchorOffset);
-    const head = offset(focusNode!, focusOffset);
-    const { source } = window.editor.getDocument();
-    const ends =
-      anchor === head
-        ? [[head, '|']]
-        : [
-            [anchor, '^'],
-            [head, '|'],
-          ];
-    return (ends as [number, string][])
-      .sort(([a], [b]) => b - a)
-      .reduce((text, [at, mark]) => text.slice(0, at) + mark + text.slice(at), source);
+    return { anchor: offset(anchorNode!, anchorOffset), head: offset(focusNode!, focusOffset) };
   });
+
+/** The source with `|` at the cursor and, for a range, `^` at the end that stays put. */
+export async function marked(page: Page) {
+  const { anchor, head } = await selectedRange(page);
+  const marks: [number, string][] = [[head, '|']];
+  if (anchor !== head) marks.push([anchor, '^']);
+  return marks
+    .sort(([a], [b]) => b - a)
+    .reduce((text, [at, mark]) => text.slice(0, at) + mark + text.slice(at), await source(page));
+}
 
 /** The text a reader sees, without syntax that is currently hidden. */
 export const shown = (page: Page) => body(page).evaluate((root: HTMLElement) => root.innerText);

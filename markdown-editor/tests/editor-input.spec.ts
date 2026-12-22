@@ -164,3 +164,18 @@ for (const how of ['the keyboard', 'a menu'])
       expect(await source(page)).toBe(draft);
     }
   });
+
+for (const key of ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowUp', 'Shift+ArrowDown'])
+  test(`${key} beside a table does not select the whole draft`, async ({ page }) => {
+    const draft = 'Hello\n\n| x |\n| - |\n| y |\n\nBye';
+    await mountEditor(page, draft);
+    await selectRange(page, draft.indexOf('Bye'));
+    for (const next of ['ArrowLeft', 'ArrowLeft', key]) {
+      await page.keyboard.press(next);
+      await page.waitForTimeout(30);
+    }
+    await page.keyboard.type('z');
+    const left = await source(page);
+    expect(left).toContain(key === 'Shift+ArrowUp' ? 'Hello' : 'Hello\n\n| x |');
+    expect(left).toContain('Bye');
+  });

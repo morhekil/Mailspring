@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { marked, mountEditor, shown } from './editor-helpers.ts';
+import { marked, mountEditor, selectedRange, shown } from './editor-helpers.ts';
 
 /** The middle of the first visible place where a text is drawn. */
 const middleOf = (page: Page, text: string) =>
@@ -90,4 +90,34 @@ test('the menu key and the context menu end a held click', async ({ page }) => {
   await page.mouse.click(x, y, { button: 'right' });
   await page.keyboard.press('ArrowRight');
   expect(await shown(page)).toContain('**two**');
+});
+
+test('clicking and dragging in blank space select only what they reach', async ({ page }) => {
+  const draft = 'First para\n\nSecond para\n\nThird para';
+  await mountEditor(page, draft);
+  const second = (await page.getByText('Second para').boundingBox())!;
+  const third = (await page.getByText('Third para').boundingBox())!;
+  const below = { x: third.x + 100, y: third.y + third.height + 8 };
+  const gap = { x: second.x + 60, y: second.y - 6 };
+
+  for (const { x, y } of [gap, below]) {
+    await page.mouse.click(x, y);
+    const { anchor, head } = await selectedRange(page);
+    expect(anchor).toBe(head);
+  }
+
+  await page.mouse.move(gap.x, gap.y);
+  await page.mouse.down();
+  await page.mouse.move(second.x + 20, second.y + 12, { steps: 4 });
+  await page.mouse.up();
+  expect((await selectedRange(page)).anchor).toBeGreaterThan(0);
+
+  await page.mouse.move(below.x, below.y);
+  await page.mouse.down();
+  await page.mouse.move(third.x, third.y + 12, { steps: 4 });
+  await page.mouse.up();
+  expect(await selectedRange(page)).toEqual({
+    anchor: draft.length,
+    head: draft.indexOf('Third'),
+  });
 });

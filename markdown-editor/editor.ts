@@ -120,7 +120,23 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
       anchor: view.offsetAt(anchorNode!, anchorOffset),
       head: view.offsetAt(focusNode!, focusOffset),
     };
-    reveal();
+    if (isSelectAll()) select({ anchor: 0, head: current.to });
+    else reveal();
+  }
+
+  /** Select All starts on the editor itself, but so can a drag or a key next to a table. */
+  let startsOnRoot = false;
+  root.addEventListener('selectstart', (event) => {
+    startsOnRoot = event.target === root;
+  });
+
+  /** Chromium leaves out hidden syntax at both ends, so nothing visible is left outside. */
+  function isSelectAll(): boolean {
+    const { from, to } = rangeOf(selection);
+    const isAll =
+      startsOnRoot && from < to && view.isHidden(0, from) && view.isHidden(to, current.to);
+    startsOnRoot = false;
+    return isAll;
   }
 
   const revealState = (): RevealState => ({ ranges: [rangeOf(selection)], focused, readOnly });
@@ -167,13 +183,6 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   }
   const releases = ['pointerup', 'pointercancel', 'contextmenu'];
   for (const type of releases) window.addEventListener(type, release);
-
-  // Only Select All starts on the editor itself. The browser would leave out hidden text at the ends.
-  root.addEventListener('selectstart', (event) => {
-    if (event.target !== root) return;
-    event.preventDefault();
-    select({ anchor: 0, head: current.to });
-  });
 
   function select(next: Selection) {
     selection = next;
