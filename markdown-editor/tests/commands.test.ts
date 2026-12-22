@@ -99,6 +99,7 @@ check(deleteForward, [
   ['Delete at the end is ordinary', '- a|', 'nothing'],
 ]);
 
+const { b: bold, i: italic, k: link } = keyCommands;
 const indent = keyCommands[']'];
 const outdent = keyCommands['['];
 
@@ -154,4 +155,76 @@ test('indenting and outdenting keep the items that the mail shows', () => {
       const result = source.slice(0, edit.from) + edit.text + source.slice(edit.to);
       assert.equal(items(result), 7, JSON.stringify(result));
     }
+});
+
+check(bold, [
+  ['wraps the selection in bold', 'a ^word| b', 'a **^word|** b'],
+  ['keeps the direction of the selection', 'a |word^ b', 'a **|word^** b'],
+  ['leaves spaces at the ends outside', 'a^ word |b', 'a **^word|** b'],
+  ['removes bold from its text', 'a **^word|** b', 'a ^word| b'],
+  ['removes bold selected with its markers', 'a ^**word**| b', 'a ^word| b'],
+  ['removes underscore bold', '__^word|__', '^word|'],
+  ['removes bold around italic', '***^word|***', '*^word|*'],
+  ['joins the bold parts of the selection', '^one **two** three|', '**^one two three|**'],
+  ['extends bold that is partly selected', '**one ^two** three|', '**^one two three|**'],
+  ['keeps bold on one of its words', '**one ^two|**', 'nothing'],
+  [
+    'wraps the text of a link',
+    '[^text|](https://example.com)',
+    '[**^text|**](https://example.com)',
+  ],
+  [
+    'wraps a partly selected link whole',
+    '[one ^two](https://example.com) three|',
+    '**^[one two](https://example.com) three|**',
+  ],
+  ['wraps code instead of changing it', 'a `co^de|`', 'a **^`code`|**'],
+  ['wraps each paragraph', '^one\n\ntwo|', '**^one**\n\n**two|**'],
+  ['wraps each list item after its marker', '^- one\n- two|', '- **^one**\n- **two|**'],
+  ['removes bold from several items', '- **^one**\n- **two|**', '- ^one\n- two|'],
+  ['wraps a heading after its marker', '^# one|', '# **^one|**'],
+  ['wraps quoted lines after the first marker', '^> one\n> two|', '> **^one\n> two|**'],
+  ['does nothing where Markdown would show the markers', 'word^.|', 'nothing'],
+  ['leaves code blocks alone', '```\n^x|\n```', 'nothing'],
+  ['starts bold at the cursor', 'a |', 'a **|**'],
+  ['takes back empty bold', 'a **|**', 'a |'],
+]);
+
+check(italic, [
+  ['wraps the selection in italics', '^word|', '*^word|*'],
+  ['removes italics', '*^word|*', '^word|'],
+  ['removes underscore italics', '_^word|_', '^word|'],
+  ['adds italics inside bold', '**^word|**', '***^word|***'],
+  ['removes italics around bold', '***^word|***', '**^word|**'],
+  ['starts italics inside empty bold', '**|**', '***|***'],
+  ['takes back empty italics', '*|*', '|'],
+]);
+
+check(link, [
+  ['makes a link and asks for its address', 'a ^word| b', 'a [word](|) b'],
+  ['keeps formatting inside the link', '^a **b**|', '[a **b**](|)'],
+  ['starts an empty link', 'a |', 'a [](|)'],
+  ['does not put a link in a link', '[^word|](https://example.com)', 'nothing'],
+  ['does not link across paragraphs', '^one\n\ntwo|', 'nothing'],
+  ['links code as a whole', '`^word|`', '[`word`](|)'],
+]);
+
+test('bold and italics are what the mail shows', () => {
+  const source = 'One **two** *three* `four` [five](https://example.com) ~~six~~ seven.';
+  const visible = (text: string) => renderEmail(parse(text)).replace(/<[^>]*>/g, '');
+  for (const command of [bold, italic])
+    for (let from = 0; from < source.length; from++)
+      for (let to = from + 1; to <= source.length; to++) {
+        const edit = command(parse(source), { anchor: from, head: to });
+        if (!edit) continue;
+        const result = source.slice(0, edit.from) + edit.text + source.slice(edit.to);
+        assert.equal(visible(result), visible(source), `${from}-${to} ${result}`);
+      }
+});
+
+test('bold wraps each selected table cell', () => {
+  const source = '| a | b |\n| - | - |\n| c | d |';
+  const edit = bold(parse(source), { anchor: 0, head: source.length })!;
+  const result = source.slice(0, edit.from) + edit.text + source.slice(edit.to);
+  assert.equal(result, '| **a** | **b** |\n| - | - |\n| **c** | **d** |');
 });

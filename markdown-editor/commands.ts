@@ -1,5 +1,11 @@
 import type { Command, Edit, Selection } from './edits.ts';
-import type { MarkdownDocument, MarkdownElement, MarkdownLeaf, MarkdownNode } from './parser.ts';
+import {
+  parse,
+  type MarkdownDocument,
+  type MarkdownElement,
+  type MarkdownLeaf,
+  type MarkdownNode,
+} from './parser.ts';
 
 type ListItem = MarkdownElement & { kind: 'listItem' };
 
@@ -66,9 +72,173 @@ export const deleteForward: Command = (document, { head }) => {
 
 /** Keys that work with Cmd on a Mac and Ctrl elsewhere. */
 export const keyCommands: Record<string, Command> = {
+  b: (document, selection) => toggle(document, selection, 'strong', '**'),
+  i: (document, selection) => toggle(document, selection, 'emphasis', '*'),
+  k: link,
   ']': (document, selection) => moveItems(document, selection, nestUnderPrevious),
   '[': (document, selection) => moveItems(document, selection, liftOutOfParent),
 };
+
+/** Removes the formatting if the selection is exactly formatted text, and otherwise adds it. */
+function toggle(
+  document: MarkdownDocument,
+  selection: Selection,
+  kind: 'strong' | 'emphasis',
+  marker: string
+): Edit | null {
+  const { source } = document;
+  const { from, to } = ordered(selection);
+  if (from === to) return togglePair(document, from, marker);
+
+  const spans = selectedText(document, from, to);
+  const formatted = spans.map((span) => formattedAs(kind, span));
+  const removeMarkers = ({ children }: MarkdownElement): Change[] =>
+    [children[0], children.at(-1)!].map((leaf) => ({ from: leaf.from, to: leaf.to, text: '' }));
+  if (formatted.every((element) => element))
+    return combine(
+      source,
+      formatted.flatMap((element) => removeMarkers(element!)),
+      (moved) => directed(selection, moved(spans[0].from), moved(spans.at(-1)!.to))
+    );
+
+  const wrapped = spans.map((span) => widen(span, kind));
+  const changes = wrapped.flatMap((span) => [
+    { from: span.from, to: span.from, text: marker },
+    ...inlineElements(span.block)
+      .filter((element) => element.kind === kind && overlaps(element, span))
+      .flatMap(removeMarkers)
+      .sort((a, b) => a.from - b.from),
+    { from: span.to, to: span.to, text: marker },
+  ]);
+  let isFormatted = true;
+  const edit = combine(source, changes, (moved) => {
+    const result = parse(applyChanges(source, changes));
+    const elements = inlineElements(result).filter((element) => element.kind === kind);
+    const texts = wrapped.map((span) => [moved(span.from), moved(span.to) - marker.length]);
+    // Markdown reads some markers as text, such as those around a full stop after a word.
+    isFormatted = texts.every(([from, to]) =>
+      elements.some((element) => element.from < from && to < element.to)
+    );
+    return directed(selection, texts[0][0], texts.at(-1)![1]);
+  });
+  return isFormatted ? edit : null;
+}
+
+/** Adds an empty pair of markers around the cursor, or takes one back. */
+function togglePair(document: MarkdownDocument, cursor: number, marker: string): Edit | null {
+  if (inCode(document, cursor)) return null;
+  const { source } = document;
+  const before = source.slice(0, cursor).match(/\**$/)![0];
+  const after = source.slice(cursor).match(/^\**/)![0];
+  if (before === marker && after === marker)
+    return insert(cursor - marker.length, cursor + marker.length, '');
+  const head = cursor + marker.length;
+  return { from: cursor, to: cursor, text: marker + marker, selection: { anchor: head, head } };
+}
+
+/** Makes a link of the selection and puts the cursor where its address goes. */
+function link(document: MarkdownDocument, selection: Selection): Edit | null {
+  const { source } = document;
+  const { from, to } = ordered(selection);
+  const spans = selectedText(document, from, to).map((span) => widen(span));
+  if (from === to ? inCode(document, from) : spans.length !== 1) return null;
+  const span = from === to ? { from, to } : spans[0];
+  const links = pathTo(document, from).concat(spans.flatMap(({ block }) => inlineElements(block)));
+  if (links.some((element) => element.kind === 'link' && overlaps(element, span))) return null;
+  const text = `[${source.slice(span.from, span.to)}]()`;
+  const head = span.from + text.length - 1;
+  return { ...span, text, selection: { anchor: head, head } };
+}
+
+interface Range {
+  from: number;
+  to: number;
+}
+
+/** Selected text inside one paragraph, heading or table cell. */
+interface Span extends Range {
+  block: MarkdownElement;
+}
+
+/** The selected text of each block, without line markers and without spaces at its ends. */
+function selectedText({ source, children }: MarkdownDocument, from: number, to: number): Span[] {
+  const spans: Span[] = [];
+  const visit = (node: MarkdownNode) => {
+    if (!('children' in node) || node.from >= to || node.to <= from) return;
+    if (!/^(paragraph|heading|tableCell)$/.test(node.kind)) return node.children.forEach(visit);
+    const isContent = ({ kind }: MarkdownNode) =>
+      !/^(marker|quoteMarker|indent|space|softBreak|newline)$/.test(kind);
+    const lines = leavesOf(node).filter(({ kind }) =>
+      /^(quoteMarker|indent|softBreak)$/.test(kind)
+    );
+    const isGap = (offset: number) =>
+      /\s/.test(source[offset]) || lines.some((leaf) => leaf.from <= offset && offset < leaf.to);
+    const span = {
+      block: node,
+      from: Math.max(from, node.children.find(isContent)?.from ?? node.to),
+      to: Math.min(to, node.children.findLast(isContent)?.to ?? node.from),
+    };
+    while (span.from < span.to && isGap(span.from)) span.from++;
+    while (span.from < span.to && isGap(span.to - 1)) span.to--;
+    if (span.from < span.to) spans.push(span);
+  };
+  children.forEach(visit);
+  return spans;
+}
+
+/** The element of a kind whose visible text is the span, whether or not its markers are in it. */
+function formattedAs(kind: MarkdownElement['kind'], span: Span): MarkdownElement | undefined {
+  return inlineElements(span.block).find((element) => {
+    if (element.kind !== kind) return false;
+    const texts = leavesOf(element).filter((leaf) => leaf.kind === 'text');
+    return (
+      span.from >= element.from &&
+      span.from <= texts[0].from &&
+      span.to >= texts.at(-1)!.to &&
+      span.to <= element.to
+    );
+  });
+}
+
+/** Extends a span over elements it would otherwise cut in two, and over touched ones of a kind. */
+function widen(span: Span, kind?: MarkdownElement['kind']): Span {
+  const isWhole = (element: MarkdownElement) =>
+    /^(code|escape|hardBreak)$/.test(element.kind) ||
+    element.kind === kind ||
+    (element.kind === 'link' && element.form === 'autolink');
+  const widened = { ...span };
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const element of inlineElements(span.block)) {
+      const isInside =
+        widened.from >= element.children[0].to && widened.to <= element.children.at(-1)!.from;
+      if (!overlaps(element, widened) || (isInside && !isWhole(element))) continue;
+      changed ||= element.from < widened.from || element.to > widened.to;
+      widened.from = Math.min(widened.from, element.from);
+      widened.to = Math.max(widened.to, element.to);
+    }
+  }
+  return widened;
+}
+
+const overlaps = (a: Range, b: Range) => a.from < b.to && b.from < a.to;
+
+function inCode(document: MarkdownDocument, offset: number): boolean {
+  return pathTo(document, offset).some(({ kind }) => kind === 'code' || kind === 'codeBlock');
+}
+
+function inlineElements(node: MarkdownElement | MarkdownDocument): MarkdownElement[] {
+  return node.children.flatMap((child) =>
+    'children' in child ? [child, ...inlineElements(child)] : []
+  );
+}
+
+function leavesOf(node: MarkdownElement): MarkdownLeaf[] {
+  return node.children.flatMap((child) => ('children' in child ? leavesOf(child) : [child]));
+}
+
+const directed = ({ anchor, head }: Selection, from: number, to: number): Selection =>
+  anchor <= head ? { anchor: from, head: to } : { anchor: to, head: from };
 
 /** An item with its neighbours. `parent` is the item whose nested list holds it. */
 interface PlacedItem {
@@ -128,7 +298,10 @@ function moveItems(document: MarkdownDocument, selection: Selection, move: Move)
         text: markerOf(source, next).replace(/\d+/, '1'),
       });
   });
-  return combine(source, changes, selection);
+  return combine(source, changes, (moved) => ({
+    anchor: moved(selection.anchor),
+    head: moved(selection.head),
+  }));
 }
 
 /** Moves an item and everything in it to a column. */
@@ -199,18 +372,28 @@ interface Change {
   text: string;
 }
 
-/** Joins changes, given in source order, into one edit that keeps the selection on its text. */
-function combine(source: string, changes: Change[], selection: Selection): Edit | null {
+function applyChanges(source: string, changes: Change[]): string {
+  let result = '';
+  let position = 0;
+  for (const { from, to, text } of changes) {
+    result += source.slice(position, from) + text;
+    position = to;
+  }
+  return result + source.slice(position);
+}
+
+/** Joins changes, given in source order, into one edit. `moved` follows an offset through them. */
+function combine(
+  source: string,
+  changes: Change[],
+  select: (moved: (offset: number) => number) => Selection
+): Edit | null {
   const real = changes.filter(({ from, to, text }) => source.slice(from, to) !== text);
   if (!real.length) return null;
   const { from } = real[0];
   const { to } = real.at(-1)!;
-  let text = '';
-  let position = from;
-  for (const change of real) {
-    text += source.slice(position, change.from) + change.text;
-    position = change.to;
-  }
+  const result = applyChanges(source, real);
+  const text = result.slice(from, result.length - (source.length - to));
   const moved = (offset: number) =>
     real.reduce((result, change) => {
       if (change.to <= offset) return result + change.text.length - (change.to - change.from);
@@ -218,12 +401,7 @@ function combine(source: string, changes: Change[], selection: Selection): Edit 
         ? result - (offset - change.from) + Math.min(offset - change.from, change.text.length)
         : result;
     }, offset);
-  return {
-    from,
-    to,
-    text,
-    selection: { anchor: moved(selection.anchor), head: moved(selection.head) },
-  };
+  return text === source.slice(from, to) ? null : { from, to, text, selection: select(moved) };
 }
 
 const codeIndent = 4;
