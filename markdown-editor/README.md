@@ -18,6 +18,15 @@ Open <http://127.0.0.1:4173>. The server listens on your own computer only. The 
 
 Edits to the source files appear when you reload the page. Restart the server after changing `server.ts`.
 
+### What you can do there
+
+- **Draft** opens a blank draft or a sample, and keeps your edits to each one until you reload the page. **Reset draft** returns to the original text. To link to a sample, copy the address, such as `/#reply`.
+- **Theme** and **Width** change how the message looks. **Narrow** gives the message and the email a 20rem text column.
+- **Check spelling** and **Read-only** set the flags a mail composer would set.
+- The inspector shows the exact source, the email as Mailspring's message view styles it, and the email HTML. Clicking its tabs leaves your selection alone.
+- **Host** simulates another window saving the draft, and lists the edits, files and send requests that the editor passes on. Files you paste or drop appear under the message.
+- **Simulate send** and Cmd/Ctrl+Enter record a send request. Nothing is sent.
+
 ## Test it
 
 Run these from `markdown-editor/`.
@@ -29,7 +38,7 @@ Run these from `markdown-editor/`.
 | `npm run typecheck` | Types |
 | `npm run lint:check` | Lint and formatting. `npm run lint` fixes what it can |
 
-The browser tests need Playwright's Chromium. Install it once with `npx playwright install chromium`. To run part of the suite, add a file or a name: `npm run test:browser -- playground` or `npm run test:browser -- -g "read-only"`.
+The browser tests need Playwright's Chromium. Install it once with `npx playwright install --only-shell chromium`. With Playwright 1.59 on Node 26, the install can hang after the download reaches 100%; stop it and run the install with Node 22 or 24. To run part of the suite, add a file or a name: `npm run test:browser -- playground` or `npm run test:browser -- -g "read-only"`.
 
 Browser tests of the editor use `/harness.html`, a bare page that provides `window.harness` with `mount`, `parse` and `renderEmail`, and mounts nothing.
 
