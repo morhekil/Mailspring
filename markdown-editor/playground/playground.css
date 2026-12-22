@@ -32,12 +32,6 @@
   -webkit-font-smoothing: antialiased;
 }
 
-*,
-::before,
-::after {
-  box-sizing: border-box;
-}
-
 [hidden] {
   display: none !important;
 }
@@ -54,22 +48,31 @@ body {
     sans-serif;
 }
 
-h1,
-h2,
-p,
-ul,
-ol {
-  margin: 0;
-}
+/* The message is styled by editor.css alone. */
+@scope (:root) to (#editor) {
+  *,
+  ::before,
+  ::after {
+    box-sizing: border-box;
+  }
 
-h1 {
-  font-size: 1rem;
-  font-weight: 600;
-}
+  h1,
+  h2,
+  p,
+  ul,
+  ol {
+    margin: 0;
+  }
 
-h2 {
-  font-size: 0.8125rem;
-  font-weight: 600;
+  h1 {
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  h2 {
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
 }
 
 :focus-visible {

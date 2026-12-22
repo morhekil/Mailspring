@@ -29,6 +29,19 @@ test('opens ready to type, with the exact source and email one click away', asyn
   await expect(page.frameLocator('iframe[title="Email"]').locator('strong')).toHaveText('world');
 });
 
+test("the page's own styles stay out of the message", async ({ page }) => {
+  await page.goto('/#elements');
+  await page.getByRole('tab', { name: 'Email', exact: true }).click();
+  const headings = (root: Element) =>
+    Array.from(root.querySelectorAll('h1, h2, h3'), (element) => {
+      const { fontSize, marginTop, boxSizing } = getComputedStyle(element);
+      return `${element.tagName} ${fontSize} ${marginTop} ${boxSizing}`;
+    });
+  const email = page.frameLocator('iframe[title="Email"]').locator('body');
+  await expect(email.locator('h2')).toHaveCount(2);
+  expect(await body(page).evaluate(headings)).toEqual(await email.evaluate(headings));
+});
+
 test('inspecting keeps the focus and selection in the editor', async ({ page }) => {
   await openBlank(page);
   await page.keyboard.type('Hello');
