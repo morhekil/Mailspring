@@ -45,15 +45,16 @@ Use Cmd on a Mac and Ctrl elsewhere.
 | Cmd/Ctrl+] and Cmd/Ctrl+[ | Indent and outdent the selected items with everything in them. The first item of a list has nothing to go under, so it stays |
 | Cmd/Ctrl+B and Cmd/Ctrl+I | Add bold or italics to the selection, or remove them when it is exactly the formatted text. Selecting only part of a bold phrase changes nothing |
 | Cmd/Ctrl+K | Makes a link of the selection and puts the cursor where the address goes |
-| Tab and Shift+Tab | Leave the editor |
+| Tab and Shift+Tab | Leave the editor. Coming back returns to the last cursor position or selection, unless you click somewhere else in the draft |
 
 ### Copy, cut and paste
 
 The clipboard holds Markdown as plain text, never as formatted text.
 
 - **Copying a whole label** takes its Markdown along: selecting all of a bold phrase copies `**phrase**`, and selecting all of a link's text copies `[text](address)`. Selecting all the text on a list item's first line copies its `- ` or `1. ` too.
+- **Selecting past a label with the mouse** includes its hidden Markdown. If you triple-click a line that ends in a link, or drag from the text before a bold word to its end, typing replaces the address or the `**` too.
 - **Any other selection** is copied exactly. Part of a label is copied alone, and so is the text of a heading or a quote without its `#` or `>`.
-- **Cut and drag** remove what they copy. Typing, deleting or pasting over a label replaces the selected text only, so a link keeps its address.
+- **Cut and drag** remove what they copy. Typing, deleting or pasting over a label alone replaces the selected text only, so a link keeps its address.
 - **Paste** inserts plain text, even when the clipboard also has formatted text. Windows line endings become `\n`. Tabs, spaces and blank lines stay as they are.
 - **Files and copied images** go to the host, and no text is inserted. Cells copied from a spreadsheet come with a picture of themselves, and are pasted as text.
 
