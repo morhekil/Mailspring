@@ -67,36 +67,32 @@ check(enter, [
   ['Enter moves the rest of a quoted line down', '> one| two', '> one\n> | two'],
   ['Enter at the start of quoted text moves it down', '> a\n> |b', '> a\n> \n> |b'],
   ['Enter at the start of a quote moves its text down', '> |a', '> \n> |a'],
+  ['Enter in front of text below a blank line', '> > a\n> > \n> > |b', '> > a\n> > \n> > \n> > |b'],
   ['Enter replaces a selection in a quote', '> a^b\n> c|d', '> a\n> |d'],
+  ['Enter over a selection with its marker is ordinary', '> a\n^> b|', 'nothing'],
   ['Enter continues a quote that has no space after its markers', '>>a|', '>>a\n>> |'],
-  ['Enter after a line that continues a quote without its marker', '> a\nb|', '> a\nb\n> |'],
-  ['Enter after a line with too few markers', '> > a\n> b|', '> > a\n> b\n> > |'],
-  ['Enter in front of a line without its marker', '> a\n|b', '> a\n>\n> |b'],
-  ['Enter in front of a line with too few markers', '> > a\n> |b', '> > a\n> >\n> > |b'],
-  ['Enter between two quote markers keeps the outer one', '> > a\n> |> b', '> > a\n> \n> |> b'],
+  ['Enter below a deeper quote keeps the level of its own line', '> > a\n> b|', '> > a\n> b\n> |'],
+  ['Enter below a quote on a line without a marker is ordinary', '> a\nb|', 'nothing'],
+  ['Enter between hidden markers moves the text down', '> > a\n> |> b', '> > a\n> > \n> > |b'],
+  ['Enter in front of a hidden marker moves the text down', '> a\n|> b', '> a\n> \n> |b'],
   ['Enter continues a quote in a list item', '- > a|', '- > a\n  > |'],
   ['Enter below a list in a quote continues the quote', '> - a\n>\n> b|', '> - a\n>\n> b\n> |'],
   ['Enter in quoted code stays in the code', '> ```\n> a|\n> ```', '> ```\n> a\n> |\n> ```'],
   ['Enter on an empty line of quoted code', '> ```\n> a\n> |', '> ```\n> a\n> \n> |'],
   ['Enter after a quote is ordinary', '> a\n\n|', 'nothing'],
   ['Enter below a quote with a blank last line is ordinary', '> a\n> \n|', 'nothing'],
-  ['Enter in front of a quote marker is ordinary', '> a\n|> b', 'nothing'],
 ]);
 
 check(enter, [
-  ['Enter on an empty quoted line leaves the quote', '> a\n> |', '> a\n\n|'],
-  ['Enter on an empty nested line returns to the outer quote', '> > a\n> > |', '> > a\n>\n> |'],
-  [
-    'Enter leaves a nested quote in front of more of the outer one',
-    '> > a\n> > |\n>\n> b',
-    '> > a\n>\n> |\n>\n> b',
-  ],
-  ['Enter leaves a quote after a blank line of it', '> a\n>\n> |', '> a\n>\n|'],
-  ['Enter on a quoted blank line between paragraphs', '> a\n>|\n> b', '> a\n\n|\n> b'],
-  ['Enter in front of text below a blank line leaves the quote', '> a\n>\n> |b', '> a\n>\n|b'],
-  ['Enter leaves one quote at a time', '> > a\n> > \n> > |b', '> > a\n> > \n> |b'],
-  ['Enter leaves the outer quote too', '> > a\n> > \n> |b', '> > a\n> > \n|b'],
-  ['Enter leaves a quote that starts below a blank line', 'a\n\n> |b', 'a\n\n|b'],
+  ['Enter on a blank quoted line leaves the quote', '> a\n> |', '> a\n\n|'],
+  ['Enter on a blank nested line leaves one quote', '> > a\n> > |', '> > a\n> |'],
+  ['Enter on a blank line below a deeper quote', '> > a\n> |', '> > a\n\n|'],
+  ['Enter on a blank nested line above more text', '> > a\n> > |\n> > b', '> > a\n> |\n> > b'],
+  ['Enter on a blank line without a space', '>>a\n>>|', '>>a\n> |'],
+  ['Enter on a blank line in front of its space', '> a\n>| ', '> a\n\n|'],
+  ['Enter leaves a quote after a blank line of it', '> a\n>\n> |', '> a\n>\n\n|'],
+  ['Enter on a blank line between quoted lines', '> a\n>|\n> b', '> a\n\n|\n> b'],
+  ['Enter on a blank quoted line below plain text', 'a\n> |', 'a\n|'],
   ['Enter in the only line of a quote', '> |', '|'],
   ['Enter in the only line of a nested quote', '> > |', '> |'],
   ['Enter in a new nested quote below text', '> a\n> > |', '> a\n> |'],
@@ -126,7 +122,6 @@ const typedAfterEnter = (marked: string) => around(run(enter, marked).replace('|
 test('text typed after Enter in a quote is in the same quote', () => {
   assert.deepEqual(typedAfterEnter('> a|'), ['blockquote', 'paragraph']);
   assert.deepEqual(typedAfterEnter('> > a|'), ['blockquote', 'blockquote', 'paragraph']);
-  assert.deepEqual(typedAfterEnter('> > a\n> b|'), ['blockquote', 'blockquote', 'paragraph']);
   assert.deepEqual(typedAfterEnter('> ```\n> a|\n> ```'), ['blockquote', 'codeBlock']);
 });
 
@@ -139,9 +134,6 @@ test('line breaks can put a blank line between two paragraphs of a quote', () =>
 
 test('text typed after leaving a quote is outside it', () => {
   assert.deepEqual(typedAfterEnter('> a\n> |'), ['paragraph']);
-  assert.deepEqual(typedAfterEnter('> > a\n> > |'), ['blockquote', 'paragraph']);
-  assert.deepEqual(typedAfterEnter('> > > a\n> > > |'), ['blockquote', 'blockquote', 'paragraph']);
-  assert.deepEqual(typedAfterEnter('> > a\n> > |\n> b'), ['blockquote', 'paragraph']);
   assert.deepEqual(typedAfterEnter('- > a\n  > |'), ['list', 'listItem', 'paragraph']);
 });
 

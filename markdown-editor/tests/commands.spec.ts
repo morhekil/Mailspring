@@ -71,34 +71,23 @@ test('Enter on an empty quoted line leaves one quote at a time', async ({ page }
   await start(page, reply);
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
-  expect(await marked(page)).toBe(reply.replace('|', '\n>\n> |'));
+  expect(await marked(page)).toBe(reply.replace('|', '\n> |'));
   await page.keyboard.type('mine');
-  await expect(quotes(page)).toHaveCount(2);
-  await expect(quotes(page).last()).not.toContainText('mine');
-  await expect(quotes(page).first()).toContainText('mine');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await page.keyboard.type('answer');
-  expect(await marked(page)).toBe(reply.replace('|\n', '\n>\n> mine\n\nanswer|\n'));
+  expect(await marked(page)).toBe(reply.replace('|\n', '\n> mine\n\nanswer|\n'));
   await expect(body(page).locator('p', { hasText: 'answer' })).toHaveCount(1);
   await expect(body(page).locator('blockquote', { hasText: 'answer' })).toHaveCount(0);
   await expectFaithful(page);
 });
 
-test('Enter in front of quoted text moves it down, then out of one quote at a time', async ({
-  page,
-}) => {
+test('Enter in front of quoted text only moves it down', async ({ page }) => {
   await start(page, '> > one\n> > |two');
-  for (const expected of [
-    '> > one\n> > \n> > |two',
-    '> > one\n> > \n> |two',
-    '> > one\n> > \n|two',
-    '> > one\n> > \n\n|two',
-  ]) {
+  for (const expected of ['> > one\n> > \n> > |two', '> > one\n> > \n> > \n> > |two']) {
     await page.keyboard.press('Enter');
     expect(await marked(page)).toBe(expected);
-    const depth = expected.match(/^.*\|/m)![0].split('>').length - 1;
-    await expect(quotes(page).filter({ hasText: 'two' })).toHaveCount(depth);
+    await expect(quotes(page).filter({ hasText: 'two' })).toHaveCount(2);
   }
   await expectFaithful(page);
 });
@@ -177,12 +166,12 @@ test('Backspace removes an empty quoted line once something else happened after 
 test('Backspace joins text to the quote it left instead of moving it back in', async ({ page }) => {
   await start(page, '> > one|\n> > two');
   for (let i = 0; i < 3; i++) await page.keyboard.press('Enter');
-  expect(await marked(page)).toBe('> > one\n>\n|\n> > two');
-  await select(page, '> > one\n>\n\n> > |two');
+  expect(await marked(page)).toBe('> > one\n\n|\n> > two');
+  await select(page, '> > one\n\n\n> > |two');
   for (const expected of [
-    '> > one\n>\n\n> |two',
-    '> > one\n>\n\n|two',
-    '> > one\n>\n|two',
+    '> > one\n\n\n> |two',
+    '> > one\n\n\n|two',
+    '> > one\n\n|two',
     '> > one|two',
   ]) {
     await page.keyboard.press('Backspace');

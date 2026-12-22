@@ -10,18 +10,15 @@ import {
 type ListItem = MarkdownElement & { kind: 'listItem' };
 
 /**
- * Continues a quote or starts the next list item. On an empty line or item, leaves it instead. Also
- * leaves a quote from the start of a line below a blank one.
+ * Starts a new line at the same quote level, or the next list item. On an empty item it ends the
+ * list instead, and on a blank quoted line it leaves one quote.
  */
 export const enter: Command = (document, selection) => {
   const { source } = document;
   const { from, to } = ordered(selection);
-  const quoted = quotedLine(document, from);
-  if (quoted?.isEmpty && from === to)
-    return asLineBreak(leaveQuote(source, quoted, lineEnd(source, from)));
-  if (quoted?.isAtStart && from === to && isBelowBlank(document, quoted.start))
-    return asLineBreak(leaveQuote(source, quoted, from));
-  if (quoted) return asLineBreak(continueQuote(source, selection, quoted));
+  const line = quoteLine(document, from);
+  if (line?.isBlank && from === to) return asLineBreak(leaveBlankLine(document, line));
+  if (line && !line.isInList) return asLineBreakOrNull(continueLine(document, selection, line));
   const path = pathTo(document, from);
   const items = path.filter((node) => node.kind === 'listItem');
   const item = items.at(-1);
@@ -360,6 +357,71 @@ function shiftItem(
   return changes;
 }
 
+/** A line that has quote markers. Its level is the number of them. */
+interface QuoteLine {
+  start: number;
+  end: number;
+  markers: MarkdownLeaf[];
+  /** Where its text starts. The cursor counts as being there if it is among the hidden markers. */
+  textStart: number;
+  /** Whether it has only markers. An empty line of code is part of the code instead. */
+  isBlank: boolean;
+  isInCode: boolean;
+  /** Whether the offset is in a list item inside the innermost quote. */
+  isInList: boolean;
+}
+
+function quoteLine(document: MarkdownDocument, offset: number): QuoteLine | null {
+  const { source } = document;
+  const start = lineStart(source, offset);
+  const markers = quoteMarkers(document, start);
+  if (!markers.length) return null;
+  const { to } = markers.at(-1)!;
+  const end = lineEnd(source, offset);
+  const textStart = /[ \t]/.test(source[to] ?? '') ? to + 1 : to;
+  const path = elementsAt(document, Math.max(to, offset) - 1);
+  const isInCode = path.some(({ kind }) => kind === 'codeBlock');
+  const container = path.findLast(({ kind }) => /^(blockquote|listItem)$/.test(kind));
+  return {
+    start,
+    end,
+    markers,
+    textStart,
+    isBlank: !isInCode && !source.slice(to, end).trim(),
+    isInCode,
+    isInList: container?.kind === 'listItem',
+  };
+}
+
+const quoteMarkers = (document: MarkdownDocument, start: number) =>
+  linePrefix(document, start).filter(({ kind }) => kind === 'quoteMarker');
+
+/** Starts a line with the same markers. An edit that would cut into the markers is ordinary. */
+function continueLine(
+  { source }: MarkdownDocument,
+  selection: Selection,
+  { markers, textStart }: QuoteLine
+): Edit | null {
+  const { from, to } = ordered(selection);
+  if (from < textStart && from !== to) return null;
+  const at = Math.max(from, textStart);
+  return insert(at, Math.max(to, at), `\n${markersBefore(source, markers.at(-1)!.to)} `);
+}
+
+/**
+ * Removes the innermost marker of a blank line. A line that leaves its last quote also gets an empty
+ * line above, because other Markdown programs would read its text as part of the quote.
+ */
+function leaveBlankLine(document: MarkdownDocument, { start, end, markers }: QuoteLine): Edit {
+  const { source } = document;
+  const before = withSpace(source.slice(start, markers.at(-1)!.from));
+  const isBelowQuote = start > 0 && quoteMarkers(document, lineAbove(source, start)).length > 0;
+  return insert(start, end, markers.length === 1 && isBelowQuote ? `\n${before}` : before);
+}
+
+/** Puts a space behind a quote marker that has none. */
+const withSpace = (before: string) => before.replace(/>$/, '> ');
+
 /** A line whose innermost container is a quote. */
 interface QuotedLine {
   start: number;
@@ -466,6 +528,7 @@ function continueQuote(
 }
 
 const asLineBreak = (edit: Edit): Edit => ({ ...edit, isLineBreak: true });
+const asLineBreakOrNull = (edit: Edit | null) => edit && asLineBreak(edit);
 
 /** The items whose own lines the selection reaches, leaving out items inside another of them. */
 function touchedItems(document: MarkdownDocument, selection: Selection): PlacedItem[] {
