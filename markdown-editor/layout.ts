@@ -46,7 +46,7 @@ class Builder {
     const blocks = this.blocks(children, []);
     const last = children[children.length - 1];
     const openCode = last?.kind === 'codeBlock';
-    if (!last || (/[\r\n]$/.test(this.source) && !openCode)) blocks.push(this.emptyLine(to, []));
+    if (!last || (/[\r\n]$/.test(this.source) && !openCode)) blocks.push(this.blankLine(to, []));
     return blocks;
   }
 
@@ -69,7 +69,7 @@ class Builder {
         line = [];
       }
     }
-    if (line.length) blocks.push(this.emptyLine(line[0].from, line));
+    if (line.length) blocks.push(this.blankLine(line[0].from, line));
     return blocks;
   }
 
@@ -85,11 +85,12 @@ class Builder {
       case 'list':
         return container(node.ordered ? 'ol' : 'ul', node.tight ? 'md-tight' : '');
       case 'listItem': {
-        const item = container('li');
         const marker = element('span', 'md-bullet', from, []);
         marker.style = `counter-set:list-item ${node.number}`;
-        item.children.unshift(marker);
-        return item;
+        const isEmpty = !node.children.some((child) => 'children' in child);
+        const blocks = this.blocks(node.children, line);
+        if (isEmpty) blocks[0].className = 'md-line';
+        return element('li', '', from, [marker, ...blocks]);
       }
       case 'table':
         return container('table');
@@ -99,8 +100,11 @@ class Builder {
         return content(`h${node.level}`);
       case 'codeBlock':
         return content('pre');
-      case 'rule':
-        return content('div', 'md-rule');
+      case 'rule': {
+        const rule = content('div', 'md-rule');
+        rule.children.push(lineFiller(node.to));
+        return rule;
+      }
       case 'definition':
         return content('p', 'md-definition');
       default:
@@ -116,14 +120,15 @@ class Builder {
     const ending = this.source.slice(node.from, node.to).search(/[\r\n]|$/);
     const spaces = { ...node, to: node.from + ending };
     if (ending) line.push(this.text(spaces));
-    const blank = this.emptyLine(from, line, spaces.to);
+    const blank = this.blankLine(from, line, spaces.to);
     if (spaces.to < node.to) blank.children.push(this.hidden({ ...node, from: spaces.to }));
     return blank;
   }
 
-  /** A line without text. The line break gives it height and a place for the cursor. */
-  private emptyLine(from: number, line: LayoutNode[], cursor = this.end(line, from)) {
-    return element('div', 'md-blank', from, [...line, element('br', '', cursor, [])]);
+  private blankLine(from: number, line: LayoutNode[], cursor = this.end(line, from)) {
+    const isLast = cursor === this.source.length;
+    const className = isLast ? 'md-blank md-tail' : 'md-blank';
+    return element('div', className, from, [...line, lineFiller(cursor)]);
   }
 
   private end(line: LayoutNode[], from: number): number {
@@ -162,7 +167,7 @@ class Builder {
   /** Only `\n` breaks a line in the editor, so other line endings are hidden next to a `br`. */
   private lineBreak(node: MarkdownLeaf): LayoutNode[] {
     const text = this.text(node);
-    return text.text === '\n' ? [text] : [this.hidden(node), element('br', '', node.to, [])];
+    return text.text === '\n' ? [text] : [this.hidden(node), lineFiller(node.to)];
   }
 
   private syntax(className: string, leaf: MarkdownLeaf): LayoutElement {
@@ -177,6 +182,9 @@ class Builder {
     return { text: this.source.slice(from, to), from };
   }
 }
+
+/** Gives a line without visible text its height and a place for the cursor. */
+const lineFiller = (from: number) => element('br', '', from, []);
 
 function element(
   tag: string,

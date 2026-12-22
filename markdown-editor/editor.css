@@ -1,38 +1,36 @@
 /*
- * Spacing and type follow the message viewer. Blocks use the inline styles the email carries,
- * and the browser defaults the viewer leaves alone.
+ * Spacing and type follow the message viewer: the inline styles the email carries, and browser
+ * defaults where the viewer leaves them alone.
  */
 .md-editor {
+  display: flow-root;
+  position: relative;
   font-size: 14.5px;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.md-editor strong,
-.md-editor h1,
-.md-editor h2,
-.md-editor h3,
-.md-editor h4,
-.md-editor h5,
-.md-editor h6 {
+.md-editor :is(strong, h1, h2, h3, h4, h5, h6) {
   font-weight: 600;
 }
 
-.md-editor p,
-.md-editor pre,
-.md-editor ul,
-.md-editor ol {
+.md-editor :is(p, pre, ul, ol) {
   margin-block: 1em;
 }
 
-.md-editor pre {
-  white-space: inherit;
+.md-editor h1 {
+  font-size: 2em;
+  margin-block: 0.67em;
 }
 
 .md-editor :is(ul, ol) :is(ul, ol),
 .md-editor .md-tight > li > p {
   margin-block: 0;
+}
+
+.md-editor pre {
+  white-space: inherit;
 }
 
 .md-editor blockquote {
@@ -46,11 +44,46 @@
   position: relative;
 }
 
-/* An empty list item beside the real one draws the same marker as the viewer. */
+/* An empty list item in the corner of the real one draws the viewer's own marker. */
 .md-editor .md-bullet {
   display: list-item;
   position: absolute;
   inset: 0 auto auto 0;
+}
+
+.md-editor :is(td, th) {
+  vertical-align: middle;
+}
+
+/*
+ * The cursor needs a line to stand on between two blocks, but the viewer only shows their gap.
+ * A blank line is out of flow and centred in that gap, so the gap keeps its size.
+ */
+.md-editor .md-blank {
+  position: absolute;
+  margin-top: -1.25em;
+}
+
+.md-editor :is(table, .md-bullet) + .md-blank,
+.md-editor .md-blank:first-child {
+  margin-top: -0.25em;
+}
+
+.md-editor .md-rule + .md-blank {
+  margin-top: -0.75em;
+}
+
+.md-editor .md-tail:only-child {
+  position: static;
+  margin-block: 1em;
+}
+
+/* The zero line height centres the text of a revealed rule on the line it draws. */
+.md-editor .md-rule {
+  height: 0;
+  margin-block: 0.5em;
+  border: 1px inset gray;
+  line-height: 0;
 }
 
 .md-editor .md-hidden,
