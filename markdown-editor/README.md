@@ -56,12 +56,28 @@ Use Cmd on a Mac and Ctrl elsewhere.
 
 #### How quotes work
 
-- **To write a second paragraph in a quote**, press Shift+Enter twice. Enter twice leaves the quote.
-- **Leaving a quote adds a blank line** below quoted text. Markdown reads text directly below a quoted paragraph as part of it, even without a `>` ([CommonMark calls this laziness](https://spec.commonmark.org/0.31.2/#block-quotes)). In a nested quote the blank line keeps the `>` of the outer quote, so the outer quote stays whole.
-- **In a code block inside a quote**, Enter always adds a line of code, and Backspace at the start of a line joins it to the one above. Close the block with its three backticks to leave it.
-- **A list inside a quote** follows the list rules, and a quote inside a list item follows the quote rules.
+The keys work as in Lettera. **The level of a line is the number of `>` in front of it**, and it shows as that many borders. No key changes the level of another line, unless it joins the two.
 
-[Typora](https://support.typora.io/Markdown-Reference/#blockquotes) and [CodeMirror](https://github.com/codemirror/lang-markdown/blob/main/src/commands.ts) also add the `>` for you. CodeMirror leaves a quote only after two empty quoted lines. Here one is enough, as in a list.
+- **Enter** keeps the level if the line has text, wherever the cursor is. On a blank quoted line it removes one `>`. When the last `>` goes and the line above is quoted, it also leaves an empty line in between.
+- **Backspace at the start of a line** compares the line with the one above. A deeper line loses one `>`. Any other line joins the one above and takes its level.
+- **Delete at the end of a line** joins the next line, which takes the level of the cursor's line. Here the editor differs from Lettera, which can leave a `>` in the text.
+
+In these examples `|` is the cursor. This is Enter pressed three times at the end of a nested quote:
+
+| Start | Enter | Enter | Enter |
+|---|---|---|---|
+| `> > One\|`<br>`> > Two` | `> > One`<br>`> > \|`<br>`> > Two` | `> > One`<br>`> \|`<br>`> > Two` | `> > One`<br><br>`\|`<br>`> > Two` |
+
+Then Backspace pressed in front of `Two`, below the two empty lines:
+
+| Start | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| `> > One`<br><br><br>`> > \|Two` | `> > One`<br><br><br>`> \|Two` | `> > One`<br><br><br>`\|Two` | `> > One`<br><br>`\|Two` | `> > One`<br>`\|Two` | `> > One\|Two` |
+
+- **For a blank line inside a quote**, write the text below it first and press Enter in front of that text.
+- **A list inside a quote** follows the list rules. Enter on an empty item removes only its bullet, so the next Enter leaves the quote. A quote inside a list item follows the quote rules, and leaving it stays in the item.
+- **In a code block inside a quote**, Enter always adds a line of code. Close the block with its three backticks to leave it.
+- **Other Markdown programs** can read text directly below a quote as part of it, even without a `>` ([CommonMark calls this laziness](https://spec.commonmark.org/0.31.2/#block-quotes)). The editor and its email do not. That is why Enter leaves an empty line below a quote.
 
 #### Blank lines
 
