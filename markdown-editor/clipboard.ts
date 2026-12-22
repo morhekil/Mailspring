@@ -1,14 +1,14 @@
-import type { MarkdownDocument, MarkdownNode } from './parser.ts';
+import type { MarkdownDocument, MarkdownLeaf, MarkdownNode } from './parser.ts';
 import type { Range } from './reveal.ts';
 
 /**
  * The source that copying, cutting or dragging a selection puts on the clipboard. Readers cannot
- * select syntax that is hidden, so a selection that covers all the text of an
- * inline element brings the syntax along. Any other selection is exact.
+ * select syntax that is hidden or drawn as a bullet, so a selection that covers all the text of an
+ * inline element or of a list item's line brings the syntax along. Any other selection is exact.
  */
 export function copiedRange(document: MarkdownDocument, selected: Range): Range {
   if (selected.from === selected.to) return selected;
-  return withInlineSyntax(document, selected);
+  return withListMarker(document, withInlineSyntax(document, selected));
 }
 
 const inlineKinds = new Set(['strong', 'emphasis', 'strikethrough', 'code', 'link', 'escape']);
@@ -21,10 +21,24 @@ function withInlineSyntax(node: MarkdownDocument | MarkdownNode, range: Range): 
   const content = node.children.filter(({ kind }) => kind !== 'marker');
   if (!content.length || range.from > content[0].from || range.to < content.at(-1)!.to)
     return range;
-  return {
-    from: Math.min(range.from, node.from),
-    to: Math.max(range.to, node.to),
-  };
+  return { from: Math.min(range.from, node.from), to: Math.max(range.to, node.to) };
+}
+
+/** Grows to the whole line, so that a pasted item keeps its depth as well as its marker. */
+function withListMarker(document: MarkdownDocument, range: Range): Range {
+  const { source } = document;
+  const from = source.lastIndexOf('\n', range.from - 1) + 1;
+  const lineEnd = source.slice(range.from).search(/[\r\n]|$/) + range.from;
+  const line = leavesIn(document, { from, to: lineEnd });
+  const text = line.filter(({ kind }) => kind === 'text');
+  const isCovered = text.length > 0 && text[0].from >= range.from && text.at(-1)!.to <= range.to;
+  if (!isCovered || !line.some(({ kind }) => kind === 'listMarker')) return range;
+  return { from, to: Math.max(range.to, lineEnd) };
+}
+
+function leavesIn(node: MarkdownDocument | MarkdownNode, range: Range): MarkdownLeaf[] {
+  if (node.to <= range.from || node.from >= range.to) return [];
+  return 'children' in node ? node.children.flatMap((child) => leavesIn(child, range)) : [node];
 }
 
 /** The text that a paste or drop inserts. */

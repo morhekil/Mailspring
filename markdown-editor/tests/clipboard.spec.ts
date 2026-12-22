@@ -6,6 +6,7 @@ import {
   mod,
   mountEditor,
   select,
+  shown,
   source,
 } from './editor-helpers.ts';
 
@@ -88,6 +89,16 @@ test('T5.1 copying everything gives the exact source', async ({ page }) => {
   await page.keyboard.press(`${mod}+a`);
   expect(await copy(page)).toBe(everything);
   expect(await changes(page)).toEqual([]);
+});
+
+test('T5.2 a triple click on a list item copies its line', async ({ page }) => {
+  await mountEditor(page, everything);
+  await page.getByText('see').click({ clickCount: 3, position: { x: 5, y: 5 } });
+  const line = '- see **bold**, [one](https://one.test) and [two](https://two.test "Second")';
+  expect((await copy(page)).replace(/\n$/, '')).toBe(line);
+  // The bullet is drawn in place of the hyphen, which stays hidden.
+  expect(await shown(page)).toContain(line.slice(2));
+  expect(await shown(page)).not.toContain(line);
 });
 
 test('T5.3 the whole text of a bold element is copied with its markers', async ({ page }) => {

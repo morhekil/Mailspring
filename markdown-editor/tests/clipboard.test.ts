@@ -43,3 +43,24 @@ test('a selection across elements completes the ones it covers', () => {
   assert.equal(copied('**^one|** two'), '**one**');
   assert.equal(copied('**^one** and [two|](https://a.test)'), '**one** and [two](https://a.test)');
 });
+
+test('a list item whose text is covered brings its marker', () => {
+  const links = 'see **bold**, [one](https://a.test) and [two|](https://b.test)';
+  assert.equal(copied(`- a\n- ^${links}\n- b`), `- ${links.replace('|', '')}`);
+  assert.equal(copied('1. ^one|\n2. two'), '1. one');
+  assert.equal(copied('- a\n  - ^b|'), '  - b');
+  assert.equal(copied('> - ^a|'), '> - a');
+  assert.equal(copied('- # ^Title|'), '- # Title');
+  assert.equal(copied('- ^a\n- b|'), '- a\n- b');
+  assert.equal(copied('- ^a\n|- b'), '- a\n');
+  assert.equal(copied('- ^one|\n  two'), '- one');
+});
+
+test('a list item that is partly covered, or continues on another line, is copied exactly', () => {
+  assert.equal(copied('- ^one| two'), 'one');
+  assert.equal(copied('- one ^two|'), 'two');
+  assert.equal(copied('- one\n  ^two|'), 'two');
+  assert.equal(copied('- one^\n|- two'), '\n');
+  assert.equal(copied('^text|\n\n- one'), 'text');
+  assert.equal(copied('# ^Title|'), 'Title');
+});
