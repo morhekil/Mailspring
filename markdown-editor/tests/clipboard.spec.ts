@@ -251,3 +251,73 @@ test('copied spreadsheet cells are pasted as text, not as their picture', async 
   expect(await files(page)).toEqual([]);
   expect(await source(page)).toBe('1\t2');
 });
+
+test('T5.11 pasting replaces the selection and one undo restores it', async ({ page }) => {
+  await mountEditor(page, 'one [label](https://a.test) three');
+  await select(page, 'one [^label|](https://a.test) three');
+  await paste(page, { 'text/plain': 'new\nlabel' });
+  expect(await marked(page)).toBe('one [new\nlabel|](https://a.test) three');
+  await page.keyboard.press(`${mod}+z`);
+  expect(await marked(page)).toBe('one [^label|](https://a.test) three');
+});
+
+test('a selection made backwards across a list and a link is copied and restored', async ({
+  page,
+}) => {
+  const before = '- one\n- |two\n\nsee [label^](https://a.test)';
+  await mountEditor(page, before.replace(/[\^|]/g, ''));
+  await select(page, before);
+  expect(await copy(page)).toBe('- two\n\nsee [label](https://a.test)');
+  await page.keyboard.type('x');
+  expect(await source(page)).toBe('- one\n- x](https://a.test)');
+  await page.keyboard.press(`${mod}+z`);
+  expect(await marked(page)).toBe(before);
+});
+
+for (const [name, edit, after] of [
+  ['typing', (page: Page) => page.keyboard.type('x'), 'a [x](https://a.test)'],
+  ['pasting', (page: Page) => paste(page, { 'text/plain': 'x' }), 'a [x](https://a.test)'],
+  ['deleting', (page: Page) => page.keyboard.press('Delete'), 'a [](https://a.test)'],
+] as const) {
+  test(`${name} over a whole label keeps its destination`, async ({ page }) => {
+    await mountEditor(page, 'a [label](https://a.test)');
+    await select(page, 'a [^label|](https://a.test)');
+    await edit(page);
+    expect(await source(page)).toBe(after);
+    await page.keyboard.press(`${mod}+z`);
+    expect(await marked(page)).toBe('a [^label|](https://a.test)');
+  });
+}
+
+test('a read-only editor can be copied but not cut', async ({ page }) => {
+  await mountEditor(page, 'one **two** three', { readOnly: true });
+  await body(page).getByText('two').dblclick();
+  expect(await copy(page)).toBe('**two**');
+  await page.evaluate(() => navigator.clipboard.writeText('nothing was copied'));
+  await page.keyboard.press(`${mod}+x`);
+  expect(await source(page)).toBe('one **two** three');
+  expect(await changes(page)).toEqual([]);
+});
+
+test('text dropped from elsewhere is inserted where it lands', async ({ page }) => {
+  await mountEditor(page, 'draft');
+  await hand(page, 'drop', { text: 'one\r\ntwo ' });
+  expect(await source(page)).toBe('one\ntwo draft');
+  expect(await files(page)).toEqual([]);
+  await page.keyboard.press(`${mod}+z`);
+  expect(await source(page)).toBe('draft');
+});
+
+test('a dragged label takes its destination along', async ({ page }) => {
+  await mountEditor(page, 'a [label](https://a.test) b\n\nend');
+  await select(page, 'a [^label|](https://a.test) b\n\nend');
+  const from = (await body(page).locator('.md-link').boundingBox())!;
+  const to = (await body(page).getByText('end').boundingBox())!;
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  // Moving at once would start a new selection. macOS needs the button held to drag text.
+  await page.waitForTimeout(250);
+  await page.mouse.move(to.x + 100, to.y + to.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => source(page)).toBe('a  b\n\nend[label](https://a.test)');
+});
