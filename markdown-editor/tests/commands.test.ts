@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { enter } from '../commands.ts';
+import type { Command } from '../edits.ts';
+import { parse } from '../parser.ts';
+
+/** Runs a command on a source with `|` at the cursor and `^` at the other end of a selection. */
+function run(command: Command, marked: string): string {
+  const head = marked.replace('^', '').indexOf('|');
+  const anchor = marked.includes('^') ? marked.replace('|', '').indexOf('^') : head;
+  const source = marked.replace(/[|^]/g, '');
+  const edit = command(parse(source), { anchor, head });
+  if (!edit) return 'nothing';
+  const result = source.slice(0, edit.from) + edit.text + source.slice(edit.to);
+  const ends: [number, string][] =
+    edit.selection.anchor === edit.selection.head
+      ? [[edit.selection.head, '|']]
+      : [
+          [edit.selection.anchor, '^'],
+          [edit.selection.head, '|'],
+        ];
+  return ends
+    .sort(([a], [b]) => b - a)
+    .reduce((text, [at, mark]) => text.slice(0, at) + mark + text.slice(at), result);
+}
+
+function check(command: Command, cases: [name: string, before: string, after: string][]) {
+  for (const [name, before, after] of cases)
+    test(name, () => assert.equal(run(command, before), after));
+}
+
+check(enter, [
+  ['Enter starts the next bullet', '- item|', '- item\n- |'],
+  ['Enter keeps the bullet and its spacing', '*   item|', '*   item\n*   |'],
+  ['Enter counts up from the number shown', '1. one\n1. two|', '1. one\n1. two\n3. |'],
+  ['Enter keeps the delimiter of a number', '9) nine|', '9) nine\n10) |'],
+  ['Enter moves the rest of the item down', '- one|two', '- one\n- |two'],
+  ['Enter at the start of an item adds an empty one above', '- |one', '- \n- |one'],
+  ['Enter replaces the selection', '- one^two|three', '- one\n- |three'],
+  ['Enter continues a nested list', '- a\n  - b|', '- a\n  - b\n  - |'],
+  ['Enter continues a list in a quote', '> - a|', '> - a\n> - |'],
+  ['Enter continues a list that starts beside its parent', '- - a|', '- - a\n  - |'],
+  ['Enter in the second paragraph of an item', '- a\n\n  b|', '- a\n\n  b\n- |'],
+  ['Enter in code inside an item stays in the code', '- ```\n  x|', '- ```\n  x\n  |'],
+  ['Enter on an empty item ends the list', '- one\n- |', '- one\n\n|'],
+  ['Enter on an empty item between others', '- one\n- |\n- two', '- one\n\n|\n- two'],
+  ['Enter on an empty item after a blank line', '- one\n\n- |', '- one\n\n|'],
+  ['Enter on the only item leaves an empty draft', '- |', '|'],
+  ['Enter on an empty number ends the list', '1. one\n2. |', '1. one\n\n|'],
+  ['Enter on an empty item in a quote', '> - one\n> - |', '> - one\n>\n> |'],
+  [
+    'Enter on an empty nested item returns to its parent',
+    '1. a\n   - b\n   - |',
+    '1. a\n   - b\n2. |',
+  ],
+  ['Enter outside a list is ordinary', 'text|', 'nothing'],
+  ['Enter below a list is ordinary', '- a\n\ntext|', 'nothing'],
+  ['Enter in front of a marker is ordinary', '|- a', 'nothing'],
+  ['Enter on the line after a list is ordinary', '- a\n\n|', 'nothing'],
+]);
+
+test('text typed after ending a list is outside it', () => {
+  const kinds = parse('- one\n\nx').children.map(({ kind }) => kind);
+  assert.ok(kinds.includes('list') && kinds.includes('paragraph'));
+});
