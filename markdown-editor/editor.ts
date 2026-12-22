@@ -229,6 +229,9 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     if (!root.contains(anchorNode) || !root.contains(focusNode)) return void reveal();
     if (isBesideTable(focusNode!, focusOffset)) return leaveTableEdge(shownAt);
     const isCursor = selection.anchor === selection.head;
+    // Between two words, a click stays with the one that the browser chose.
+    const isBetweenWords = isCursor && lineEdge(selection.head, false) === selection.head;
+    if (isBetweenWords) return void reveal();
     const anchor = outsideSyntax(selection.anchor, anchorNode!, isCursor ? clicked : focusNode!);
     const head = outsideSyntax(selection.head, focusNode!, isCursor ? clicked : anchorNode!);
     // Selecting it again would move the cursor from the end of a wrapped line to the next one.

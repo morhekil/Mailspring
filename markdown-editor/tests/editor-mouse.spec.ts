@@ -167,12 +167,20 @@ for (const [draft, text, clicked] of [
   });
 }
 
-test('clicking on the last letter of a bold word stays in the word', async ({ page }) => {
-  await mountEditor(page, 'a **two**');
-  const { right, y } = await boxOf(page, 'two');
-  await page.mouse.click(right - 1, y);
-  expect(await marked(page)).toBe('a **two|**');
-});
+for (const [draft, past] of [
+  ['a **two**', -1],
+  ['a **two** b', -1],
+  ['a **two** b', 1],
+] as const) {
+  test(`clicking ${past}px past a bold word in ${JSON.stringify(draft)} stays in it`, async ({
+    page,
+  }) => {
+    await mountEditor(page, draft);
+    const { right, y } = await boxOf(page, 'two');
+    await page.mouse.click(right + past, y);
+    expect(await marked(page)).toBe(draft.replace('two', 'two|'));
+  });
+}
 
 test('clicking behind a wrapped line keeps the cursor on that line', async ({ page }) => {
   await mountEditor(page, 'aaaa bbbb cccc dddd');
