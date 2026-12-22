@@ -34,8 +34,7 @@ interface Delimiter {
   character: string;
   /** Index of the delimiter's own text node. */
   node: number;
-  /** `start` is the index of the run's first delimiter. */
-  run: { start: number; length: number };
+  run: { length: number };
   opens: boolean;
   closes: boolean;
   /** Index of the matching closer. */
@@ -61,6 +60,7 @@ class InlineParser {
   private nodes: InlineNode[] = [];
   private delimiters: Delimiter[] = [];
   private brackets: Bracket[] = [];
+  private tildesOpen = false;
   private backticks: Map<number, number[]> | null = null;
 
   constructor(text: string) {
@@ -269,10 +269,12 @@ class InlineParser {
     const end = this.matchEnd(delimiterRun);
     const { opens, closes } = this.flanking(this.position, end);
     const width = character === '~' ? 2 : 1;
-    const run = { start: this.delimiters.length, length: end - this.position };
+    const run = { length: end - this.position };
     const spare = run.length % width;
     // The odd tilde stays outside the struck text.
-    if (spare && !(closes && !opens)) this.push('text', this.position + spare);
+    const spareLast = closes && (!opens || this.tildesOpen);
+    this.tildesOpen ||= character === '~' && run.length > 1 && opens;
+    if (spare && !spareLast) this.push('text', this.position + spare);
     while (this.position + width <= end) {
       this.delimiters.push({ character, node: this.nodes.length, run, opens, closes });
       this.push('text', this.position + width);
@@ -315,19 +317,21 @@ function characterAfter(text: string, position: number): string {
 function pair(delimiters: Delimiter[]) {
   const openers: number[] = [];
   const searched = new Map<string, number>();
+  let runStart = 0;
   delimiters.forEach((closer, index) => {
+    if (closer.run !== delimiters[runStart].run) runStart = index;
     if (closer.closes) {
       const search = `${closer.character}${closer.opens}${closer.run.length % 3}`;
       const floor = searched.get(search) ?? 0;
       for (let top = openers.length - 1; top >= 0 && openers[top] >= floor; top--) {
         const opener = delimiters[openers[top]];
-        if (openers[top] < closer.run.start && canPair(opener, closer)) {
+        if (openers[top] < runStart && canPair(opener, closer)) {
           opener.closer = index;
           openers.length = top;
           return;
         }
       }
-      searched.set(search, closer.run.start);
+      searched.set(search, runStart);
     }
     if (closer.opens) openers.push(index);
   });
@@ -353,7 +357,11 @@ function nest(nodes: InlineNode[], delimiters: Delimiter[]): InlineNode[] {
     const outer = delimiters[index - 1];
     if (opener.character === '~') {
       opened.set(opener.node, 'strikethrough');
-    } else if (outer?.run === opener.run && outer.closer === opener.closer + 1) {
+    } else if (
+      outer?.run === opener.run &&
+      outer.closer === opener.closer + 1 &&
+      delimiters[outer.closer].run === closer.run
+    ) {
       nodes[outer.node].to = nodes[opener.node].to;
       nodes[closer.node].to++;
       absorbed.add(opener.node).add(closer.node + 1);

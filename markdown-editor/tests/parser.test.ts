@@ -28,6 +28,7 @@ parses('nests bold and italic', {
     'strong[<**> "d " emphasis[<*> "e" <*>] " f" <**>]]',
   '***a***': 'paragraph[emphasis[<*> strong[<**> "a" <**>] <*>]]',
   'a_b_c a*b*c': 'paragraph["a_b_c a" emphasis[<*> "b" <*>] "c"]',
+  'x****a*!*"': 'paragraph["x**" emphasis[<*> emphasis[<*> "a" <*>] "!" <*>] "\\""]',
   '**a\n  b**': 'paragraph[strong[<**> "a" softBreak"\\n" indent"  " "b" <**>]]',
 });
 
@@ -54,6 +55,8 @@ parses('links to web and mail addresses', {
   '[a\nb](http://e.com\n"t")':
     'paragraph[link(form=inline href=http://e.com title=t)' +
     '[<[> "a" softBreak"\\n" "b" <](http://e.com> <\\n> <\\"t\\")>]]',
+  'a* b* [**(**](http://e.com)':
+    'paragraph["a* b* " link(form=inline href=http://e.com)[<[> strong[<**> "(" <**>] <](http://e.com)>]]',
   '*a [b*](http://e.com)':
     'paragraph["*a " link(form=inline href=http://e.com)[<[> "b*" <](http://e.com)>]]',
   '[a [b](http://e.com) c](http://f.com)':
@@ -79,6 +82,7 @@ parses('strikes text between double tildes only', {
   '~~a **b**~~ ~c~ ~~d~':
     'paragraph[strikethrough[<~~> "a " strong[<**> "b" <**>] <~~>] " ~c~ ~~d~"]',
   'x ~~~a~~~ b': 'paragraph["x ~" strikethrough[<~~> "a" <~~>] "~ b"]',
+  'a ~~"b"~~~(c)': 'paragraph["a " strikethrough[<~~> "\\"b\\"" <~~>] "~(c)"]',
   'a ~~*b~~ c*': 'paragraph["a " strikethrough[<~~> "*b" <~~>] " c*"]',
 });
 
