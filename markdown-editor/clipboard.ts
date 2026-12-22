@@ -48,5 +48,15 @@ export function pastedText(data: DataTransfer): string {
 
 /** The files that a paste or drop hands to the host. If there are any, nothing is inserted. */
 export function pastedFiles(data: DataTransfer): File[] {
-  return [...data.files];
+  return data.files.length && !hasRichText(data) ? [...data.files] : [];
+}
+
+/**
+ * Spreadsheets put a picture of the copied cells next to their text, and the text is wanted. A
+ * browser's "Copy image" adds HTML too, but only an `img`. `DOMParser` runs and loads nothing.
+ */
+function hasRichText(data: DataTransfer): boolean {
+  const { body } = new DOMParser().parseFromString(data.getData('text/html'), 'text/html');
+  body.querySelectorAll('style, script').forEach((element) => element.remove());
+  return !!body.querySelector('table') || !!body.textContent!.trim();
 }

@@ -239,3 +239,15 @@ test('a copied image reaches the host as a file', async ({ page }) => {
   expect(await files(page)).toEqual([['image.png']]);
   expect(await source(page)).toBe('');
 });
+
+test('copied spreadsheet cells are pasted as text, not as their picture', async ({ page }) => {
+  await mountEditor(page, '');
+  await body(page).focus();
+  await hand(page, 'paste', {
+    files: ['image.png'],
+    html: '<style>td{color:red}</style><table><tr><td>1</td><td>2</td></tr></table>',
+    text: '1\t2',
+  });
+  expect(await files(page)).toEqual([]);
+  expect(await source(page)).toBe('1\t2');
+});
