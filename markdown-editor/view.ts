@@ -101,11 +101,12 @@ export class View {
   reveal(state: RevealState): boolean {
     const revealed = new Set<HTMLElement>();
     this.blocks.forEach((block, i) => {
-      const to = this.blocks[i + 1]?.from ?? Infinity;
-      const isTouched = state.ranges.some((range) => range.from <= to && range.to >= block.from);
-      // A blank line also shows while the cursor is in another one of its run.
-      if (!isTouched && !isBlank(block)) return;
       const by = block.moved ?? 0;
+      // A blank line also shows while the cursor is in another one of its run.
+      const run = isBlank(block) ? block.reveal : undefined;
+      const from = run ? run.from + by : block.from;
+      const to = run ? run.to + by : (this.blocks[i + 1]?.from ?? Infinity);
+      if (!state.ranges.some((range) => range.from <= to && range.to >= from)) return;
       const ranges = state.ranges.map(({ from, to }) => ({ from: from - by, to: to - by }));
       for (const { dom, reveal } of this.revealableIn(block))
         if (isRevealed(reveal!, { ...state, ranges })) revealed.add(dom!);
@@ -130,10 +131,11 @@ export class View {
 
   /** Counts the source characters in front of a DOM position. */
   offsetAt(node: Node, offset: number): number {
+    const block = this.blockOf(node);
     const range = document.createRange();
-    range.setStart(this.root, 0);
+    range.setStart(block?.dom ?? this.root, 0);
     range.setEnd(node, offset);
-    return range.toString().length;
+    return (block?.from ?? 0) + range.toString().length;
   }
 
   /**
@@ -192,6 +194,15 @@ export class View {
           : !this.isShown(node) || node.children.every(hides);
       return hides(block);
     });
+  }
+
+  private blockOf(node: Node): LayoutElement | undefined {
+    let from = 0;
+    for (const { dom, size } of this.groups) {
+      if (dom.contains(node))
+        return this.blocks.slice(from, from + size).find((block) => block.dom!.contains(node));
+      from += size;
+    }
   }
 
   private blockAt = (offset: number) => this.blocks.findLast(({ from }) => from <= offset);
