@@ -71,7 +71,7 @@ blocks that it touches. `tests/performance.spec.ts` measures both in a 150 KB dr
 |---|---|
 | Cannot show a cursor in hidden text, and moves it to the nearest visible place | `selection` keeps the source offsets until the browser's selection moves away from `shownAt` |
 | Ends a word or line deletion at visible text, which can be behind hidden Markdown or on another line | `deletion.ts` |
-| Leaves out hidden Markdown at both ends of Select All, of a triple-click and of a drag, and on a click behind a line | `isSelectAll`, `outsideSyntax` |
+| Leaves out hidden Markdown at both ends of Select All, of a triple-click and of a drag, and on a click behind a line | `isSelectAll`, `outsideSyntax`, `highlight` |
 | Chooses the clicked node before the page hears of the click | Nothing shows or hides while the button is down. `selectAround` repeats a double or triple click after the text has moved |
 | Has an extra place for the cursor on each side of a table | `leaveTableEdge` |
 | Scrolls on Home and End on a Mac, and does not move the cursor | `jumps` |
@@ -100,7 +100,7 @@ reach them.
 | `editor.ts` | `mount`: events, selection, focus and input methods |
 | `commands.ts` | What Enter, Backspace, Delete and the shortcut keys change |
 | `deletion.ts` | What the keys that delete a character, a word or a line remove |
-| `clipboard.ts` | What a copy takes along, and what a paste or drop brings |
+| `clipboard.ts` | What a copy takes along, what a drag highlights, and what a paste or drop brings |
 | `history.ts` | Undo and redo steps |
 | `edits.ts` | The types of selections, edits and commands |
 | `layout.ts` | The elements and classes for a document |

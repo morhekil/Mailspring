@@ -11,6 +11,15 @@ export function copiedRange(document: MarkdownDocument, selected: Range): Range 
   return withListMarker(document, withSyntax(document, selected));
 }
 
+/**
+ * What a mouse selection highlights, so that it shows what a copy takes along. If it stays inside an
+ * element, only the text is highlighted, and typing over the text keeps the syntax.
+ */
+export function highlightedRange(document: MarkdownDocument, selected: Range): Range {
+  const goesPast = ({ from, to }: Range) => selected.from < from || selected.to > to;
+  return withSyntax(document, selected, goesPast);
+}
+
 const wrappingKinds = new Set([
   'strong',
   'emphasis',
@@ -25,10 +34,14 @@ const wrappingKinds = new Set([
  * Adds the syntax of each inline element and heading whose text the range covers. Inner elements
  * come first, so that `**[label](url)**` grows by the link and then the bold.
  */
-function withSyntax(node: MarkdownDocument | MarkdownNode, range: Range): Range {
+function withSyntax(
+  node: MarkdownDocument | MarkdownNode,
+  range: Range,
+  includes: (element: Range) => boolean = () => true
+): Range {
   if (!('children' in node) || node.to <= range.from || node.from >= range.to) return range;
-  for (const child of node.children) range = withSyntax(child, range);
-  if (!wrappingKinds.has(node.kind)) return range;
+  for (const child of node.children) range = withSyntax(child, range, includes);
+  if (!wrappingKinds.has(node.kind) || !includes(node)) return range;
   const content = node.children.filter(({ kind }) => kind !== 'marker');
   if (!content.length || range.from > content[0].from || range.to < content.at(-1)!.to)
     return range;

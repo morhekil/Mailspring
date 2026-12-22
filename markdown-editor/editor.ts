@@ -1,4 +1,4 @@
-import { copiedRange, pastedFiles, pastedText } from './clipboard.ts';
+import { copiedRange, highlightedRange, pastedFiles, pastedText } from './clipboard.ts';
 import {
   backspace,
   deleteForward,
@@ -227,12 +227,21 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     held = null;
     const [anchorNode, , focusNode, focusOffset] = shownAt;
     if (!root.contains(anchorNode) || !root.contains(focusNode)) return void reveal();
-    if (isBesideTable(focusNode!, focusOffset)) return leaveTableEdge(shownAt);
+    if (isBesideTable(focusNode!, focusOffset)) {
+      leaveTableEdge(shownAt);
+      return highlight(selection);
+    }
     const isCursor = selection.anchor === selection.head;
     // Between two words, a click stays with the one that the browser chose.
     if (isCursor && !isAtEdge(selection.head, clicked)) return void reveal();
     const anchor = outsideSyntax(selection.anchor, anchorNode!, isCursor ? clicked : focusNode!);
     const head = outsideSyntax(selection.head, focusNode!, isCursor ? clicked : anchorNode!);
+    highlight({ anchor, head });
+  }
+
+  function highlight({ anchor, head }: Selection) {
+    const { from, to } = highlightedRange(current, rangeOf({ anchor, head }));
+    [anchor, head] = anchor < head ? [from, to] : [to, from];
     // Selecting it again would move the cursor from the end of a wrapped line to the next one.
     if (anchor === selection.anchor && head === selection.head) reveal();
     else select({ anchor, head });
