@@ -1,5 +1,5 @@
 import { copiedRange, pastedFiles, pastedText } from './clipboard.ts';
-import { backspace, deleteForward, enter, lineBreak } from './commands.ts';
+import { backspace, deleteForward, enter, keyCommands, lineBreak } from './commands.ts';
 import {
   cursorAt,
   rangeOf,
@@ -8,10 +8,15 @@ import {
   type Edit,
   type Selection,
 } from './edits.ts';
+import { History } from './history.ts';
 import { layout } from './layout.ts';
 import { parse, type MarkdownDocument } from './parser.ts';
 import type { Range } from './reveal.ts';
 import { View } from './view.ts';
+
+/** Ctrl+K and other Ctrl keys already edit text on a Mac. */
+const hasCommandKey = ({ metaKey, ctrlKey }: KeyboardEvent) =>
+  metaKey !== ctrlKey && (metaKey || !/Mac/.test(navigator.platform));
 
 export interface EditorOptions {
   source: string;
@@ -56,6 +61,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
 
   const view = new View(root);
   let current = parse(options.source);
+  let history = new History();
   let selection: Selection = { anchor: 0, head: 0 };
   let focused = false;
   let readOnly = options.readOnly;
@@ -83,13 +89,23 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     document.getSelection()!.setBaseAndExtent(...view.positionAt(anchor), ...view.positionAt(head));
   }
 
-  function apply(edit: Edit | null) {
+  /** Applies an edit as an undo step. `input` lets a run of typing become a single step. */
+  function apply(edit: Edit | null, input = '') {
     if (!edit || (edit.from === edit.to && !edit.text)) return;
+    history.record(current.source, edit, selection, input);
+    change(edit);
+  }
+
+  function change({ from, to, text, selection: next }: Edit) {
     const { source } = current;
-    current = parse(source.slice(0, edit.from) + edit.text + source.slice(edit.to));
+    current = parse(source.slice(0, from) + text + source.slice(to));
     view.render(layout(current));
-    select(edit.selection);
+    select(next);
     options.onChange(current);
+  }
+
+  function travel(edit: Edit | null) {
+    if (edit) change(edit);
   }
 
   /** Puts the selected source on a clipboard, and returns the range it took. */
@@ -101,13 +117,28 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     return range;
   }
 
+  root.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.altKey || !hasCommandKey(event)) return;
+    const key = event.key.toLowerCase();
+    const isRedo = key === 'z' ? event.shiftKey : key === 'y' && event.ctrlKey;
+    const command = event.shiftKey ? undefined : keyCommands[key];
+    if (key !== 'z' && !isRedo && !command) return;
+    event.preventDefault();
+    if (readOnly) return;
+    readSelection();
+    if (command) apply(command(current, selection));
+    else travel(isRedo ? history.redo() : history.undo());
+  });
+
   // Every change goes through the source. The browser never edits the text itself.
   root.addEventListener('beforeinput', (event) => {
     if (event.isComposing) return;
     event.preventDefault();
     readSelection();
     if (readOnly) return;
-    apply(editFor(event));
+    if (event.inputType === 'historyUndo') travel(history.undo());
+    else if (event.inputType === 'historyRedo') travel(history.redo());
+    else apply(editFor(event), event.inputType);
   });
 
   function editFor(event: InputEvent): Edit | null {
@@ -215,8 +246,14 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
       root.spellcheck = spellcheck;
     },
     replaceDocument(source) {
+      if (source === current.source) return;
+      history = new History();
       current = parse(source);
       view.render(layout(current));
+      const clamp = (offset: number) => Math.min(offset, source.length);
+      const kept = { anchor: clamp(selection.anchor), head: clamp(selection.head) };
+      if (focused) select(kept);
+      else selection = kept;
     },
     destroy() {
       document.removeEventListener('selectionchange', readSelection);
