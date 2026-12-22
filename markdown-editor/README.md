@@ -33,7 +33,7 @@ Use Cmd on a Mac and Ctrl elsewhere.
 
 | Key | What it does |
 |---|---|
-| Enter in a list | Starts the next item. On an empty item it ends the list, or returns to the outer one |
+| Enter in a list | Starts the next item. On an empty item it ends the list, or returns to the outer one. In a quote the line then stays in the quote |
 | Shift+Enter in a list | Starts a new line in the same item |
 | Enter in a quote | Starts a new line at the same level. On a blank quoted line it leaves one quote |
 | Shift+Enter in a quote | Starts a new line outside the quote. The text behind the cursor moves there |

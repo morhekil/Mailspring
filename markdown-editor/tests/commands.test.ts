@@ -49,7 +49,20 @@ check(enter, [
   ['Enter on the only item leaves an empty draft', '- |', '|'],
   ['Enter on an empty number ends the list', '1. one\n2. |', '1. one\n\n|'],
   ['Enter on an empty item after a CRLF line ending', '- one\r\n- |', '- one\r\n\n|'],
-  ['Enter on an empty item in a quote', '> - one\n> - |', '> - one\n>\n> |'],
+  ['Enter on an empty item in a quote removes the bullet', '> - one\n> - |', '> - one\n> |'],
+  ['Enter on an empty item in a nested quote', '> > 1. one\n> > 2. |', '> > 1. one\n> > |'],
+  ['Enter on an empty quoted item between others', '> - a\n> - |\n> - b', '> - a\n> |\n> - b'],
+  [
+    'Enter on an empty item in a quote in an item stays in the quote',
+    '- > - a\n  > - |',
+    '- > - a\n  > |',
+  ],
+  [
+    'Enter on an empty nested item in a quote returns to its parent',
+    '> - a\n>   - b\n>   - |',
+    '> - a\n>   - b\n> - |',
+  ],
+  ['Enter on an empty item below a quote in the item above', '- > a\n- |', '- > a\n\n|'],
   [
     'Enter on an empty nested item returns to its parent',
     '1. a\n   - b\n   - |',

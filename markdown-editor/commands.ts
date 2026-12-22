@@ -10,8 +10,8 @@ import {
 type ListItem = MarkdownElement & { kind: 'listItem' };
 
 /**
- * Starts a new line at the same quote level, or the next list item. On an empty item it ends the
- * list instead, and on a blank quoted line it leaves one quote.
+ * Starts a new line at the same quote level, or the next list item. On an empty item it returns to
+ * the outer list or ends the list instead, and on a blank quoted line it leaves one quote.
  */
 export const enter: Command = (document, selection) => {
   const { source } = document;
@@ -26,12 +26,14 @@ export const enter: Command = (document, selection) => {
   if (!item || from < item.children[0].to) return null;
 
   if (!source.slice(item.children[0].to, contentEnd(source, item)).trim()) {
+    const quote = path.findLast(({ kind }) => kind === 'blockquote');
     const parent = items.at(-2);
     const start = lineStart(source, item.from);
-    const line = parent
-      ? nextItem(source, parent)
-      : afterBlankLine(source, start, prefix(source, item));
-    return insert(start, contentEnd(source, item), line);
+    const end = contentEnd(source, item);
+    if (parent && !(quote && quote.from > parent.from))
+      return insert(start, end, nextItem(source, parent));
+    const before = prefix(source, item);
+    return insert(start, end, line ? before : afterBlankLine(source, start, before));
   }
   if (path.some(({ kind }) => kind === 'codeBlock')) return lineBreak(document, selection);
   return insert(from, to, `\n${nextItem(source, item)}`);
