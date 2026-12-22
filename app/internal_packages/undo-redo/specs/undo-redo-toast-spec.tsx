@@ -18,7 +18,6 @@ describe('UndoRedoToast', function undoRedoToast() {
 
   beforeEach(() => {
     node = document.createElement('div');
-    ReactDOM.render(<UndoRedoToast />, node);
   });
 
   afterEach(() => {
@@ -26,7 +25,29 @@ describe('UndoRedoToast', function undoRedoToast() {
   });
 
   describe('Send now instead', () => {
+    for (const [description, isUndoSend, offset, visible] of [
+      ['shows a pending Undo Send when the footer mounts after acknowledgement', true, 5000, true],
+      ['does not replay an expired Undo Send when the footer mounts', true, -1000, false],
+      ['does not replay an ordinary undo when the footer mounts', false, 5000, false],
+    ] as const) {
+      it(description, () => {
+        const now = 1800000000000;
+        spyOn(Date, 'now').andReturn(now);
+        const task = new SyncbackMetadataTask({
+          value: { expiration: (now + offset) / 1000, isUndoSend },
+          undoValue: { expiration: null },
+        });
+        spyOn(UndoRedoStore, 'getMostRecent').andReturn({ id: 'block-1', tasks: [task] });
+
+        ReactDOM.render(<UndoRedoToast />, node);
+
+        expect(Boolean(node.querySelector('.send-action-text'))).toBe(visible);
+        expect(Boolean(node.querySelector('.content'))).toBe(visible);
+      });
+    }
+
     it('brings the expiration forward using the queued send action when the database row is stale', async () => {
+      ReactDOM.render(<UndoRedoToast />, node);
       const undoSendMetadata = {
         expiration: new Date(Date.now() + 5000),
         isUndoSend: true,

@@ -161,9 +161,6 @@ export default class UndoRedoToast extends React.Component<
     this._timeout = null;
     this._unlisten = null;
 
-    // Note: we explicitly do /not/ set initial state to the state of
-    // the UndoRedoStore here because "getMostRecent" might be more
-    // than 3000ms old.
     this.state = {
       block: null,
     };
@@ -175,6 +172,12 @@ export default class UndoRedoToast extends React.Component<
         block: UndoRedoStore.getMostRecent(),
       });
     });
+
+    // A pop-out can schedule a send before the workspace footer mounts.
+    const block = UndoRedoStore.getMostRecent();
+    if (block && isUndoSend(block) && getUndoSendExpiration(block) > Date.now()) {
+      this.setState({ block });
+    }
   }
 
   componentDidUpdate() {

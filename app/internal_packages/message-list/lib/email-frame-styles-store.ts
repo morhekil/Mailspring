@@ -2,6 +2,9 @@ import MailspringStore from 'mailspring-store';
 
 export const ADAPT_EMAILS_KEY = 'core.appearance.adaptEmailsInDarkThemes';
 
+const ACCENT_SHEET = '[source-path="system-accent:dynamic"]';
+const EMAIL_SHEET = '[source-path*="email-frame.less"]';
+
 class EmailFrameStylesStore extends MailspringStore {
   _styles?: string;
   _mutationObserver: MutationObserver;
@@ -30,14 +33,12 @@ class EmailFrameStylesStore extends MailspringStore {
 
     // Include the system accent CSS variables so that var(--system-accent, ...)
     // resolves correctly inside email iframes (which have their own document).
-    const accentSheet = document.querySelector('[source-path="system-accent:dynamic"]');
+    const accentSheet = document.querySelector(ACCENT_SHEET);
     if (accentSheet) {
       this._styles += `\n${(accentSheet as HTMLElement).innerText}`;
     }
 
-    for (const sheet of Array.from(
-      document.querySelectorAll('[source-path*="email-frame.less"]')
-    )) {
+    for (const sheet of document.querySelectorAll(EMAIL_SHEET)) {
       this._styles += `\n${(sheet as HTMLElement).innerText}`;
     }
     this._styles = this._styles.replace(/.ignore-in-parent-frame/g, '');
@@ -67,7 +68,17 @@ class EmailFrameStylesStore extends MailspringStore {
 
   _listenToStyles() {
     const target = document.getElementsByTagName('managed-styles')[0];
-    this._mutationObserver = new MutationObserver(this._findStyles);
+    // Rewriting the message document for every plugin stylesheet stalls inline replies.
+    const affectsEmail = (node: Node) =>
+      node instanceof Element && node.matches(`${ACCENT_SHEET}, ${EMAIL_SHEET}`);
+    this._mutationObserver = new MutationObserver((changes) => {
+      for (const change of changes) {
+        if ([change.target, ...change.addedNodes, ...change.removedNodes].some(affectsEmail)) {
+          this._findStyles();
+          return;
+        }
+      }
+    });
     this._mutationObserver.observe(target, { attributes: true, subtree: true, childList: true });
   }
 
