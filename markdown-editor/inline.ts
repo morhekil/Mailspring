@@ -1,3 +1,5 @@
+import { isAllowedUrl, parseLinkTail } from './links.ts';
+import type { LinkTarget } from './links.ts';
 import type { LeafKind, MarkdownElement } from './parser.ts';
 
 type InlineElementKind = Extract<
@@ -11,6 +13,14 @@ export interface InlineNode {
   from: number;
   to: number;
   children?: InlineNode[];
+  /** The element's own fields, copied to the published tree. */
+  attributes?: LinkTarget & { form: 'inline' };
+}
+
+interface Bracket {
+  /** Index of the text node holding `[`. */
+  node: number;
+  delimiters: number;
 }
 
 /** One delimiter character. A pair of two adjacent openers and closers makes strong text. */
@@ -25,7 +35,7 @@ interface Delimiter {
   closer?: number;
 }
 
-const plainText = /[^\n*_]+/y;
+const plainText = /[^\n*_[\]]+/y;
 const delimiterRun = /\*+|_+/y;
 const trailingSpace = /[ \t]+$/;
 const whitespace = /\s/;
@@ -40,6 +50,7 @@ class InlineParser {
   private position = 0;
   private nodes: InlineNode[] = [];
   private delimiters: Delimiter[] = [];
+  private brackets: Bracket[] = [];
 
   constructor(text: string) {
     this.text = text;
@@ -62,6 +73,11 @@ class InlineParser {
       case '*':
       case '_':
         return this.parseDelimiterRun();
+      case '[':
+        this.brackets.push({ node: this.nodes.length, delimiters: this.delimiters.length });
+        return this.push('text', this.position + 1);
+      case ']':
+        return this.closeBracket();
       default:
         return this.push('text', Math.min(this.matchEnd(plainText), contentEnd));
     }
@@ -75,6 +91,35 @@ class InlineParser {
   private push(kind: LeafKind, to: number) {
     this.nodes.push({ kind, from: this.position, to });
     this.position = to;
+  }
+
+  private closeBracket() {
+    const opener = this.brackets.pop();
+    const tail = opener && parseLinkTail(this.text, this.position + 1);
+    if (!tail) return this.push('text', this.position + 1);
+
+    const { from } = this.nodes[opener.node];
+    const label = this.nodes.splice(opener.node).slice(1);
+    const delimiters = this.delimiters.splice(opener.delimiters);
+    if (!isAllowedUrl(tail.target.href)) {
+      this.position = from;
+      return this.push('text', tail.end);
+    }
+    for (const delimiter of delimiters) delimiter.node -= opener.node + 1;
+    this.nodes.push({
+      kind: 'link',
+      from,
+      to: tail.end,
+      attributes: { form: 'inline', ...tail.target },
+      children: [
+        { kind: 'marker', from, to: from + 1 },
+        ...nest(label, delimiters),
+        { kind: 'marker', from: this.position, to: tail.end },
+      ],
+    });
+    this.position = tail.end;
+    // A link cannot contain another link, so earlier brackets stay text.
+    this.brackets = [];
   }
 
   private parseDelimiterRun() {

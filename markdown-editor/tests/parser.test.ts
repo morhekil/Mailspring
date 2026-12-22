@@ -37,3 +37,39 @@ parses('leaves unfinished bold and italic as text', {
   '**a*': 'paragraph["*" emphasis[<*> "a" <*>]]',
   '*a **b*': 'paragraph["*a *" emphasis[<*> "b" <*>]]',
 });
+
+parses('links to web and mail addresses', {
+  '[Web](https://example.com) [**M**](mailto:a@example.com "To A")':
+    'paragraph[link(form=inline href=https://example.com)[<[> "Web" <](https://example.com)>] ' +
+    '" " link(form=inline href=mailto:a@example.com title=To A)' +
+    '[<[> strong[<**> "M" <**>] <](mailto:a@example.com \\"To A\\")>]]',
+  '[a](<HTTP://e.com/x y>) [b]( http://e.com/(z)\\) (t) ) [](http://e.com/é%20)':
+    'paragraph[link(form=inline href=HTTP://e.com/x%20y)[<[> "a" <](<HTTP://e.com/x y>)>] " " ' +
+    'link(form=inline href=http://e.com/(z)) title=t)[<[> "b" <]( http://e.com/(z)\\\\) (t) )>] " " ' +
+    'link(form=inline href=http://e.com/%C3%A9%20)[<[> <](http://e.com/é%20)>]]',
+  '[x](https://пример.рф/a) [y](mailto:a@пример.рф)':
+    'paragraph[link(form=inline href=https://xn--e1afmkfd.xn--p1ai/a)' +
+    '[<[> "x" <](https://пример.рф/a)>] " " ' +
+    'link(form=inline href=mailto:a@xn--e1afmkfd.xn--p1ai)[<[> "y" <](mailto:a@пример.рф)>]]',
+  '[a\nb](http://e.com\n"t")':
+    'paragraph[link(form=inline href=http://e.com title=t)' +
+    '[<[> "a" softBreak"\\n" "b" <](http://e.com> <\\n> <\\"t\\")>]]',
+  '*a [b*](http://e.com)':
+    'paragraph["*a " link(form=inline href=http://e.com)[<[> "b*" <](http://e.com)>]]',
+  '[a [b](http://e.com) c](http://f.com)':
+    'paragraph["[a " link(form=inline href=http://e.com)[<[> "b" <](http://e.com)>] " c](http://f.com)"]',
+});
+
+parses('shows a link to any other destination exactly as typed', {
+  '[**a**](javascript:alert(1)) *b*':
+    'paragraph["[**a**](javascript:alert(1)) " emphasis[<*> "b" <*>]]',
+  '[a](file:///x) [b](data:text/html,x) [c](../d) [e](/f) [g](http:/h) [i]()':
+    'paragraph["[a](file:///x) [b](data:text/html,x) [c](../d) [e](/f) [g](http:/h) [i]()"]',
+});
+
+parses('leaves unfinished links as text', {
+  '[a](http://e.com': 'paragraph["[a](http://e.com"]',
+  '[a] (http://e.com) [b](http://e.com "t)':
+    'paragraph["[a] (http://e.com) [b](http://e.com \\"t)"]',
+  'a] [b *c*': 'paragraph["a] [b " emphasis[<*> "c" <*>]]',
+});

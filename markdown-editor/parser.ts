@@ -223,7 +223,7 @@ class TreeBuilder {
         for (const child of node.children) place(child, children);
         const from = children[0].from;
         const to = children[children.length - 1].to;
-        nodes.push({ kind: node.kind, from, to, children } as MarkdownElement);
+        nodes.push({ kind: node.kind, from, to, ...node.attributes, children } as MarkdownElement);
         return;
       }
       let offset = node.from;
