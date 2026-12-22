@@ -61,13 +61,15 @@ test('T11.3 clicking a styled link in the editor opens no window and navigates n
 
   // Links are currently rendered as <span class="md-link">, not <a> elements.
   // Verify clicking them causes no navigation regardless of button or modifier.
+  const before = page.url();
   const link = body(page).locator('.md-link').first();
   await link.click();
   await link.click({ modifiers: [mod] });
   await link.click({ button: 'middle' });
 
   expect(context.pages()).toHaveLength(1);
-  await expect(page).toHaveURL(/4173/);
+  // Compare against the pre-click URL — passes on any port and catches same-origin nav.
+  await expect(page).toHaveURL(before);
 });
 
 test('T11.4 table cells with XSS content draw as literal text', async ({ page }) => {
