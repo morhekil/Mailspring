@@ -67,6 +67,7 @@ Use Cmd on a Mac and Ctrl elsewhere.
 The editor always shows the blank lines you type, wherever the cursor is, and the email keeps them at the same height.
 
 - **One blank line between two blocks** is the normal gap between them. Each further one adds an empty line.
+- **One blank line below a heading or list** changes nothing you can see, because the gap is there without it too.
 - **At the start or end of a draft or quote**, every blank line adds an empty line, including the first.
 - **An empty draft** gives an empty email.
 
