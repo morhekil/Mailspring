@@ -103,3 +103,9 @@ test('escapes every ASCII punctuation character', () => {
     assert.equal(outline(source), `paragraph["x " escape[<\\\\> ${slice}]]`);
   }
 });
+
+parses('breaks lines after a backslash or two spaces', {
+  'a\\\nb  \r\n c \nd\\':
+    'paragraph["a" hardBreak[<\\\\> newline"\\n"] "b" hardBreak[space"  " newline"\\r\\n"] indent" " ' +
+    '"c" space" " softBreak"\\n" "d\\\\"]',
+});

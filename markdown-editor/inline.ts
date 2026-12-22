@@ -77,7 +77,7 @@ class InlineParser {
   private parseNext(contentEnd: number) {
     switch (this.text[this.position]) {
       case '\n':
-        return this.push('softBreak', this.position + 1);
+        return this.parseLineEnd();
       case '\\':
         return this.parseEscape();
       case '*':
@@ -106,8 +106,35 @@ class InlineParser {
     this.position = to;
   }
 
+  private parseLineEnd() {
+    const end = this.position;
+    const last = this.nodes[this.nodes.length - 1];
+    let from = end;
+    while (last?.kind === 'text' && from > last.from && this.text[from - 1] === ' ') from--;
+    if (from < end) {
+      last.to = from;
+      if (last.from === last.to) this.nodes.pop();
+      this.position = from;
+    }
+    if (end - from >= 2) return this.pushHardBreak('space', end);
+    if (from < end) this.push('space', end);
+    this.push('softBreak', end + 1);
+  }
+
+  private pushHardBreak(kind: 'space' | 'marker', lineEnd: number) {
+    const from = this.position;
+    const to = lineEnd + 1;
+    const children: InlineNode[] = [
+      { kind, from, to: lineEnd },
+      { kind: 'newline', from: lineEnd, to },
+    ];
+    this.nodes.push({ kind: 'hardBreak', from, to, children });
+    this.position = to;
+  }
+
   private parseEscape() {
     const from = this.position;
+    if (this.text[from + 1] === '\n') return this.pushHardBreak('marker', from + 1);
     const to = this.matchEnd(escape);
     if (to === from) return this.push('text', from + 1);
     const children: InlineNode[] = [

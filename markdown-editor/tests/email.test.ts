@@ -39,3 +39,5 @@ sends('inline code', {
 sends('escaped characters without the backslash', {
   '\\*a\\* \\<b \\c': `${p}*a* &lt;b \\c</p>\n`,
 });
+
+sends('hard breaks', { 'a\\\nb  \n c \nd\\': `${p}a<br>\nb<br>\nc<br>\nd\\</p>\n` });
