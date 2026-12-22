@@ -9,13 +9,18 @@ import {
 
 type ListItem = MarkdownElement & { kind: 'listItem' };
 
-/** Continues a quote or starts the next list item. On an empty line or item, leaves it instead. */
+/**
+ * Continues a quote or starts the next list item. On an empty line or item, leaves it instead. Also
+ * leaves a quote from the start of a line below a blank one.
+ */
 export const enter: Command = (document, selection) => {
   const { source } = document;
   const { from, to } = ordered(selection);
   const quoted = quotedLine(document, from);
   if (quoted?.isEmpty && from === to)
     return asLineBreak(leaveQuote(source, quoted, lineEnd(source, from)));
+  if (quoted?.isAtStart && from === to && isBelowBlank(document, quoted.start))
+    return asLineBreak(leaveQuote(source, quoted, from));
   if (quoted) return asLineBreak(continueQuote(source, selection, quoted));
   const path = pathTo(document, from);
   const items = path.filter((node) => node.kind === 'listItem');
@@ -348,6 +353,8 @@ interface QuotedLine {
   /** A paragraph can go on without some of its quote markers. */
   lacksMarkers: boolean;
   isInCode: boolean;
+  /** Whether the offset is behind all of its markers and in front of its text. */
+  isAtStart: boolean;
   /** Whether it has only markers. An empty line of code is part of the code instead. */
   isEmpty: boolean;
 }
@@ -367,19 +374,33 @@ function quotedLine(document: MarkdownDocument, offset: number): QuotedLine | nu
   if (!quote || inner?.kind === 'listItem') return null;
   const lastMarker = markers.at(-1);
   const isInCode = path.some(({ kind }) => kind === 'codeBlock');
+  const isAtStart =
+    !!lastMarker &&
+    lastMarker === passed.at(-1) &&
+    !isInCode &&
+    !source.slice(lastMarker.to, offset).trim();
   return {
     start,
     quote,
     prefix: `${markersBefore(source, quote.children[0].to)} `,
     lacksMarkers: passed.length <= quotes.indexOf(quote),
     isInCode,
-    isEmpty:
-      !!lastMarker &&
-      lastMarker === passed.at(-1) &&
-      !isInCode &&
-      !source.slice(lastMarker.to, lineEnd(source, offset)).trim(),
+    isAtStart,
+    isEmpty: isAtStart && !source.slice(offset, lineEnd(source, offset)).trim(),
   };
 }
+
+/** Whether a line has nothing except quote markers and spaces. */
+function isBlank(document: MarkdownDocument, start: number): boolean {
+  const { source } = document;
+  const leaves = linePrefix(document, start);
+  const textStart = leaves.at(-1)?.to ?? start;
+  const isInList = leaves.some(({ kind }) => kind === 'listMarker');
+  return !isInList && !source.slice(textStart, lineEnd(source, textStart)).trim();
+}
+
+const isBelowBlank = (document: MarkdownDocument, start: number) =>
+  start > 0 && isBlank(document, lineAbove(document.source, start));
 
 /** Moves the line's text, which starts at `textStart`, out of its innermost quote. */
 function leaveQuote(source: string, { start, quote }: QuotedLine, textStart: number): Edit {

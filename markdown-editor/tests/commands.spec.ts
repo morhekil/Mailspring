@@ -85,6 +85,24 @@ test('Enter on an empty quoted line leaves one quote at a time', async ({ page }
   await expectFaithful(page);
 });
 
+test('Enter in front of quoted text moves it down, then out of one quote at a time', async ({
+  page,
+}) => {
+  await start(page, '> > one\n> > |two');
+  for (const expected of [
+    '> > one\n> > \n> > |two',
+    '> > one\n> > \n> |two',
+    '> > one\n> > \n|two',
+    '> > one\n> > \n\n|two',
+  ]) {
+    await page.keyboard.press('Enter');
+    expect(await marked(page)).toBe(expected);
+    const depth = expected.match(/^.*\|/m)![0].split('>').length - 1;
+    await expect(quotes(page).filter({ hasText: 'two' })).toHaveCount(depth);
+  }
+  await expectFaithful(page);
+});
+
 test('Shift+Enter keeps blank lines and new paragraphs in the quote', async ({ page }) => {
   await start(page, reply);
   await page.keyboard.press('Shift+Enter');
@@ -119,6 +137,7 @@ for (const [draft, ...keys] of [
   [reply, 'Enter'],
   [reply, 'Enter', 'Enter', 'Enter', 'Enter'],
   [reply, 'Shift+Enter', 'Shift+Enter', 'Enter'],
+  ['> > one\n> > |two', 'Enter', 'Enter', 'Enter', 'Enter'],
   ['> one| two', 'Enter'],
   ['> one\ntw|o', 'Enter'],
   ['> one\n|two', 'Enter'],
