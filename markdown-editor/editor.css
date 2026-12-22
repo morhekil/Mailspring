@@ -104,6 +104,8 @@
  */
 .md-editor .md-blank {
   position: absolute;
+  /* Chromium paints no caret in a box without width. */
+  min-width: 1px;
   margin-top: -1.25em;
 }
 

@@ -111,3 +111,24 @@ export const shown = (page: Page) => body(page).evaluate((root: HTMLElement) => 
 export async function expectFaithful(page: Page) {
   expect(await body(page).evaluate((root) => root.textContent)).toBe(await source(page));
 }
+
+/** Where the caret is painted, or null if it is not. The selection does not tell. */
+export async function paintedCaret(page: Page) {
+  const image = await page.screenshot({
+    caret: 'initial',
+    style: '[role=textbox] { caret-color: rgb(255 0 0); caret-animation: manual }',
+  });
+  return page.evaluate(async (bytes) => {
+    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+    const canvas = document.createElement('canvas');
+    Object.assign(canvas, { width: bitmap.width, height: bitmap.height });
+    const context = canvas.getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    const rows: number[] = [];
+    for (let i = 0; i < data.length; i += 4)
+      if (data[i] === 255 && data[i + 1] === 0 && data[i + 2] === 0)
+        rows.push(Math.floor(i / 4 / bitmap.width));
+    return rows.length ? { top: rows[0], bottom: rows.at(-1)! + 1 } : null;
+  }, Array.from(image));
+}

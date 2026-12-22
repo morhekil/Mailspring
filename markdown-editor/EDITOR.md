@@ -70,6 +70,7 @@ blocks that it touches. `tests/performance.spec.ts` measures both in a 150 KB dr
 | What Chromium does | Where the editor deals with it |
 |---|---|
 | Cannot show a cursor in hidden text, and moves it to the nearest visible place | `selection` keeps the source offsets until the browser's selection moves away from `shownAt` |
+| Paints no caret in an empty box without width, such as a blank line between two blocks | The `min-width` of `.md-blank` |
 | Ends a word or line deletion at visible text, which can be behind hidden Markdown or on another line | `deletion.ts` |
 | Leaves out hidden Markdown at both ends of Select All, of a triple-click and of a drag, and on a click behind a line | `isSelectAll`, `outsideSyntax`, `highlight` |
 | Chooses the clicked node before the page hears of the click | Nothing shows or hides while the button is down. `selectAround` repeats a double or triple click after the text has moved |
