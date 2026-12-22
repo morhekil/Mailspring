@@ -43,34 +43,41 @@ export const source = (page: Page) => page.evaluate(() => window.editor.getDocum
 export async function select(page: Page, marked: string) {
   const head = marked.replace('^', '').indexOf('|');
   const anchor = marked.includes('^') ? marked.replace('|', '').indexOf('^') : head;
+  await selectRange(page, anchor, head);
+}
+
+/** Selects between two source offsets. Syntax that they touch appears before they are exact. */
+export async function selectRange(page: Page, anchor: number, head = anchor) {
   await body(page).focus();
-  await page.evaluate(
-    ({ anchor, head }) => {
-      const root = document.querySelector('[role=textbox]')!;
-      const find = (offset: number): [Node, number] => {
-        const nodes = document.createTreeWalker(
-          root,
-          NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT
-        );
-        let position = 0;
-        let best: [Node, number] = [root, 0];
-        while (nodes.nextNode()) {
-          const node = nodes.currentNode;
-          const parent = node.parentElement!;
-          if (node instanceof Text) {
-            const { length } = node;
-            if (parent.checkVisibility() && offset >= position && offset <= position + length)
-              best = [node, offset - position];
-            position += length;
-          } else if (node.nodeName === 'BR' && parent.checkVisibility() && offset === position)
-            best = [parent, [...parent.childNodes].indexOf(node as ChildNode)];
-        }
-        return best;
-      };
-      getSelection()!.setBaseAndExtent(...find(anchor), ...find(head));
-    },
-    { anchor, head }
-  );
+  for (let i = 0; i < 2; i++)
+    await page.evaluate(
+      async ({ anchor, head }) => {
+        const root = document.querySelector('[role=textbox]')!;
+        const find = (offset: number): [Node, number] => {
+          const nodes = document.createTreeWalker(
+            root,
+            NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT
+          );
+          let position = 0;
+          let best: [Node, number] = [root, 0];
+          while (nodes.nextNode()) {
+            const node = nodes.currentNode;
+            const parent = node.parentElement!;
+            if (node instanceof Text) {
+              const { length } = node;
+              if (parent.checkVisibility() && offset >= position)
+                best = [node, Math.min(length, offset - position)];
+              position += length;
+            } else if (node.nodeName === 'BR' && parent.checkVisibility() && offset === position)
+              best = [parent, [...parent.childNodes].indexOf(node as ChildNode)];
+          }
+          return best;
+        };
+        getSelection()!.setBaseAndExtent(...find(anchor), ...find(head));
+        await new Promise(requestAnimationFrame);
+      },
+      { anchor, head }
+    );
 }
 
 /** The source with `|` at the cursor and, for a range, `^` at the end that stays put. */

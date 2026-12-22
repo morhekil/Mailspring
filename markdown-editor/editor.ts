@@ -1,5 +1,6 @@
 import { copiedRange, pastedFiles, pastedText } from './clipboard.ts';
 import { backspace, deleteForward, enter, keyCommands, lineBreak } from './commands.ts';
+import { deletedRange } from './deletion.ts';
 import {
   cursorAt,
   rangeOf,
@@ -46,7 +47,13 @@ const inputCommands: Record<string, Command> = {
   insertParagraph: enter,
   insertLineBreak: lineBreak,
   deleteContentBackward: backspace,
+  deleteWordBackward: backspace,
+  deleteSoftLineBackward: backspace,
+  deleteHardLineBackward: backspace,
   deleteContentForward: deleteForward,
+  deleteWordForward: deleteForward,
+  deleteSoftLineForward: deleteForward,
+  deleteHardLineForward: deleteForward,
 };
 
 export function mount(element: HTMLElement, options: EditorOptions): Editor {
@@ -200,7 +207,8 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     if (isDeletion && !isCursor) return replacement(selected, '');
     const edit = inputCommands[inputType]?.(current, selection);
     if (edit) return edit;
-    if (isDeletion) return replacement(targetOf(event), '');
+    if (isDeletion)
+      return replacement(deletedRange(current, selected.from, inputType, targetOf(event)), '');
     if (inputType === 'insertParagraph' || inputType === 'insertLineBreak')
       return replacement(selected, '\n');
     const text = event.data ?? event.dataTransfer?.getData('text/plain');
