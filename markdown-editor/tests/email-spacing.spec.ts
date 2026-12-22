@@ -124,6 +124,21 @@ test('a draft with only blank lines is as high in the email as in the editor', a
   }
 });
 
+for (const draft of [
+  '```\nAlpha\n',
+  '```\nAlpha\n\n\n',
+  '> ```\n> Alpha\n> ',
+  '> ```\n> Alpha\n\nBravo',
+  '> ```\n> Alpha\n>\n\nBravo',
+  '- ```\n  Alpha\n',
+  '- ```\n  Alpha\n\n- Bravo',
+])
+  test(`unclosed code is as high in the email as in the editor: ${JSON.stringify(draft)}`, async ({
+    page,
+  }) => {
+    expectSamePlaces(await open(page, draft), draft);
+  });
+
 test('blank lines all through a long draft are as high in the email as in the editor', async ({
   page,
 }) => {
