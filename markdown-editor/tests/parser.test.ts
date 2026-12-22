@@ -304,6 +304,10 @@ parses('reads tables', {
 parses('leaves near-tables as text', {
   'a|b\n-|-|-\n\na\n-|-':
     'paragraph["a|b" softBreak"\\n" "-|-|-"] newline"\\n" blank"\\n" paragraph["a" softBreak"\\n" "-|-"]',
+  'a\n    b|c\n-|-': 'paragraph["a" softBreak"\\n" indent"    " "b|c" softBreak"\\n" "-|-"]',
+  '> a\nb|c\n> -|-':
+    'blockquote[quoteMarker">" indent" " paragraph["a" softBreak"\\n" "b|c" softBreak"\\n" ' +
+    'quoteMarker">" indent" " "-|-"]]',
   '|a|b|\n|-|x|': 'paragraph["|a|b|" softBreak"\\n" "|-|x|"]',
 });
 
