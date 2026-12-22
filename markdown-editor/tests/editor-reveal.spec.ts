@@ -95,5 +95,5 @@ test('select all reveals the whole draft except its bullets', async ({ page }) =
   await mountEditor(page, '# a\n\n- **b**\n\n```\nc\n```');
   await body(page).focus();
   await page.keyboard.press(`${mod}+a`);
-  expect(await lines(page)).toEqual(['# a', '', '**b**', '', '```\nc\n```']);
+  await expect.poll(() => lines(page)).toEqual(['# a', '', '**b**', '', '```\nc\n```']);
 });
