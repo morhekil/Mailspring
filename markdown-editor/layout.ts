@@ -64,7 +64,7 @@ class Builder {
       if (endsBlock) {
         blocks[blocks.length - 1].children.push(this.hidden(node));
       } else if (node.kind === 'quoteMarker' || node.kind === 'listMarker') {
-        line.push(this.syntax('md-mark', node, node));
+        line.push(this.syntax(node, node));
       } else if (node.kind === 'indent') {
         line.push(this.hidden(node));
       } else {
@@ -141,18 +141,17 @@ class Builder {
   }
 
   private inline(parent: MarkdownElement): LayoutNode[] {
+    const reveal = revealRange(parent);
     return parent.children.flatMap((node) => {
       switch (node.kind) {
         case 'marker':
-          return this.syntax('md-mark', node, parent);
+          return this.syntax(node, reveal);
         case 'quoteMarker':
-          return this.syntax('md-mark', node, node);
+          return this.syntax(node, node);
         case 'indent':
           return this.hidden(node);
         case 'space':
-          return parent.kind === 'tableRow'
-            ? this.syntax('md-mark', node, parent)
-            : this.text(node);
+          return parent.kind === 'tableRow' ? this.syntax(node, reveal) : this.text(node);
         case 'softBreak':
         case 'newline':
           return this.lineBreak(node);
@@ -176,9 +175,11 @@ class Builder {
     return text.text === '\n' ? [text] : [this.hidden(node), lineFiller(node.to)];
   }
 
-  private syntax(className: string, leaf: MarkdownLeaf, { from, to }: Range): LayoutElement {
-    const syntax = element('span', `${className} md-syntax`, leaf.from, [this.text(leaf)]);
-    syntax.reveal = { from, to };
+  /** Syntax without a range to reveal it is always shown. */
+  private syntax(leaf: MarkdownLeaf, reveal: Range | null): LayoutElement {
+    const className = reveal ? 'md-mark md-syntax' : 'md-mark';
+    const syntax = element('span', className, leaf.from, [this.text(leaf)]);
+    if (reveal) syntax.reveal = { from: reveal.from, to: reveal.to };
     return syntax;
   }
 
@@ -190,6 +191,19 @@ class Builder {
     return { text: this.source.slice(from, to), from };
   }
 }
+
+/**
+ * The range that reveals an element's syntax. There is none for definitions, which the mail
+ * omits, and for elements without text, which would disappear.
+ */
+function revealRange(node: MarkdownElement): Range | null {
+  if (node.kind === 'definition') return null;
+  if (node.kind === 'hardBreak') return { from: node.from, to: node.children[0].to };
+  return node.kind === 'rule' || hasText(node) ? node : null;
+}
+
+const hasText = (node: MarkdownNode): boolean =>
+  'children' in node ? node.children.some(hasText) : node.kind === 'text';
 
 /** Gives a line without visible text its height and a place for the cursor. */
 const lineFiller = (from: number) => element('br', '', from, []);
