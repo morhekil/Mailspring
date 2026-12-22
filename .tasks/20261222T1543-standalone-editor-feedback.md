@@ -59,7 +59,7 @@ Oleg decided that pressing Enter several times must leave visible space in the e
 |---|---|---|
 | 1. Cursor and new lines | 13922d875, 9a34b56d0 | QA |
 | 2. Quote keys | 6b6392d4a, bb65dec8e, d8ca9ddd9, 10b9a03f3, e6a389d6d | QA |
-| 3. Gap in the quote border | The quote keys, and 9a34b56d0 for empty lines | QA commits `tests/editor-quotes.spec.ts` |
+| 3. Gap in the quote border | The quote keys, and 9a34b56d0 for empty lines | QA. Its border test is c8b044801 |
 | 4. Heading selection | 3f92b0f2c, 531ff94ad | QA |
 | 5. Blank lines in the email | 8957ca032, c231af616 | QA |
 
