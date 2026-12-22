@@ -1,4 +1,4 @@
-import { isAllowedUrl, parseLinkTail } from './links.ts';
+import { isAllowedUrl, parseAutolink, parseLinkTail } from './links.ts';
 import type { LinkTarget } from './links.ts';
 import type { LeafKind, MarkdownElement } from './parser.ts';
 
@@ -14,7 +14,7 @@ export interface InlineNode {
   to: number;
   children?: InlineNode[];
   /** The element's own fields, copied to the published tree. */
-  attributes?: LinkTarget & { form: 'inline' };
+  attributes?: LinkTarget & { form: 'inline' | 'autolink' };
 }
 
 interface Bracket {
@@ -39,7 +39,7 @@ interface Delimiter {
   closer?: number;
 }
 
-const plainText = /[^\n\\*_~[\]`]+/y;
+const plainText = /[^\n\\*_~[\]`<]+/y;
 const delimiterRun = /\*+|_+|~+/y;
 const escape = /\\[!-/:-@[-`{-~]/y;
 const backtickRun = /`+/y;
@@ -86,6 +86,8 @@ class InlineParser {
         return this.parseDelimiterRun();
       case '`':
         return this.parseCode();
+      case '<':
+        return this.parseAutolink();
       case '[':
         this.brackets.push({ node: this.nodes.length, delimiters: this.delimiters.length });
         return this.push('text', this.position + 1);
@@ -181,6 +183,27 @@ class InlineParser {
     return this.backticks;
   }
 
+  private parseAutolink() {
+    const from = this.position;
+    const link = parseAutolink(this.text, from);
+    if (!link) return this.push('text', from + 1);
+    if (!isAllowedUrl(link.href)) return this.push('text', link.end);
+    const children: InlineNode[] = [
+      { kind: 'marker', from, to: from + 1 },
+      { kind: 'text', from: from + 1, to: link.end - 1 },
+      { kind: 'marker', from: link.end - 1, to: link.end },
+    ];
+    this.nodes.push({
+      kind: 'link',
+      from,
+      to: link.end,
+      attributes: { form: 'autolink', href: link.href, title: '' },
+      children,
+    });
+    this.position = link.end;
+    this.forbidEnclosingLink();
+  }
+
   private closeBracket() {
     const opener = this.brackets.pop();
     const tail = opener && parseLinkTail(this.text, this.position + 1);
@@ -206,7 +229,11 @@ class InlineParser {
       ],
     });
     this.position = tail.end;
-    // A link cannot contain another link, so earlier brackets stay text.
+    this.forbidEnclosingLink();
+  }
+
+  /** A link cannot contain another link, so the brackets still open stay text. */
+  private forbidEnclosingLink() {
     this.brackets = [];
   }
 

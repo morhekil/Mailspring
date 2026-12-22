@@ -41,3 +41,9 @@ sends('escaped characters without the backslash', {
 });
 
 sends('hard breaks', { 'a\\\nb  \n c \nd\\': `${p}a<br>\nb<br>\nc<br>\nd\\</p>\n` });
+
+sends('autolinks as typed', {
+  '<https://e.com/é?a&b> <a@b.c>':
+    `${p}<a href="https://e.com/%C3%A9?a&amp;b">https://e.com/é?a&amp;b</a> ` +
+    '<a href="mailto:a@b.c">a@b.c</a></p>\n',
+});

@@ -8,6 +8,10 @@ const angleDestination = /<((?:[^<>\\\n]|\\.)*)>/y;
 const title =
   /"([^"\\]*(?:\\[^][^"\\]*)*)"|'([^'\\]*(?:\\[^][^'\\]*)*)'|\(([^()\\]*(?:\\[^][^()\\]*)*)\)/y;
 const escapedPunctuation = /\\([!-/:-@[-`{-~])/g;
+// Addresses as defined by https://spec.commonmark.org/0.31.2/#autolinks
+const uriAutolink = /<([a-z][a-z\d+.-]{1,31}:[^\0- <>]*)>/iy;
+const emailAutolink =
+  /<([\w.!#$%&'*+/=?^`{|}~-]+@[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)*)>/iy;
 const maximumParentheses = 32;
 
 /** Reads `(destination "title")` at `position`. The destination is not yet known to be safe. */
@@ -30,6 +34,22 @@ export function parseLinkTail(
   }
   if (text[end] !== ')') return null;
   return { target: { href: normalizeUrl(destination.value), title: value }, end: end + 1 };
+}
+
+/** Reads `<url>` or `<address>`. The destination is not yet known to be safe. */
+export function parseAutolink(
+  text: string,
+  position: number
+): { href: string; end: number } | null {
+  for (const pattern of [emailAutolink, uriAutolink]) {
+    pattern.lastIndex = position;
+    const match = pattern.exec(text);
+    if (match) {
+      const url = pattern === emailAutolink ? `mailto:${match[1]}` : match[1];
+      return { href: normalizeUrl(url), end: pattern.lastIndex };
+    }
+  }
+  return null;
 }
 
 function parseDestination(text: string, position: number): { value: string; end: number } | null {

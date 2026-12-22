@@ -109,3 +109,16 @@ parses('breaks lines after a backslash or two spaces', {
     'paragraph["a" hardBreak[<\\\\> newline"\\n"] "b" hardBreak[space"  " newline"\\r\\n"] indent" " ' +
     '"c" space" " softBreak"\\n" "d\\\\"]',
 });
+
+parses('links addresses in angle brackets', {
+  '<https://e.com/*a*?b> *<a.b@example.com>* <MAILTO:a@b.c>':
+    'paragraph[link(form=autolink href=https://e.com/*a*?b)[<<> "https://e.com/*a*?b" <>>] " " ' +
+    'emphasis[<*> link(form=autolink href=mailto:a.b@example.com)[<<> "a.b@example.com" <>>] <*>] ' +
+    '" " link(form=autolink href=MAILTO:a@b.c)[<<> "MAILTO:a@b.c" <>>]]',
+  '<javascript:*a*> <file:///x> <b>*c*</b> < a@b.c> <http://e.com x> <':
+    'paragraph["<javascript:*a*> <file:///x> <b>" emphasis[<*> "c" <*>] ' +
+    '"</b> < a@b.c> <http://e.com x> <"]',
+  'https://e.com www.e.com a@b.c': 'paragraph["https://e.com www.e.com a@b.c"]',
+  '[a <http://e.com> b](http://f.com)':
+    'paragraph["[a " link(form=autolink href=http://e.com)[<<> "http://e.com" <>>] " b](http://f.com)"]',
+});
