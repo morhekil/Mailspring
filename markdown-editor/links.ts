@@ -1,3 +1,5 @@
+import { parseCharacterReference } from './entities.ts';
+
 export interface LinkTarget {
   href: string;
   title: string;
@@ -7,7 +9,7 @@ const optionalSpace = /[ \t\n]*/y;
 const angleDestination = /<((?:[^<>\\\n]|\\.)*)>/y;
 const title =
   /"([^"\\]*(?:\\[^][^"\\]*)*)"|'([^'\\]*(?:\\[^][^'\\]*)*)'|\(([^()\\]*(?:\\[^][^()\\]*)*)\)/y;
-const escapedPunctuation = /\\([!-/:-@[-`{-~])/g;
+const escapedOrReference = /\\([!-/:-@[-`{-~])|&[\da-z#]+;/gi;
 // Addresses as defined by https://spec.commonmark.org/0.31.2/#autolinks
 const uriAutolink = /<([a-z][a-z\d+.-]{1,31}:[^\0- <>]*)>/iy;
 const emailAutolink =
@@ -78,7 +80,10 @@ function skip(pattern: RegExp, text: string, position: number): number {
 }
 
 function unescape(text: string): string {
-  return text.replace(escapedPunctuation, '$1');
+  return text.replace(
+    escapedOrReference,
+    (match, character) => character ?? parseCharacterReference(match, 0)?.value ?? match
+  );
 }
 
 /** The mail may only link to web and mail addresses. Relative links have no base in a message. */

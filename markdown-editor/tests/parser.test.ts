@@ -122,3 +122,15 @@ parses('links addresses in angle brackets', {
   '[a <http://e.com> b](http://f.com)':
     'paragraph["[a " link(form=autolink href=http://e.com)[<<> "http://e.com" <>>] " b](http://f.com)"]',
 });
+
+parses('decodes character references without changing the source', {
+  '&amp; &#42;a&#x2A; &Eacute;&hellip; &#0;':
+    'paragraph["&amp;"="&" " " "&#42;"="*" "a" "&#x2A;"="*" " " "&Eacute;"="É" "&hellip;"="…" ' +
+    '" " "&#0;"="�"]',
+  '&amp &nope; &#12345678; &constructor; \\&amp; `&amp;`':
+    'paragraph["&amp &nope; &#12345678; &constructor; " escape[<\\\\> "&"] "amp; " code[<`> "&amp;" <`>]]',
+  '[a](http://e.com/?a&amp;b "&quot;") [b](jav&#x61;script:x) [c](http&#58;//e.com)':
+    'paragraph[link(form=inline href=http://e.com/?a&b title=")' +
+    '[<[> "a" <](http://e.com/?a&amp;b \\"&quot;\\")>] " [b](jav&#x61;script:x) " ' +
+    'link(form=inline href=http://e.com)[<[> "c" <](http&#58;//e.com)>]]',
+});

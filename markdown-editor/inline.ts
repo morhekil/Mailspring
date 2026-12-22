@@ -1,3 +1,4 @@
+import { parseCharacterReference } from './entities.ts';
 import { isAllowedUrl, parseAutolink, parseLinkTail } from './links.ts';
 import type { LinkTarget } from './links.ts';
 import type { LeafKind, MarkdownElement } from './parser.ts';
@@ -13,6 +14,7 @@ export interface InlineNode {
   from: number;
   to: number;
   children?: InlineNode[];
+  value?: string;
   /** The element's own fields, copied to the published tree. */
   attributes?: LinkTarget & { form: 'inline' | 'autolink' };
 }
@@ -39,7 +41,7 @@ interface Delimiter {
   closer?: number;
 }
 
-const plainText = /[^\n\\*_~[\]`<]+/y;
+const plainText = /[^\n\\*_~[\]`<&]+/y;
 const delimiterRun = /\*+|_+|~+/y;
 const escape = /\\[!-/:-@[-`{-~]/y;
 const backtickRun = /`+/y;
@@ -88,6 +90,8 @@ class InlineParser {
         return this.parseCode();
       case '<':
         return this.parseAutolink();
+      case '&':
+        return this.parseCharacterReference();
       case '[':
         this.brackets.push({ node: this.nodes.length, delimiters: this.delimiters.length });
         return this.push('text', this.position + 1);
@@ -181,6 +185,13 @@ class InlineParser {
       }
     }
     return this.backticks;
+  }
+
+  private parseCharacterReference() {
+    const from = this.position;
+    const reference = parseCharacterReference(this.text, from);
+    this.push('text', reference?.end ?? from + 1);
+    if (reference) this.nodes[this.nodes.length - 1].value = reference.value;
   }
 
   private parseAutolink() {
@@ -361,6 +372,10 @@ function nest(nodes: InlineNode[], delimiters: Delimiter[]): InlineNode[] {
 
 function append(nodes: InlineNode[], node: InlineNode) {
   const last = nodes[nodes.length - 1];
-  if (last?.kind === 'text' && node.kind === 'text') last.to = node.to;
+  if (isPlain(last) && isPlain(node)) last.to = node.to;
   else nodes.push(node);
+}
+
+function isPlain(node: InlineNode | undefined): boolean {
+  return node?.kind === 'text' && node.value === undefined;
 }

@@ -47,3 +47,7 @@ sends('autolinks as typed', {
     `${p}<a href="https://e.com/%C3%A9?a&amp;b">https://e.com/é?a&amp;b</a> ` +
     '<a href="mailto:a@b.c">a@b.c</a></p>\n',
 });
+
+sends('decoded character references', {
+  '&lt;b&gt; &copy; &nope;': `${p}&lt;b&gt; © &amp;nope;</p>\n`,
+});

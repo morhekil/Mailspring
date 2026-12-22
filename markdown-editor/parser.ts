@@ -238,7 +238,9 @@ class TreeBuilder {
           offset++;
         } else {
           const stop = Math.min(to, start + node.to - offset);
-          nodes.push({ kind: node.kind as LeafKind, from: start, to: stop });
+          const leaf: MarkdownLeaf = { kind: node.kind as LeafKind, from: start, to: stop };
+          if (node.value !== undefined) leaf.value = node.value;
+          nodes.push(leaf);
           offset += stop - start;
         }
       }
