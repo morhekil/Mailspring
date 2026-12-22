@@ -123,16 +123,19 @@ class Builder {
   private source: string;
   /** What reveals the source of the table being laid out. */
   private table: Reveal | null = null;
+  /** The code block that the draft's empty last line belongs to, because nothing closes it. */
+  private openCode: MarkdownNode | null = null;
 
   constructor(source: string) {
     this.source = source;
   }
 
   document({ children, to }: MarkdownDocument): LayoutElement[] {
+    const endsInEmptyLine = !this.source || /[\r\n]$/.test(this.source);
+    const last = children[children.length - 1];
+    if (endsInEmptyLine && last?.kind === 'codeBlock') this.openCode = last;
     const blocks = this.blocks(children);
-    const endsInCode = children[children.length - 1]?.kind === 'codeBlock';
-    if (!this.source || (/[\r\n]$/.test(this.source) && !endsInCode))
-      blocks.push(this.blankLine(to, [], to));
+    if (endsInEmptyLine && !this.openCode) blocks.push(this.blankLine(to, [], to));
     return blocks;
   }
 
@@ -185,8 +188,10 @@ class Builder {
         return content(`h${node.level}`);
       case 'codeBlock': {
         const code = content('pre');
-        const endsLine = /[\r\n]$/.test(this.source.slice(node.from, node.to));
-        if (endsLine) code.children.push(this.lastCodeLine(node));
+        // The last line can also have only the markers of the quote or list around the block.
+        const { kind } = node.children[node.children.length - 1];
+        if (node === this.openCode || kind === 'quoteMarker' || kind === 'indent')
+          code.children.push(filler(node.to));
         return code;
       }
       case 'rule': {
@@ -230,11 +235,6 @@ class Builder {
     return element('li', '', from, [bullet, ...blocks]);
   }
 
-  /** An unclosed block can end in an empty line. The mail omits it, so only the cursor shows it. */
-  private lastCodeLine(code: MarkdownElement): LayoutElement {
-    return { ...filler(code.to), className: 'md-syntax', reveal: { from: code.from, to: code.to } };
-  }
-
   /** The row of dashes under a table's header. */
   private delimiterRow(node: MarkdownLeaf, line: LayoutNode[], from: number): LayoutElement {
     const row = this.syntax(node, this.table);
@@ -258,6 +258,7 @@ class Builder {
   private inline(parent: MarkdownElement): LayoutNode[] {
     const inTable = parent.kind === 'tableRow' || parent.kind === 'tableCell';
     const reveal = inTable ? this.table : revealRange(parent);
+    if (reveal && parent === this.openCode) reveal.to = parent.to;
     const nodes: LayoutNode[] = [];
     for (const node of parent.children) {
       switch (node.kind) {

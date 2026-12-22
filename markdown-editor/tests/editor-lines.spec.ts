@@ -18,6 +18,8 @@ for (const draft of [
   '- |Alpha\n\n  Bravo\n\n\n- Charlie\n\nDelta',
   '- |Alpha\n  - Bravo\n\n  Charlie\n  - Delta\n\n- Echo\n\n\n- Foxtrot',
   '> |Alpha\n>\n>\n> > Bravo\n> >\n>\n> Charlie\n> \n\n\nDelta',
+  '```|\nAlpha\n\n\n',
+  '> ```|\n> Alpha\n> \n> ',
 ])
   test(`Down and Up show the caret on every line of ${JSON.stringify(draft)}`, async ({ page }) => {
     const text = draft.replace('|', '');
@@ -38,13 +40,25 @@ for (const draft of [
     }
   });
 
-/** The height of the editor, and where each block in it starts. */
-const places = (page: Page) =>
-  body(page).evaluate((root) => {
+/** The height of the editor, where each block in it starts, and where the caret shows. */
+async function look(page: Page) {
+  const places = await body(page).evaluate((root) => {
     const { top, height } = root.getBoundingClientRect();
     const blocks = root.querySelectorAll('.md-group > *, blockquote > *, li > *');
     return [height, ...Array.from(blocks, (block) => block.getBoundingClientRect().top - top)];
   });
+  return { places, caret: await paintedCaret(page) };
+}
+
+/** How much height the editor loses with the focus, which hides the Markdown at the cursor. */
+async function lostOnLeaving(page: Page) {
+  const height = async () => (await body(page).boundingBox())!.height;
+  const focused = await height();
+  await body(page).blur();
+  const lost = focused - (await height());
+  await body(page).focus();
+  return lost;
+}
 
 for (const [draft, key] of [
   ['|', 'Enter'],
@@ -63,25 +77,25 @@ for (const [draft, key] of [
   ['> Alpha|\n\nBravo', 'Shift+Enter'],
   ['> > Alpha|\n>\n> Bravo', 'Shift+Enter'],
   ['> Alpha\n\n|Bravo', 'Enter'],
+  ['```\nAlpha|', 'Enter'],
+  ['> ```\n> Alpha|', 'Shift+Enter'],
 ] as const)
   test(`each ${key} shows at once and stays in ${JSON.stringify(draft)}`, async ({ page }) => {
     const at = draft.lastIndexOf('|');
     await mountEditor(page, draft.slice(0, at) + draft.slice(at + 1));
-    const states = [];
     // A pipe that starts a table cannot mark the cursor.
     await select(page, draft.startsWith('| A') ? 'x'.repeat(at) + '|' : draft);
-    states.push({ places: await places(page), caret: await paintedCaret(page) });
-    for (let i = 0; i < 5; i++) {
+    const states = [await look(page)];
+    const lost = await lostOnLeaving(page);
+    for (let i = 1; i <= 5; i++) {
       await page.keyboard.press(key);
-      states.push({ places: await places(page), caret: await paintedCaret(page) });
-      expect(states[i + 1].caret!.top - states[i].caret!.top, `Enter ${i + 1}`).toBeGreaterThan(10);
-
-      await body(page).blur();
-      expect(await places(page), `after leaving, Enter ${i + 1}`).toEqual(states[i + 1].places);
-      await body(page).focus();
+      states.push(await look(page));
+      const [before, now] = states.slice(-2).map(({ caret }) => caret!.top);
+      expect(now - before, `${key} ${i}`).toBeGreaterThan(10);
+      expect(await lostOnLeaving(page), `after leaving, ${key} ${i}`).toBe(lost);
     }
     for (const state of states.slice(0, -1).reverse()) {
       await page.keyboard.press('Backspace');
-      expect({ places: await places(page), caret: await paintedCaret(page) }).toEqual(state);
+      expect(await look(page)).toEqual(state);
     }
   });
