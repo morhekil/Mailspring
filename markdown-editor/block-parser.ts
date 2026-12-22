@@ -106,35 +106,46 @@ export class BlockParser {
 
     let start = this.cursor();
     let indent = this.skipSpace();
+    if (this.canStartBlock(indent) && (this.startTable() || this.underlineHeading())) return;
     let startsContainer = false;
-    if (indent < codeIndent && (this.startTable() || this.underlineHeading())) return;
-    while (
-      indent < codeIndent &&
-      this.containers.length < maximumDepth &&
-      (this.startQuote() || this.startListItem(indent))
-    ) {
+    while (this.canStartBlock(indent) && (this.startQuote() || this.startListItem(indent))) {
       startsContainer = true;
       start = this.cursor();
       indent = this.skipSpace();
     }
 
-    if (this.position === this.lineTo) {
-      this.closeBlocks();
-      if (startsContainer) {
-        this.take('indent');
-        this.extend(this.containers);
-      } else {
-        this.take('blank', this.lineEnd);
-        return this.endBlankLine();
-      }
-    } else if (indent >= codeIndent && !this.paragraph) {
+    if (this.position === this.lineTo) return this.takeEmptyLine(startsContainer);
+    if (indent >= codeIndent && !this.paragraph) {
       this.restore(start);
       return this.startIndentedCode();
-    } else if (indent < codeIndent && this.startFence(indent)) {
-      return;
-    } else if (indent >= codeIndent || !(this.startHeading() || this.startRule())) {
-      if (!this.addRow()) this.addParagraphLine(indent);
     }
+    const canStartBlock = this.canStartBlock(indent);
+    if (canStartBlock && this.startFence(indent)) return;
+    const startsLeaf = canStartBlock && (this.startHeading() || this.startRule());
+    if (!startsLeaf && !this.addRow()) this.addParagraphLine(indent);
+    this.takeLineEnd();
+  }
+
+  /** Rules out ordinary text by its first character, before any pattern is tried. */
+  private canStartBlock(indent: number): boolean {
+    return (
+      indent < codeIndent && '#>*+-_=`~|:0123456789'.includes(this.source.charAt(this.position))
+    );
+  }
+
+  private takeEmptyLine(startsContainer: boolean) {
+    this.closeBlocks();
+    if (startsContainer) {
+      this.take('indent');
+      this.extend(this.containers);
+      this.takeLineEnd();
+    } else {
+      this.take('blank', this.lineEnd);
+      this.endBlankLine();
+    }
+  }
+
+  private takeLineEnd() {
     this.blankAbove = Infinity;
     this.take('newline', this.lineEnd);
   }
@@ -218,7 +229,7 @@ export class BlockParser {
   }
 
   private startQuote(): boolean {
-    if (this.source[this.position] !== '>') return false;
+    if (this.source[this.position] !== '>' || this.isTooDeep()) return false;
     this.containers.push(this.open('blockquote'));
     this.continued++;
     this.takeQuoteMarker();
@@ -227,6 +238,7 @@ export class BlockParser {
   }
 
   private startListItem(indent: number): boolean {
+    if (this.isTooDeep()) return false;
     const start = this.cursor();
     const marker = this.match(rule) ? null : this.readListMarker();
     const contentStart = this.cursor();
@@ -280,6 +292,10 @@ export class BlockParser {
       end: markerEnd.position,
       width: text.length + padding,
     };
+  }
+
+  private isTooDeep(): boolean {
+    return this.containers.length >= maximumDepth;
   }
 
   private takeQuoteMarker() {
@@ -457,8 +473,7 @@ export class BlockParser {
   private takeIndentedLine(block: Block) {
     this.takeCodeText();
     this.extend([block, ...this.containers]);
-    this.take('newline', this.lineEnd);
-    this.blankAbove = Infinity;
+    this.takeLineEnd();
   }
 
   private takeCodeText() {

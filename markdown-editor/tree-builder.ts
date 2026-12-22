@@ -27,7 +27,7 @@ export class TreeBuilder {
       this.takeLeaves(child.from, nodes);
       const { kind, from, to, attributes } = child;
       const children = this.children(child);
-      nodes.push({ kind, from, to, ...attributes, children } as MarkdownElement);
+      nodes.push(createElement({ kind, from, to, children }, attributes));
     }
     this.takeLeaves(block.to, nodes);
     return nodes;
@@ -57,7 +57,7 @@ export class TreeBuilder {
     for (const child of node.children) this.placeNode(child, position, children);
     const { from } = children[0];
     const { to } = children[children.length - 1];
-    nodes.push({ kind: node.kind, from, to, ...node.attributes, children } as MarkdownElement);
+    nodes.push(createElement({ kind: node.kind, from, to, children }, node.attributes));
   }
 
   /** Splits a leaf wherever a line prefix or an escaped pipe interrupts it. */
@@ -94,6 +94,14 @@ export class TreeBuilder {
     this.takeLeaves(current.from, nodes);
     return current;
   }
+}
+
+/** Assigning only existing attributes is measurably faster than spreading them into every node. */
+function createElement(
+  element: { kind: string; from: number; to: number; children: MarkdownNode[] },
+  attributes?: object
+): MarkdownElement {
+  return (attributes ? Object.assign(element, attributes) : element) as MarkdownElement;
 }
 
 /** The segment that the text offsets have reached. Its text starts at offset `start`. */

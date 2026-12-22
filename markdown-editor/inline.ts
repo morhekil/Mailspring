@@ -378,6 +378,7 @@ function canPair(opener: Delimiter, closer: Delimiter): boolean {
 }
 
 function nest(nodes: InlineNode[], delimiters: Delimiter[]): InlineNode[] {
+  if (!delimiters.length) return joinText(nodes);
   pair(delimiters);
   const opened = new Map<number, { kind: InlineElementKind; closer: number }>();
   const closed = new Set<number>();
@@ -427,6 +428,12 @@ function nest(nodes: InlineNode[], delimiters: Delimiter[]): InlineNode[] {
     }
   });
   return root;
+}
+
+function joinText(nodes: InlineNode[]): InlineNode[] {
+  const joined: InlineNode[] = [];
+  for (const node of nodes) append(joined, node);
+  return joined;
 }
 
 function append(nodes: InlineNode[], node: InlineNode) {

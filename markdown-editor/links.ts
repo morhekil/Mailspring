@@ -156,6 +156,7 @@ function normalizeUrl(url: string): string {
 
 /** Mail clients do not reliably open a host name that is not in its ASCII form. */
 function asciiHost(url: string): string {
+  if (!/[^\0-\x7f]/.test(url)) return url;
   return url.replace(
     /^(https?:\/\/(?:[^/?#@]*@)?|mailto:[^?@]*@)([^/?#:]+)/i,
     (all, prefix, host) =>
