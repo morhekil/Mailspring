@@ -49,6 +49,21 @@ test('Shift+Enter stays in the item', async ({ page }) => {
   await expect(body(page).locator('li')).toHaveCount(1);
 });
 
+const isMac = process.platform === 'darwin';
+for (const key of isMac ? ['Alt+Backspace', 'Meta+Backspace'] : ['Control+Backspace'])
+  for (const [draft, result] of [
+    ['- one\n- |two', '- one\n|two'],
+    ['> |quote', '|quote'],
+  ])
+    test(`${key} removes the marker in ${JSON.stringify(draft)}`, async ({ page }) => {
+      await start(page, draft);
+      await page.keyboard.press(key);
+      expect(await marked(page)).toBe(result);
+      await expectFaithful(page);
+      await page.keyboard.press(`${mod}+z`);
+      expect(await marked(page)).toBe(draft);
+    });
+
 test('T7.6 the bracket keys indent and outdent an item, and undo in one step', async ({ page }) => {
   await start(page, '- one\n- two|');
   await page.keyboard.press(`${mod}+]`);
