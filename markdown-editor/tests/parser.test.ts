@@ -264,3 +264,18 @@ parses('reads indented code outside paragraphs', {
     'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent"     " ' +
     'codeBlock(fenced=false)[" a"]]] newline"\\n" paragraph["b"]',
 });
+
+parses('reads underlined headings', {
+  'a\n*b*\n===\n\nc  \n  --  \nd':
+    'heading(level=1)["a" softBreak"\\n" emphasis[<*> "b" <*>] <\\n> <===>] newline"\\n" blank"\\n" ' +
+    'heading(level=2)["c" space"  " <\\n> indent"  " <--  >] newline"\\n" paragraph["d"]',
+  'text\n-': 'heading(level=2)["text" <\\n> <->]',
+  '> a\n> ---\n> b\n===':
+    'blockquote[quoteMarker">" indent" " heading(level=2)["a" <\\n> quoteMarker">" indent" " <--->] ' +
+    'newline"\\n" quoteMarker">" indent" " paragraph["b" softBreak"\\n" "==="]]',
+  '===\na\n    ===\n= =\n==a':
+    'paragraph["===" softBreak"\\n" "a" softBreak"\\n" indent"    " "===" softBreak"\\n" "= =" softBreak"\\n" "==a"]',
+  '- a\n---':
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " paragraph["a"]]] ' +
+    'newline"\\n" rule[<--->]',
+});

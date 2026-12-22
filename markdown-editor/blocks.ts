@@ -27,6 +27,7 @@ export interface Block {
 const lineEnding = /\r\n?|\n|$/g;
 const headingMarker = /#{1,6}(?=[ \t\r\n]|$)/y;
 const rule = /([*_-])(?:[ \t]*\1){2,}[ \t]*(?=[\r\n]|$)/y;
+const headingUnderline = /(?:=+|-+)[ \t]*(?=[\r\n]|$)/y;
 const listMarker = /(?:[*+-]|(\d{1,9})[.)])(?=[ \t\r\n]|$)/y;
 const openingFence = /(`{3,})([^`\r\n]*)(?=[\r\n]|$)|(~{3,})([^\r\n]*)/y;
 
@@ -110,6 +111,7 @@ export class BlockParser {
     let start = this.cursor();
     let indent = this.skipSpace();
     let startsContainer = false;
+    if (indent < codeIndent && this.underlineHeading()) return;
     while (indent < codeIndent && (this.startQuote() || this.startListItem(indent))) {
       startsContainer = true;
       start = this.cursor();
@@ -278,6 +280,23 @@ export class BlockParser {
     this.takeSegment(heading, isClosed ? contentEnd : textEnd);
     this.take(isClosed ? 'marker' : 'space', this.lineTo);
     this.extend([heading, ...this.containers]);
+    return true;
+  }
+
+  private underlineHeading(): boolean {
+    if (!this.paragraph || this.continued < this.containers.length) return false;
+    if (!this.match(headingUnderline)) return false;
+    const heading = this.paragraph;
+    heading.kind = 'heading';
+    heading.attributes = { level: this.source[this.position] === '=' ? 1 : 2 };
+    // Hiding the underline hides its whole line, so the line ending above it goes too.
+    const textEnd = heading.segments[heading.segments.length - 1].to;
+    this.leaves.findLast(({ from }) => from === textEnd)!.kind = 'marker';
+    this.take('indent');
+    this.take('marker', this.lineTo);
+    this.extend([heading, ...this.containers]);
+    this.closeBlocks();
+    this.take('newline', this.lineEnd);
     return true;
   }
 

@@ -85,3 +85,5 @@ sends('lists that number, nest and space their items', {
 sends('indented code', {
   '    <a>\n\n     b\n\nc': `<pre style="margin:1em 0;white-space:pre-wrap"><code>&lt;a&gt;\n\n b\n</code></pre>\n${p}c</p>\n`,
 });
+
+sends('underlined headings', { 'a\nb\n--': '<h2 style="margin:.83em 0">a<br>\nb</h2>\n' });
