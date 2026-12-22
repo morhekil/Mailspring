@@ -1,3 +1,4 @@
+import fs from 'fs';
 import _ from 'underscore';
 import path from 'path';
 import LessCache from 'less-cache';
@@ -14,9 +15,16 @@ class SharedLessCache extends LessCache {
     try {
       return super.writeJson(filePath, data);
     } catch (error) {
-      // Another renderer can remove this cache after the parent directory is created.
-      // The compiled CSS remains usable when a cache write loses that race.
-      if (error.code !== 'ENOENT') throw error;
+      if (error.code === 'ENOENT') return;
+      // Electron can report EINVAL when another renderer removes the cache before open.
+      if (
+        error.code === 'EINVAL' &&
+        error.syscall === 'open' &&
+        !fs.existsSync(path.dirname(filePath))
+      ) {
+        return;
+      }
+      throw error;
     }
   }
 }

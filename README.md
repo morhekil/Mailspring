@@ -15,6 +15,7 @@ This fork builds on [Mailspring 2.0.2](https://github.com/Foundry376/Mailspring/
 - **Typing and startup fixes.** Inline replies keep the cursor in place after you enter text with an input method editor (IME). Mailspring can finish loading the theme if another window clears the stylesheet cache during startup.
 - **[Manual updates](docs/fork/personal-release.md).** This fork disables the official updater. Build and install a new version to update it.
 - **[Isolated Playwright tests](CONTRIBUTING.md#playwright-tests).** The tests use temporary profiles with synthetic accounts, folders and messages. They can also run against the packaged app.
+- **Composer window startup.** A pop-out can finish loading its styles if Electron reports `EINVAL` while another window removes the shared stylesheet cache.
 
 ## About Mailspring
 
