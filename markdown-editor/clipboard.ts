@@ -12,8 +12,11 @@ export function copiedRange(document: MarkdownDocument, selected: Range): Range 
 
 const inlineKinds = new Set(['strong', 'emphasis', 'strikethrough', 'code', 'link', 'escape']);
 
-/** Visits inner elements first, so that `**[label](url)**` grows by the link and then the bold. */
-function withInlineSyntax(node: MarkdownDocument | MarkdownNode, range: Range): Range {
+/**
+ * Adds the syntax of each inline element whose text the range covers. Inner elements come first,
+ * so that `**[label](url)**` grows by the link and then the bold.
+ */
+export function withInlineSyntax(node: MarkdownDocument | MarkdownNode, range: Range): Range {
   if (!('children' in node) || node.to <= range.from || node.from >= range.to) return range;
   for (const child of node.children) range = withInlineSyntax(child, range);
   if (!inlineKinds.has(node.kind)) return range;
