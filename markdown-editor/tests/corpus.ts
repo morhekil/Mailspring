@@ -148,6 +148,12 @@ export const differentFromCurrent: Record<string, { source: string; html: string
       '<p style="margin:0">a</p>\n</blockquote>\n<p style="margin:0">b</p>\n</blockquote>\n' +
       '<p style="margin:0">c</p>\n',
   },
+  'a quoted line without the indentation of the list item above is below the list': {
+    source: '> - a\n> b',
+    html:
+      '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
+      '<ul style="margin:0">\n<li>a</li>\n</ul>\n<p style="margin:0">b</p>\n</blockquote>\n',
+  },
   'two blank lines do not split a list after an empty item': {
     source: '-\n\n\n- a',
     html:

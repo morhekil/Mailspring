@@ -112,7 +112,9 @@ spaces('a line without the markers of the quote above is outside it', {
   '> > a\n> b\n> > c\nd': '[[a]b[c]]d',
   '- > a\n  b': '([a]b)',
   '- > a\nb': '([a])b',
-  '> - a\n> b\nc': '[(a/b)]c',
+  '> - a\n> b\nc': '[(a)b]c',
+  '> - a\n>   - b\n>   c\n> d': '[(a(b)c)d]',
+  '- a\n  - b\nc': '(a(b/c))',
 });
 
 spaces('every blank line at the end of a quote shows', {

@@ -1,6 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
 import { body, expectFaithful, marked, mountEditor, select } from './editor-helpers.ts';
 
+/** Where the first letter of `Charlie` starts. */
+const left = (page: Page) =>
+  body(page).evaluate((root) => {
+    const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode() && !texts.currentNode.textContent!.includes('Charlie'));
+    const range = document.createRange();
+    const start = texts.currentNode.textContent!.indexOf('Charlie');
+    range.setStart(texts.currentNode, start);
+    range.setEnd(texts.currentNode, start + 1);
+    return range.getBoundingClientRect().left;
+  });
+
 /** The items and quotes drawn around the word `Bravo`, from the outside in. */
 const around = (page: Page) =>
   body(page).evaluate((root) => {
@@ -52,3 +64,18 @@ for (const [name, draft, ...steps] of [
       await expectFaithful(page);
     }
   });
+
+test('text typed after leaving a quoted item is beside its bullet and not in it', async ({
+  page,
+}) => {
+  await mountEditor(page, '> Charlie\n>\n> - Alpha');
+  const quoted = await left(page);
+  await mountEditor(page, '> - Alpha\n> - ');
+  await select(page, '> - Alpha\n> - |');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Charlie Bravo');
+  expect(await marked(page)).toBe('> - Alpha\n> Charlie Bravo|');
+  expect(await around(page)).toBe('blockquote');
+  expect(await left(page)).toBeCloseTo(quoted, 0);
+  await expectFaithful(page);
+});

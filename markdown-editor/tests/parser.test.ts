@@ -212,11 +212,15 @@ parses('ends a quote in a list item without ending the item', {
     'quoteMarker">" indent" " paragraph["a"]]]] newline"\\n" paragraph["b"]',
 });
 
-parses('continues the text of a list item in a quote only behind the quote marker', {
-  '> - a\n> b\nc':
+parses('ends a list item in a quote at the first line without its indentation', {
+  '> - a\n>   b\n> c\nd':
     'blockquote[quoteMarker">" indent" " list(ordered=false start=1 tight=true)[listItem(number=1)[' +
-    'listMarker"-" indent" " paragraph["a" softBreak"\\n" quoteMarker">" indent" " "b"]]]] newline"\\n" ' +
-    'paragraph["c"]',
+    'listMarker"-" indent" " paragraph["a" softBreak"\\n" quoteMarker">" indent"   " "b"]]] newline"\\n" ' +
+    'quoteMarker">" indent" " paragraph["c"]] newline"\\n" paragraph["d"]',
+  '- > - a\n  > b':
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " blockquote[' +
+    'quoteMarker">" indent" " list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" ' +
+    'indent" " paragraph["a"]]] newline"\\n" indent"  " quoteMarker">" indent" " paragraph["b"]]]]',
 });
 
 parses('keeps blank lines, code and lists in quotes', {

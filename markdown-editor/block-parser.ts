@@ -99,7 +99,7 @@ export class BlockParser {
 
   private parseLine() {
     this.continueContainers();
-    if (this.leavesQuote()) this.closeBlocks();
+    if (this.leavesQuotedText()) this.closeBlocks();
     if (this.continued === this.containers.length) {
       if (this.fence) return this.continueFence(this.fence);
       if (this.indentedCode && this.continueIndentedCode(this.indentedCode)) return;
@@ -163,11 +163,15 @@ export class BlockParser {
   }
 
   /**
-   * Whether the line lacks the marker of an open quote. Unlike in CommonMark, its text is then outside
-   * the quote, so that the markers a writer sees are the depth that a reader gets.
+   * Whether the line ends the open text because of a quote. Unlike in CommonMark, a line has to have
+   * the markers of its quotes, and in a quote also the indentation of its list items. So the depth
+   * that a writer sees is the one that a reader gets.
    */
-  private leavesQuote(): boolean {
-    return this.containers.some(({ kind }, i) => i >= this.continued && kind === 'blockquote');
+  private leavesQuotedText(): boolean {
+    return (
+      this.continued < this.containers.length &&
+      this.containers.some(({ kind }) => kind === 'blockquote')
+    );
   }
 
   private continueQuote(): boolean {
