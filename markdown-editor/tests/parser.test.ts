@@ -303,3 +303,31 @@ parses('leaves near-tables as text', {
     'paragraph["a|b" softBreak"\\n" "-|-|-"] newline"\\n" blank"\\n" paragraph["a" softBreak"\\n" "-|-"]',
   '|a|b|\n|-|x|': 'paragraph["|a|b|" softBreak"\\n" "|-|x|"]',
 });
+
+const reference = 'link(form=reference href=http://e.com';
+
+parses('resolves reference links defined anywhere', {
+  '[*a*][R  s] [r S][] [r s]\n\n> [R\n> s]: http://e.com "t"':
+    `paragraph[${reference} title=t)[<[> emphasis[<*> "a" <*>] <][R  s]>] " " ` +
+    `${reference} title=t)[<[> "r S" <][]>] " " ${reference} title=t)[<[> "r s" <]>]] newline"\\n" blank"\\n" ` +
+    'blockquote[quoteMarker">" indent" " definition[<[R> <\\n> quoteMarker">" indent" " <s]: http://e.com \\"t\\">]]',
+  '[a]: <http://e.com>\n[b]:\n  http://f.com\n  "t\n  u"  \nc [a] [b]':
+    'definition[<[a]: <http://e.com>>] newline"\\n" ' +
+    'definition[<[b]:> <\\n> indent"  " <http://f.com> <\\n> indent"  " <\\"t> <\\n> indent"  " <u\\"  >] newline"\\n" ' +
+    `paragraph["c " ${reference})[<[> "a" <]>] " " link(form=reference href=http://f.com title=t\nu)[<[> "b" <]>]]`,
+  '[a]: http://e.com\n[a]: http://f.com\n===\n[a]':
+    'definition[<[a]: http://e.com>] newline"\\n" definition[<[a]: http://f.com>] newline"\\n" ' +
+    `paragraph["===" softBreak"\\n" ${reference})[<[> "a" <]>]]`,
+  '[a]: http://e.com\n"t" b [a]': `definition[<[a]: http://e.com>] newline"\\n" paragraph["\\"t\\" b " ${reference})[<[> "a" <]>]]`,
+  '![a] ![b][a] [[a]]\n\n[a]: http://e.com': `paragraph["![a] ![b][a] [" ${reference})[<[> "a" <]>] "]"] newline"\\n" blank"\\n" definition[<[a]: http://e.com>]`,
+});
+
+parses('leaves references without a usable definition as text', {
+  '[a][b] [c][] [d]': 'paragraph["[a][b] [c][] [d]"]',
+  '[a]: javascript:x\n\n[a]':
+    'paragraph["[a]: javascript:x"] newline"\\n" blank"\\n" paragraph["[a]"]',
+  '[a]: http://e.com b\n\n[ ]: http://e.com\n\nc\n[a]: http://e.com':
+    'paragraph["[a]: http://e.com b"] newline"\\n" blank"\\n" paragraph["[ ]: http://e.com"] newline"\\n" blank"\\n" ' +
+    'paragraph["c" softBreak"\\n" "[a]: http://e.com"]',
+  '[a][constructor] [toString]': 'paragraph["[a][constructor] [toString]"]',
+});

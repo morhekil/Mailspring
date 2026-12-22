@@ -5,6 +5,11 @@ export interface LinkTarget {
   title: string;
 }
 
+/** Link targets by normalized label. */
+export type References = Map<string, LinkTarget>;
+
+const label = /\[((?:[^[\]\\]|\\[^]){0,999})\]/y;
+const lineTail = /[ \t]*(?:\n|$)/y;
 const optionalSpace = /[ \t\n]*/y;
 const angleDestination = /<((?:[^<>\\\n]|\\.)*)>/y;
 const title =
@@ -24,18 +29,49 @@ export function parseLinkTail(
   if (text[position] !== '(') return null;
   const start = skip(optionalSpace, text, position + 1);
   const destination = parseDestination(text, start) ?? { value: '', end: start };
-  let end = skip(optionalSpace, text, destination.end);
-  let value = '';
-  if (end > destination.end) {
-    title.lastIndex = end;
-    const match = title.exec(text);
-    if (match) {
-      value = unescape(match[1] ?? match[2] ?? match[3]);
-      end = skip(optionalSpace, text, title.lastIndex);
-    }
-  }
+  const title = parseTitle(text, destination.end);
+  const end = skip(optionalSpace, text, title.end);
   if (text[end] !== ')') return null;
-  return { target: { href: normalizeUrl(destination.value), title: value }, end: end + 1 };
+  return { target: { href: normalizeUrl(destination.value), title: title.value }, end: end + 1 };
+}
+
+/** Reads `[label]: destination "title"`, which must fill its lines. */
+export function parseDefinition(
+  text: string,
+  position: number
+): { label: string; target: LinkTarget; end: number } | null {
+  const name = parseLabel(text, position);
+  if (!name?.label || text[name.end] !== ':') return null;
+  const destination = parseDestination(text, skip(optionalSpace, text, name.end + 1));
+  if (!destination) return null;
+  const href = normalizeUrl(destination.value);
+  if (!isAllowedUrl(href)) return null;
+  const { label } = name;
+  const title = parseTitle(text, destination.end);
+  const titledEnd = skip(lineTail, text, title.end);
+  if (titledEnd) return { label, target: { href, title: title.value }, end: titledEnd };
+  const end = skip(lineTail, text, destination.end);
+  return end ? { label, target: { href, title: '' }, end } : null;
+}
+
+/** Reads `[label]`. Labels match regardless of case and of the amount of whitespace. */
+export function parseLabel(text: string, position: number): { label: string; end: number } | null {
+  label.lastIndex = position;
+  const match = label.exec(text);
+  return match && { label: normalizeLabel(match[1]), end: label.lastIndex };
+}
+
+export function normalizeLabel(text: string): string {
+  return text.trim().replace(/\s+/g, ' ').toLowerCase().toUpperCase();
+}
+
+/** Reads a title and the whitespace before it. Without a title, `end` stays at `position`. */
+function parseTitle(text: string, position: number): { value: string; end: number } {
+  const start = skip(optionalSpace, text, position);
+  title.lastIndex = start;
+  const match = start > position ? title.exec(text) : null;
+  if (!match) return { value: '', end: position };
+  return { value: unescape(match[1] ?? match[2] ?? match[3]), end: title.lastIndex };
 }
 
 /** Reads `<url>` or `<address>`. The destination is not yet known to be safe. */
@@ -73,6 +109,7 @@ function parseDestination(text: string, position: number): { value: string; end:
   return { value: unescape(text.slice(position, end)), end };
 }
 
+/** The end of the match at `position`, or 0 without one. */
 function skip(pattern: RegExp, text: string, position: number): number {
   pattern.lastIndex = position;
   pattern.test(text);

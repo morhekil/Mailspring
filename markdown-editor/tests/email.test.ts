@@ -95,3 +95,8 @@ sends('tables with aligned columns', {
     '<tr>\n<td>d</td>\n<td style="text-align:center">e</td>\n</tr>\n</tbody>\n</table>\n',
   'a|b\n-|-': '<table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n</table>\n',
 });
+
+sends('reference links without their definitions', {
+  '[a][r]\n\n[r]: http://e.com (t)': `${p}<a href="http://e.com" title="t">a</a></p>\n`,
+  '- [a]: http://e.com': '<ul style="margin:1em 0">\n<li></li>\n</ul>\n',
+});

@@ -1,5 +1,6 @@
-import { unescape } from './links.ts';
-import { createBlock } from './blocks.ts';
+import { parseDefinition, unescape } from './links.ts';
+import type { References } from './links.ts';
+import { blockText, createBlock } from './blocks.ts';
 import type { Block } from './blocks.ts';
 import { trimSpace } from './inline.ts';
 import { readAlignments, readRow } from './tables.ts';
@@ -41,6 +42,7 @@ interface IndentedCode {
 export class BlockParser {
   readonly root: Block;
   readonly leaves: MarkdownLeaf[] = [];
+  readonly references: References = new Map();
   private source: string;
   /** The blocks a new block nests in, outermost first. */
   private containers: Block[];
@@ -84,6 +86,7 @@ export class BlockParser {
       this.tabRest = 0;
       this.parseLine();
     }
+    this.closeBlocks();
   }
 
   private parseLine() {
@@ -164,11 +167,37 @@ export class BlockParser {
 
   /** Closes the open text and the containers that this line does not continue. */
   private closeBlocks() {
+    this.takeDefinitions();
     this.containers.length = this.continued;
     this.paragraph = null;
     this.fence = null;
     this.indentedCode = null;
     this.table = null;
+  }
+
+  /** Moves link definitions from the start of the open paragraph into blocks of their own. */
+  private takeDefinitions() {
+    const { paragraph } = this;
+    if (paragraph?.kind !== 'paragraph' || !paragraph.segments.length) return;
+    if (this.source[paragraph.from] !== '[') return;
+    const text = blockText(this.source, paragraph.segments);
+    const siblings = this.containers[this.containers.length - 1].children;
+    siblings.pop();
+    let position = 0;
+    let definition;
+    while (position < text.length && (definition = parseDefinition(text, position))) {
+      const lines = text.slice(position, definition.end - 1).split('\n').length;
+      const block = createBlock('definition', paragraph.from);
+      block.segments = paragraph.segments.splice(0, lines);
+      block.to = block.segments[lines - 1].to;
+      siblings.push(block);
+      const { label, target } = definition;
+      if (!this.references.has(label)) this.references.set(label, target);
+      position = definition.end;
+      if (paragraph.segments.length) paragraph.from = paragraph.segments[0].from;
+    }
+    if (paragraph.segments.length) siblings.push(paragraph);
+    else this.paragraph = null;
   }
 
   private startQuote(): boolean {
@@ -313,7 +342,9 @@ export class BlockParser {
   private underlineHeading(): boolean {
     if (!this.paragraph || this.continued < this.containers.length) return false;
     if (!this.match(headingUnderline)) return false;
+    this.takeDefinitions();
     const heading = this.paragraph;
+    if (!heading) return false;
     heading.kind = 'heading';
     heading.attributes = { level: this.source[this.position] === '=' ? 1 : 2 };
     // Hiding the underline hides its whole line, so the line ending above it goes too.

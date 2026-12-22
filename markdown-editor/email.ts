@@ -44,7 +44,7 @@ export function renderEmail(document: MarkdownDocument): string {
   const itemContent = (item: MarkdownElement, tight: boolean): string => {
     let html = '';
     for (const node of item.children) {
-      if (!('children' in node)) continue;
+      if (!('children' in node) || node.kind === 'definition') continue;
       if (tight && node.kind === 'paragraph') html += content(node.children);
       else html += (html.endsWith('\n') ? '' : '\n') + element(node);
     }
@@ -115,7 +115,12 @@ export function renderEmail(document: MarkdownDocument): string {
         const title = node.title && ` title="${escapeHtml(node.title)}"`;
         return `<a href="${escapeHtml(node.href)}"${title}>${content(node.children)}</a>`;
       }
-      default:
+      case 'definition':
+        return '';
+      // Lists and tables render their own parts.
+      case 'listItem':
+      case 'tableRow':
+      case 'tableCell':
         return '';
     }
   };

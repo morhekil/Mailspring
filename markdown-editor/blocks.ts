@@ -29,3 +29,18 @@ export function createBlock(
 ): Block {
   return { kind, from, to: from, children: [], segments: [], attributes };
 }
+
+/** The text of a block without its line prefixes, one `\n` between lines. */
+export function blockText(source: string, segments: Segment[]): string {
+  let text = '';
+  for (const segment of segments) {
+    text += source.slice(segment.from, segment.to);
+    if (hasLineEnding(segment) && segment !== segments[segments.length - 1]) text += '\n';
+  }
+  return text;
+}
+
+/** The parts of a table cell around an escaped pipe share a line. */
+export function hasLineEnding({ to, end }: Segment): boolean {
+  return end > to;
+}

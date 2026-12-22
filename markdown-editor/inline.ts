@@ -1,6 +1,6 @@
 import { parseCharacterReference } from './entities.ts';
-import { isAllowedUrl, parseAutolink, parseLinkTail } from './links.ts';
-import type { LinkTarget } from './links.ts';
+import { isAllowedUrl, normalizeLabel, parseAutolink, parseLabel, parseLinkTail } from './links.ts';
+import type { LinkTarget, References } from './links.ts';
 import type { LeafKind, MarkdownElement } from './parser.ts';
 
 type InlineElementKind = Extract<
@@ -16,7 +16,7 @@ export interface InlineNode {
   children?: InlineNode[];
   value?: string;
   /** The element's own fields, copied to the published tree. */
-  attributes?: LinkTarget & { form: 'inline' | 'autolink' };
+  attributes?: LinkTarget & { form: 'inline' | 'reference' | 'autolink' };
 }
 
 interface Bracket {
@@ -24,6 +24,8 @@ interface Bracket {
   node: number;
   image: boolean;
   delimiters: number;
+  /** A label that holds another bracket cannot name a definition. */
+  hasInnerBracket: boolean;
 }
 
 /**
@@ -49,8 +51,8 @@ const backtickRuns = /`+/g;
 const whitespace = /\s/;
 const punctuation = /[\p{P}\p{S}]/u;
 
-export function parseInline(text: string): InlineNode[] {
-  return new InlineParser(text).parse();
+export function parseInline(text: string, references: References): InlineNode[] {
+  return new InlineParser(text, references).parse();
 }
 
 /** The end of `text.slice(from, to)` without its trailing spaces and tabs. */
@@ -61,6 +63,7 @@ export function trimSpace(text: string, from: number, to: number): number {
 
 class InlineParser {
   private text: string;
+  private references: References;
   private position = 0;
   private nodes: InlineNode[] = [];
   private delimiters: Delimiter[] = [];
@@ -68,8 +71,9 @@ class InlineParser {
   private tildesOpen = false;
   private backticks: Map<number, number[]> | null = null;
 
-  constructor(text: string) {
+  constructor(text: string, references: References) {
     this.text = text;
+    this.references = references;
   }
 
   parse(): InlineNode[] {
@@ -232,13 +236,20 @@ class InlineParser {
 
   private openBracket(width: 1 | 2) {
     const node = this.nodes.length;
-    this.brackets.push({ node, image: width === 2, delimiters: this.delimiters.length });
+    const outer = this.brackets[this.brackets.length - 1];
+    if (outer) outer.hasInnerBracket = true;
+    this.brackets.push({
+      node,
+      image: width === 2,
+      delimiters: this.delimiters.length,
+      hasInnerBracket: false,
+    });
     this.push('text', this.position + width);
   }
 
   private closeBracket() {
     const opener = this.brackets.pop();
-    const tail = opener && parseLinkTail(this.text, this.position + 1);
+    const tail = opener && this.parseTail(opener);
     if (!tail) return this.push('text', this.position + 1);
 
     const { from } = this.nodes[opener.node];
@@ -253,7 +264,7 @@ class InlineParser {
       kind: 'link',
       from,
       to: tail.end,
-      attributes: { form: 'inline', ...tail.target },
+      attributes: { form: tail.form, ...tail.target },
       children: [
         { kind: 'marker', from, to: from + 1 },
         ...nest(label, delimiters),
@@ -262,6 +273,19 @@ class InlineParser {
     });
     this.position = tail.end;
     this.forbidEnclosingLink();
+  }
+
+  /** Finds the target of the label that ends at the current `]`. */
+  private parseTail({ node, hasInnerBracket }: Bracket) {
+    const inline = parseLinkTail(this.text, this.position + 1);
+    if (inline) return { form: 'inline' as const, ...inline };
+    const explicit = parseLabel(this.text, this.position + 1);
+    const ownText = this.text.slice(this.nodes[node].to, this.position);
+    const label = explicit?.label || (hasInnerBracket ? '' : normalizeLabel(ownText));
+    const target = this.references.get(label);
+    return (
+      target && { form: 'reference' as const, target, end: explicit?.end ?? this.position + 1 }
+    );
   }
 
   /** A link cannot contain another link, so the brackets still open stay text. */
