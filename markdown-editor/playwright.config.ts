@@ -6,6 +6,8 @@ import { defineConfig, devices } from '@playwright/test';
 // separate ones. Workers inherit the variable and load this file again.
 process.env.MARKDOWN_EDITOR_RUN ??= String(process.pid);
 
+const baseURL = `http://127.0.0.1:${process.env.PORT ?? 4173}`;
+
 export default defineConfig({
   testDir: './tests',
   testMatch: '*.spec.ts',
@@ -17,12 +19,12 @@ export default defineConfig({
     actionTimeout: 5_000,
     ...devices['Desktop Chrome'],
     permissions: ['clipboard-read', 'clipboard-write'],
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL,
     trace: 'retain-on-failure',
   },
   webServer: {
     command: 'npm start',
-    url: 'http://127.0.0.1:4173/harness.html',
+    url: `${baseURL}/harness.html`,
     reuseExistingServer: true,
   },
 });

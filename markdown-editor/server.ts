@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const host = '127.0.0.1';
-const port = 4173;
+const port = Number(process.env.PORT ?? 4173);
 
 const pages: Record<string, string> = {
   '/': 'playground/index.html',

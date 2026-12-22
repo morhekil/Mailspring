@@ -40,6 +40,8 @@ Run these from `markdown-editor/`.
 
 The browser tests need Playwright's Chromium. Install it once with `npx playwright install --only-shell chromium`. With Playwright 1.59 on Node 26, the install can hang after the download reaches 100%; stop it and run the install with Node 22 or 24. To run part of the suite, add a file or a name: `npm run test:browser -- playground` or `npm run test:browser -- -g "read-only"`.
 
+`PORT` moves the server and the browser tests to another port, for example to test a copy of an earlier commit while the usual server keeps running.
+
 Browser tests of the editor use `/harness.html`, a bare page that provides `window.harness` with `mount`, `parse` and `renderEmail`, and mounts nothing.
 
 ## Modules
