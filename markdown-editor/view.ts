@@ -101,12 +101,9 @@ export class View {
   reveal(state: RevealState): boolean {
     const revealed = new Set<HTMLElement>();
     this.blocks.forEach((block, i) => {
+      const next = this.blocks[i + 1]?.from ?? Infinity;
+      if (!state.ranges.some(({ from, to }) => from <= next && to >= block.from)) return;
       const by = block.moved ?? 0;
-      // A blank line also shows while the cursor is in another one of its run.
-      const run = isBlank(block) ? block.reveal : undefined;
-      const from = run ? run.from + by : block.from;
-      const to = run ? run.to + by : (this.blocks[i + 1]?.from ?? Infinity);
-      if (!state.ranges.some((range) => range.from <= to && range.to >= from)) return;
       const ranges = state.ranges.map(({ from, to }) => ({ from: from - by, to: to - by }));
       for (const { dom, reveal } of this.revealableIn(block))
         if (isRevealed(reveal!, { ...state, ranges })) revealed.add(dom!);

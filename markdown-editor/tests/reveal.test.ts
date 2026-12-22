@@ -185,18 +185,3 @@ test('a rule and a table show their source while touched', () => {
   assert.equal(shown(`x!\n\n${table}`, { cursor: '!' }), 'x\n\n(table)');
   assert.equal(shown(`x\n\n${table}!`, { cursor: '!' }), 'x\n\n| a | b || - | - || c | |');
 });
-
-test('a cursor on one of several blank lines opens all of them', () => {
-  const opened = (marked: string) => {
-    const at = marked.indexOf('|');
-    const state = { ranges: [{ from: at, to: at }], focused: true, readOnly: false };
-    return layout(parse(marked.replace('|', '')))
-      .filter((block) => block.className.includes('md-blank'))
-      .map((block) => isRevealed(block.reveal!, state));
-  };
-  assert.deepEqual(opened('a|\n\n\n\nb'), [false, false, false]);
-  assert.deepEqual(opened('a\n\n|\n\nb'), [true, true, true]);
-  assert.deepEqual(opened('a\n\n\n\n|b'), [false, false, false]);
-  assert.deepEqual(opened('a\n|\nb\n\nc'), [true, false]);
-  assert.deepEqual(opened('a\n\n\n|'), [true, true, true]);
-});

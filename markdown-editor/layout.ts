@@ -49,12 +49,9 @@ export function relayout(document: MarkdownDocument, previous: Layout): LayoutEl
   const { blocks } = previous;
   const by = document.to - previous.document.to;
   const change = changedRange(previous.document, document);
-  // The block after the change is laid out again, because a prefix can join it. So are the blank
-  // lines around the change, because a run of them opens and closes together.
-  let start = blocks.findLastIndex(({ from }) => from <= change.from);
-  while (start > 0 && isBlank(blocks[start - 1])) start--;
-  let end = blocks.findIndex(({ from }) => from >= change.to) + 1 || blocks.length;
-  while (end < blocks.length && isBlank(blocks[end])) end++;
+  const start = blocks.findLastIndex(({ from }) => from <= change.from);
+  // The block after the change is laid out again, because a prefix can join it.
+  const end = blocks.findIndex(({ from }) => from >= change.to) + 1 || blocks.length;
 
   const { from } = blocks[start];
   const to = end < blocks.length ? blocks[end].from + by : Infinity;
@@ -136,7 +133,6 @@ class Builder {
     const endsInCode = children[children.length - 1]?.kind === 'codeBlock';
     if (!this.source || (/[\r\n]$/.test(this.source) && !endsInCode))
       blocks.push(this.blankLine(to, [], to));
-    joinBlankLines(blocks);
     return blocks;
   }
 
@@ -160,7 +156,6 @@ class Builder {
       }
     }
     if (line.length) blocks.push(this.blankLine(line[0].from, line, end(line)));
-    joinBlankLines(blocks);
     return blocks;
   }
 
@@ -257,9 +252,7 @@ class Builder {
 
   private blankLine(from: number, line: LayoutNode[], cursor: number): LayoutElement {
     const className = cursor === this.source.length ? 'md-blank md-tail' : 'md-blank';
-    const blank = element('div', className, from, [...line, filler(cursor)]);
-    blank.reveal = { from, to: cursor };
-    return blank;
+    return element('div', className, from, [...line, filler(cursor)]);
   }
 
   private inline(parent: MarkdownElement): LayoutNode[] {
@@ -359,19 +352,6 @@ function range(node: MarkdownNode): Reveal {
 }
 
 export const isBlank = ({ className }: LayoutElement) => className.startsWith('md-blank');
-
-/** Makes a run of blank lines open and close together. */
-function joinBlankLines(blocks: LayoutElement[]) {
-  let run: Reveal | null = null;
-  for (const block of blocks) {
-    if (!isBlank(block)) run = null;
-    else {
-      run ??= { from: block.from, to: block.from };
-      run.to = block.reveal!.to;
-      block.reveal = run;
-    }
-  }
-}
 
 function end(nodes: LayoutNode[]): number {
   const last = nodes[nodes.length - 1];

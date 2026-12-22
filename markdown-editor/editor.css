@@ -24,12 +24,6 @@
   position: relative;
 }
 
-/* Keeps the first margin inside, below any blank lines that the draft starts with. */
-.md-editor .md-group:first-child::before {
-  content: '';
-  display: table;
-}
-
 .md-editor .md-group > * {
   isolation: isolate;
 }
