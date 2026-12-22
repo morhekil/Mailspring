@@ -414,7 +414,7 @@ function lineEnding(source: string, offset: number): string {
 }
 
 /** The leaves in front of a line's text: quote and list markers, and indentation. */
-function linePrefix({ children }: MarkdownDocument, start: number): MarkdownLeaf[] {
+export function linePrefix({ children }: MarkdownDocument, start: number): MarkdownLeaf[] {
   const leaves: MarkdownLeaf[] = [];
   const collect = (node: MarkdownNode): boolean => {
     if (node.to <= start) return true;
@@ -464,7 +464,7 @@ function contentEnd(source: string, { from, to }: MarkdownNode): number {
   return from + source.slice(from, to).replace(/[\r\n][\s>]*$/, '').length;
 }
 
-function lineStart(source: string, offset: number): number {
+export function lineStart(source: string, offset: number): number {
   let start = Math.max(offset, 0);
   while (start > 0 && source[start - 1] !== '\n' && source[start - 1] !== '\r') start--;
   return start;
