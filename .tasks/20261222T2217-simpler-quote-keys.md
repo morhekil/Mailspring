@@ -13,7 +13,9 @@ The keys now follow the behaviour that the editor agent observed in the installe
 
 - Done: Enter, Shift+Enter, Backspace, Delete, `>`, one undo step per level, empty items in quoted lists, and the parser and email, where only written `>` markers set the level.
 - `tests/quote-levels.test.ts` checks each key at 24,576 cursor places against a model of the rules. `tests/quote-list-keys.test.ts` covers lists and code.
-- Open: hidden quote markers and navigation (editor agent), text typed below a quoted list (parser agent), the browser regression file and the final full run (QA).
+- Done: text typed below a quoted list stays outside the item (9257aa1ec), as observed in Lettera.
+- Open: hidden quote markers and navigation (editor agent), the browser regression file and the final full run (QA).
+- For the user to decide: Shift+Enter in a list. In Lettera the new line leaves the list and the quote: `> - a|` becomes `> - a / |` and `- a|` becomes `- a / |`. Here it stays in the item, because lists were to stay as they are.
 
 ## Limits on testing
 
