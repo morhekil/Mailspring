@@ -1,4 +1,4 @@
-import { BlockParser } from './blocks.ts';
+import { BlockParser } from './block-parser.ts';
 import type { Block, Segment } from './blocks.ts';
 import { parseInline } from './inline.ts';
 import type { InlineNode } from './inline.ts';

@@ -87,3 +87,11 @@ sends('indented code', {
 });
 
 sends('underlined headings', { 'a\nb\n--': '<h2 style="margin:.83em 0">a<br>\nb</h2>\n' });
+
+sends('tables with aligned columns', {
+  '|a|b|\n|-|:-:|\n|<c>|\n|d|e|f|':
+    '<table>\n<thead>\n<tr>\n<th>a</th>\n<th style="text-align:center">b</th>\n</tr>\n</thead>\n' +
+    '<tbody>\n<tr>\n<td>&lt;c&gt;</td>\n<td style="text-align:center"></td>\n</tr>\n' +
+    '<tr>\n<td>d</td>\n<td style="text-align:center">e</td>\n</tr>\n</tbody>\n</table>\n',
+  'a|b\n-|-': '<table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n</table>\n',
+});

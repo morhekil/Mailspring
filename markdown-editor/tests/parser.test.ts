@@ -279,3 +279,27 @@ parses('reads underlined headings', {
     'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " paragraph["a"]]] ' +
     'newline"\\n" rule[<--->]',
 });
+
+parses('reads tables', {
+  'a\n| b | *c* |\n|:-:|--:|\n| d |\n\ne':
+    'paragraph["a"] newline"\\n" table(align=center,right)[' +
+    'tableRow(header=true)[<|> space" " tableCell(align=center)["b"] space" " <|> space" " ' +
+    'tableCell(align=right)[emphasis[<*> "c" <*>]] space" " <|>] newline"\\n" <|:-:|--:|> newline"\\n" ' +
+    'tableRow(header=false)[<|> space" " tableCell(align=center)["d"] space" " <|>]] newline"\\n" ' +
+    'blank"\\n" paragraph["e"]',
+  '> a|b\\|`\\|`\n> :-|-\n> |c|d\n> # e':
+    'blockquote[quoteMarker">" indent" " table(align=left,)[tableRow(header=true)[' +
+    'tableCell(align=left)["a"] <|> tableCell["b" <\\\\> "|" code[<`> <\\\\> "|" <`>]]] newline"\\n" ' +
+    'quoteMarker">" indent" " <:-|-> newline"\\n" quoteMarker">" indent" " ' +
+    'tableRow(header=false)[<|> tableCell(align=left)["c"] <|> tableCell["d"]]] newline"\\n" ' +
+    'quoteMarker">" indent" " heading(level=1)[<# > "e"]]',
+  '|a|\n---\nb|c|\n||':
+    'table(align=)[tableRow(header=true)[<|> tableCell["a"] <|>] newline"\\n" <---> newline"\\n" ' +
+    'tableRow(header=false)[tableCell["b"] <|c|>] newline"\\n" tableRow(header=false)[<|> tableCell[] <|>]]',
+});
+
+parses('leaves near-tables as text', {
+  'a|b\n-|-|-\n\na\n-|-':
+    'paragraph["a|b" softBreak"\\n" "-|-|-"] newline"\\n" blank"\\n" paragraph["a" softBreak"\\n" "-|-"]',
+  '|a|b|\n|-|x|': 'paragraph["|a|b|" softBreak"\\n" "|-|x|"]',
+});
