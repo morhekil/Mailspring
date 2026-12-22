@@ -189,3 +189,21 @@ parses('runs an unclosed fence to the end, trailing line endings included', {
   '```\na\n\n': 'codeBlock(fenced=true)[<```\\n> "a" newline"\\n" newline"\\n"]',
   '```': 'codeBlock(fenced=true)[<```>]',
 });
+
+parses('nests quotes and continues their paragraphs', {
+  '> a\n> **b\n>c**\nd':
+    'blockquote[quoteMarker">" indent" " paragraph["a" softBreak"\\n" quoteMarker">" indent" " ' +
+    'strong[<**> "b" softBreak"\\n" quoteMarker">" "c" <**>] softBreak"\\n" "d"]]',
+  '> > a\n> b\n\nc':
+    'blockquote[quoteMarker">" indent" " blockquote[quoteMarker">" indent" " paragraph["a" softBreak"\\n" ' +
+    'quoteMarker">" indent" " "b"]]] newline"\\n" blank"\\n" paragraph["c"]',
+  '> a\n>\n>  \n> # b\nc':
+    'blockquote[quoteMarker">" indent" " paragraph["a"] newline"\\n" quoteMarker">" blank"\\n" ' +
+    'quoteMarker">" blank"  \\n" quoteMarker">" indent" " heading(level=1)[<# > "b"]] newline"\\n" paragraph["c"]',
+  '> ```\n> a\nb':
+    'blockquote[quoteMarker">" indent" " codeBlock(fenced=true)[<```\\n> quoteMarker">" indent" " "a" newline"\\n"]] ' +
+    'paragraph["b"]',
+  '  >\n> a\n>  \n':
+    'indent"  " blockquote[quoteMarker">" newline"\\n" quoteMarker">" indent" " paragraph["a"] newline"\\n" ' +
+    'quoteMarker">"] blank"  \\n"',
+});

@@ -37,6 +37,11 @@ export function renderEmail(document: MarkdownDocument): string {
         const margin = headingMargin[node.level];
         return `<h${node.level} style="margin:${margin} 0">${content(node.children)}</h${node.level}>\n`;
       }
+      case 'blockquote': {
+        const style = 'margin:0;padding:0 0 0 1em;border-left:2px solid #ccc';
+        const html = blocks(node.children);
+        return `<blockquote style="${style}">${html && `\n${html}`}</blockquote>\n`;
+      }
       case 'codeBlock':
         return code(node);
       case 'rule':

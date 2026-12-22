@@ -29,6 +29,12 @@ const openingFence = /(`{3,})([^`\r\n]*)(?=[\r\n]|$)|(~{3,})([^\r\n]*)/y;
 const codeIndent = 4;
 const tabWidth = 4;
 
+interface Cursor {
+  position: number;
+  column: number;
+  tabRest: number;
+}
+
 interface Fence {
   block: Block;
   closing: RegExp;
@@ -43,6 +49,10 @@ export class BlockParser {
   readonly root: Block;
   readonly leaves: MarkdownLeaf[] = [];
   private source: string;
+  /** The blocks a new block nests in, outermost first. */
+  private containers: Block[];
+  /** How many containers the current line continues or starts. */
+  private continued = 1;
   private paragraph: Block | null = null;
   private fence: Fence | null = null;
 
@@ -60,6 +70,7 @@ export class BlockParser {
   constructor(source: string) {
     this.source = source;
     this.root = { kind: 'document', from: 0, to: source.length, children: [], segments: [] };
+    this.containers = [this.root];
   }
 
   parse() {
@@ -76,28 +87,81 @@ export class BlockParser {
   }
 
   private parseLine() {
-    if (this.fence) return this.continueFence(this.fence);
-    const indent = this.skipSpace();
-    if (this.position === this.lineTo) {
-      this.paragraph = null;
-      this.take('blank', this.lineEnd);
-      return;
+    this.continueContainers();
+    if (this.fence && this.continued === this.containers.length) {
+      return this.continueFence(this.fence);
     }
-    if (this.startFence(indent)) return;
-    if (!this.startHeading() && !this.startRule()) this.addParagraphLine();
+
+    let indent = this.skipSpace();
+    let startsContainer = false;
+    while (indent < codeIndent && this.startQuote()) {
+      startsContainer = true;
+      indent = this.skipSpace();
+    }
+
+    if (this.position === this.lineTo) {
+      this.closeBlocks();
+      if (startsContainer) this.take('space');
+      else this.take('blank', this.lineEnd);
+    } else if (indent < codeIndent && this.startFence(indent)) {
+      return;
+    } else if (indent >= codeIndent || !(this.startHeading() || this.startRule())) {
+      this.addParagraphLine();
+    }
     this.take('newline', this.lineEnd);
+  }
+
+  /** Reads the prefixes of the containers this line continues. */
+  private continueContainers() {
+    this.continued = 1;
+    while (this.continued < this.containers.length && this.continueQuote()) this.continued++;
+  }
+
+  private continueQuote(): boolean {
+    const start = this.cursor();
+    if (this.skipSpace() < codeIndent && this.source[this.position] === '>') {
+      this.takeQuoteMarker();
+      this.extend(this.containers.slice(1, this.continued + 1));
+      return true;
+    }
+    this.restore(start);
+    return false;
+  }
+
+  /** Closes the open text and the containers that this line does not continue. */
+  private closeBlocks() {
+    this.containers.length = this.continued;
+    this.paragraph = null;
+    this.fence = null;
+  }
+
+  private startQuote(): boolean {
+    if (this.source[this.position] !== '>') return false;
+    this.containers.push(this.open('blockquote'));
+    this.continued++;
+    this.takeQuoteMarker();
+    this.extend(this.containers);
+    return true;
+  }
+
+  private takeQuoteMarker() {
+    this.take('indent');
+    this.position++;
+    this.column++;
+    this.take('quoteMarker');
+    this.skipSpace(1);
   }
 
   private addParagraphLine() {
     this.take('indent');
     this.paragraph ??= this.open('paragraph');
     this.takeSegment(this.paragraph, this.lineTo);
+    this.extend([this.paragraph, ...this.containers]);
   }
 
   private startHeading(): boolean {
     const marker = this.match(headingMarker);
     if (!marker) return false;
-    this.paragraph = null;
     const heading = this.open('heading', { level: marker.length });
     this.position += marker.length;
     this.skipSpace();
@@ -110,16 +174,15 @@ export class BlockParser {
     const isClosed = closing < textEnd && (closing === this.position || contentEnd < closing);
     this.takeSegment(heading, isClosed ? contentEnd : textEnd);
     this.take(isClosed ? 'marker' : 'space', this.lineTo);
-    heading.to = this.lineTo;
+    this.extend([heading, ...this.containers]);
     return true;
   }
 
   private startRule(): boolean {
     if (!this.match(rule)) return false;
-    this.paragraph = null;
     const block = this.open('rule');
     this.take('marker', this.lineTo);
-    block.to = this.lineTo;
+    this.extend([block, ...this.containers]);
     return true;
   }
 
@@ -129,31 +192,28 @@ export class BlockParser {
     if (!match) return false;
     const markers = match[1] ?? match[3];
     const info = unescape(match[2] ?? match[4]).trim();
-    this.paragraph = null;
     const block = this.open('codeBlock', { fenced: true, info });
     const closing = new RegExp(`${markers[0]}{${markers.length},}[ \\t]*(?=[\\r\\n]|$)`, 'y');
     this.fence = { block, closing, indent };
     this.take('marker', this.lineEnd);
-    block.to = this.lineEnd;
+    this.extend([block, ...this.containers]);
     return true;
   }
 
   private continueFence({ block, closing, indent }: Fence) {
-    const { position, column, tabRest } = this;
+    const start = this.cursor();
     if (this.skipSpace() < codeIndent && this.match(closing)) {
       this.take('indent');
       this.take('marker', this.lineTo);
-      block.to = this.lineTo;
+      this.extend([block, ...this.containers]);
       this.fence = null;
       this.take('newline', this.lineEnd);
       return;
     }
-    this.position = position;
-    this.column = column;
-    this.tabRest = tabRest;
+    this.restore(start);
     this.skipSpace(indent);
     this.takeCodeLine();
-    block.to = this.lineEnd;
+    this.extend([block, ...this.containers]);
   }
 
   private takeCodeLine() {
@@ -167,6 +227,7 @@ export class BlockParser {
   }
 
   private open(kind: Block['kind'], attributes?: Block['attributes']): Block {
+    this.closeBlocks();
     this.take('indent');
     const { position } = this;
     const block: Block = {
@@ -177,8 +238,21 @@ export class BlockParser {
       segments: [],
       attributes,
     };
-    this.root.children.push(block);
+    this.containers[this.containers.length - 1].children.push(block);
     return block;
+  }
+
+  /** Moves the end of `blocks` to the last character taken. */
+  private extend(blocks: Block[]) {
+    for (const block of blocks) block.to = Math.max(block.to, this.taken);
+  }
+
+  private cursor(): Cursor {
+    return { position: this.position, column: this.column, tabRest: this.tabRest };
+  }
+
+  private restore(cursor: Cursor) {
+    Object.assign(this, cursor);
   }
 
   private match(pattern: RegExp): string | null {
@@ -209,7 +283,6 @@ export class BlockParser {
 
   private takeSegment(block: Block, to: number) {
     block.segments.push({ from: this.position, to, end: to === this.lineTo ? this.lineEnd : to });
-    block.to = to;
     this.position = this.taken = to;
   }
 }

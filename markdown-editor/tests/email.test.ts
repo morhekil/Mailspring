@@ -66,3 +66,9 @@ sends('fenced code', {
     '<pre style="margin:1em 0;white-space:pre-wrap"><code class="language-js">&lt;b&gt;\n\n  *a*\n' +
     '</code></pre>\n<pre style="margin:1em 0;white-space:pre-wrap"><code>a\n</code></pre>\n',
 });
+
+const quote = '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">';
+
+sends('nested quotes', {
+  '> a\n>> b\n\nc': `${quote}\n${p}a</p>\n${quote}\n${p}b</p>\n</blockquote>\n</blockquote>\n${p}c</p>\n`,
+});
