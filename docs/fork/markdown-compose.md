@@ -4,7 +4,7 @@ New messages, replies and forwards start in Markdown. Before you type, the Markd
 
 To start in rich text instead, turn off **Use Markdown for new drafts** in **Preferences → Mail → Composing**. Hold Option or Alt while clicking Compose or Reply to start in plain text. Changing the preference affects new drafts. Saved drafts open in their saved format.
 
-Signatures and quoted messages appear in the preview and in the sent email. Change the signature from the From row. The source editor holds your message text, and Mailspring saves it in the local profile. Recipients get ordinary HTML. If the saved body no longer matches the local Markdown record, Mailspring opens the current body in the ordinary editor.
+Signatures and quoted messages appear in the preview and in the sent email. Change the signature from the From row. The source editor holds your message text, and Mailspring saves it in the local profile. Recipients get ordinary HTML. The spacing of paragraphs, headings, lists, blockquotes and code blocks is written into that HTML, so the message looks the same in the preview, in Mailspring's message view and in other mail clients. If the saved body no longer matches the local Markdown record, Mailspring opens the current body in the ordinary editor.
 
 Opening a fallback draft or changing its subject keeps the saved HTML. Editing the body uses the ordinary editor.
 
