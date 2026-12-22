@@ -50,7 +50,9 @@ export function pastedText(data: DataTransfer): string {
 
 /** The files that a paste or drop hands to the host. If there are any, nothing is inserted. */
 export function pastedFiles(data: DataTransfer): File[] {
-  return data.files.length && !hasRichText(data) ? [...data.files] : [];
+  const files = [...data.files];
+  const isPicture = files.every(({ type }) => type.startsWith('image/'));
+  return isPicture && pastedText(data) && hasRichText(data) ? [] : files;
 }
 
 /**

@@ -60,7 +60,10 @@ async function hand(
   await body(page).evaluate(
     (element, { type, files = [], text, html }) => {
       const transfer = new DataTransfer();
-      for (const name of files) transfer.items.add(new File(['12345'], name));
+      for (const name of files)
+        transfer.items.add(
+          new File(['12345'], name, { type: name.endsWith('.png') ? 'image/png' : '' })
+        );
       if (text !== undefined) transfer.setData('text/plain', text);
       if (html !== undefined) transfer.setData('text/html', html);
       const init = { bubbles: true, cancelable: true };
@@ -250,6 +253,15 @@ test('copied spreadsheet cells are pasted as text, not as their picture', async 
   });
   expect(await files(page)).toEqual([]);
   expect(await source(page)).toBe('1\t2');
+});
+
+test('a file that is not a picture of the pasted text reaches the host', async ({ page }) => {
+  await mountEditor(page, '');
+  await body(page).focus();
+  await hand(page, 'paste', { files: ['report.pdf'], html: '<p>note</p>', text: 'note' });
+  await hand(page, 'paste', { files: ['image.png'], html: '<p>note</p>' });
+  expect(await files(page)).toEqual([['report.pdf'], ['image.png']]);
+  expect(await source(page)).toBe('');
 });
 
 test('T5.11 pasting replaces the selection and one undo restores it', async ({ page }) => {
