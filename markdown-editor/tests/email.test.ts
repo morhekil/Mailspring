@@ -72,3 +72,12 @@ const quote = '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px sol
 sends('nested quotes', {
   '> a\n>> b\n\nc': `${quote}\n${p}a</p>\n${quote}\n${p}b</p>\n</blockquote>\n</blockquote>\n${p}c</p>\n`,
 });
+
+sends('lists that number, nest and space their items', {
+  '3. a\n   - b\n9. c':
+    '<ol start="3" style="margin:1em 0">\n<li>a\n<ul style="margin:0">\n<li>b</li>\n</ul>\n</li>\n' +
+    '<li>c</li>\n</ol>\n',
+  '- a\n\n  b\n-': `<ul style="margin:1em 0">\n<li>\n${p}a</p>\n${p}b</p>\n</li>\n<li></li>\n</ul>\n`,
+  '- a\n  # b\n  c':
+    '<ul style="margin:1em 0">\n<li>a\n<h1 style="margin:.67em 0">b</h1>\nc</li>\n</ul>\n',
+});

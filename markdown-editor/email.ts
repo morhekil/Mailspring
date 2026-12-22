@@ -20,6 +20,31 @@ export function renderEmail(document: MarkdownDocument): string {
     return kind === 'newline' ? ' ' : '';
   };
 
+  let listDepth = 0;
+
+  const list = (node: MarkdownElement & { kind: 'list' }): string => {
+    const tag = node.ordered ? 'ol' : 'ul';
+    const start = node.ordered && node.start !== 1 ? ` start="${node.start}"` : '';
+    const margin = listDepth ? '0' : '1em 0';
+    listDepth++;
+    const items = node.children.map((child) =>
+      child.kind === 'listItem' ? `<li>${itemContent(child, node.tight)}</li>\n` : ''
+    );
+    listDepth--;
+    return `<${tag}${start} style="margin:${margin}">\n${items.join('')}</${tag}>\n`;
+  };
+
+  /** The paragraphs of a tight list have no element of their own. */
+  const itemContent = (item: MarkdownElement, tight: boolean): string => {
+    let html = '';
+    for (const node of item.children) {
+      if (!('children' in node)) continue;
+      if (tight && node.kind === 'paragraph') html += content(node.children);
+      else html += (html.endsWith('\n') ? '' : '\n') + element(node);
+    }
+    return html;
+  };
+
   const code = ({ info, children }: MarkdownElement & { kind: 'codeBlock' }): string => {
     const [language] = info.split(/\s/);
     const name = language && ` class="language-${escapeHtml(language)}"`;
@@ -42,6 +67,8 @@ export function renderEmail(document: MarkdownDocument): string {
         const html = blocks(node.children);
         return `<blockquote style="${style}">${html && `\n${html}`}</blockquote>\n`;
       }
+      case 'list':
+        return list(node);
       case 'codeBlock':
         return code(node);
       case 'rule':

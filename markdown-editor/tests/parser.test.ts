@@ -207,3 +207,45 @@ parses('nests quotes and continues their paragraphs', {
     'indent"  " blockquote[quoteMarker">" newline"\\n" quoteMarker">" indent" " paragraph["a"] newline"\\n" ' +
     'quoteMarker">"] blank"  \\n"',
 });
+
+parses('reads bullet and ordered lists', {
+  'a\n- b\n- *c*\n\nd':
+    'paragraph["a"] newline"\\n" list(ordered=false start=1 tight=true)[' +
+    'listItem(number=1)[listMarker"-" indent" " paragraph["b"]] newline"\\n" ' +
+    'listItem(number=2)[listMarker"-" indent" " paragraph[emphasis[<*> "c" <*>]]]] ' +
+    'newline"\\n" blank"\\n" paragraph["d"]',
+  '5. a\n1.  b\n1) c':
+    'list(ordered=true start=5 tight=true)[' +
+    'listItem(number=5)[listMarker"5." indent" " paragraph["a"]] newline"\\n" ' +
+    'listItem(number=6)[listMarker"1." indent"  " paragraph["b"]]] newline"\\n" ' +
+    'list(ordered=true start=1 tight=true)[listItem(number=1)[listMarker"1)" indent" " paragraph["c"]]]',
+  '- a\n  b\nc\n  - d\n+ e':
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " ' +
+    'paragraph["a" softBreak"\\n" indent"  " "b" softBreak"\\n" "c"] newline"\\n" indent"  " ' +
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " paragraph["d"]]]]] newline"\\n" ' +
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"+" indent" " paragraph["e"]]]',
+  '- [ ] task\n- \n-':
+    'list(ordered=false start=1 tight=true)[' +
+    'listItem(number=1)[listMarker"-" indent" " paragraph["[ ] task"]] newline"\\n" ' +
+    'listItem(number=2)[listMarker"-" indent" "] newline"\\n" listItem(number=3)[listMarker"-"]]',
+  'a\n2. b\n*\n-c\n1.c':
+    'paragraph["a" softBreak"\\n" "2. b" softBreak"\\n" "*" softBreak"\\n" "-c" softBreak"\\n" "1.c"]',
+});
+
+parses('makes a list loose when a blank line separates its content', {
+  '- a\n\n- b':
+    'list(ordered=false start=1 tight=false)[listItem(number=1)[listMarker"-" indent" " paragraph["a"]] ' +
+    'newline"\\n" blank"\\n" listItem(number=2)[listMarker"-" indent" " paragraph["b"]]]',
+  '1. a\n\n   b\n\n c':
+    'list(ordered=true start=1 tight=false)[listItem(number=1)[listMarker"1." indent" " paragraph["a"] ' +
+    'newline"\\n" blank"\\n" indent"   " paragraph["b"]]] newline"\\n" blank"\\n" indent" " paragraph["c"]',
+  '- a\n  - b\n\n    c':
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " paragraph["a"] ' +
+    'newline"\\n" indent"  " list(ordered=false start=1 tight=false)[listItem(number=1)[listMarker"-" ' +
+    'indent" " paragraph["b"] newline"\\n" blank"\\n" indent"    " paragraph["c"]]]]]',
+  '- > a\n  >\n- ```\n\n  ```\n-\n\n  b':
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " blockquote[' +
+    'quoteMarker">" indent" " paragraph["a"] newline"\\n" indent"  " quoteMarker">"]] blank"\\n" ' +
+    'listItem(number=2)[listMarker"-" indent" " codeBlock(fenced=true)[<```\\n> newline"\\n" indent"  " <```>]] ' +
+    'newline"\\n" listItem(number=3)[listMarker"-"]] newline"\\n" blank"\\n" indent"  " paragraph["b"]',
+});

@@ -18,11 +18,16 @@ export interface Block {
   segments: Segment[];
   /** The element's own fields, copied to the published tree. */
   attributes?: Record<string, unknown>;
+  /** The bullet, or the character after the number, that every item of a list shares. */
+  delimiter?: string;
+  /** The columns a line needs to continue a list item. */
+  contentIndent?: number;
 }
 
 const lineEnding = /\r\n?|\n|$/g;
 const headingMarker = /#{1,6}(?=[ \t\r\n]|$)/y;
 const rule = /([*_-])(?:[ \t]*\1){2,}[ \t]*(?=[\r\n]|$)/y;
+const listMarker = /(?:[*+-]|(\d{1,9})[.)])(?=[ \t\r\n]|$)/y;
 const openingFence = /(`{3,})([^`\r\n]*)(?=[\r\n]|$)|(~{3,})([^\r\n]*)/y;
 
 /** Deeper indentation makes code, so nothing else starts there. */
@@ -53,6 +58,8 @@ export class BlockParser {
   private containers: Block[];
   /** How many containers the current line continues or starts. */
   private continued = 1;
+  /** Containers from this index on have a blank line above the current line. */
+  private blankAbove = Infinity;
   private paragraph: Block | null = null;
   private fence: Fence | null = null;
 
@@ -94,27 +101,39 @@ export class BlockParser {
 
     let indent = this.skipSpace();
     let startsContainer = false;
-    while (indent < codeIndent && this.startQuote()) {
+    while (indent < codeIndent && (this.startQuote() || this.startListItem(indent))) {
       startsContainer = true;
       indent = this.skipSpace();
     }
 
     if (this.position === this.lineTo) {
       this.closeBlocks();
-      if (startsContainer) this.take('space');
-      else this.take('blank', this.lineEnd);
+      if (startsContainer) {
+        this.take('indent');
+        this.extend(this.containers);
+      } else {
+        this.take('blank', this.lineEnd);
+        this.blankAbove = this.innermostQuote();
+        return;
+      }
     } else if (indent < codeIndent && this.startFence(indent)) {
       return;
     } else if (indent >= codeIndent || !(this.startHeading() || this.startRule())) {
       this.addParagraphLine();
     }
+    this.blankAbove = Infinity;
     this.take('newline', this.lineEnd);
   }
 
   /** Reads the prefixes of the containers this line continues. */
   private continueContainers() {
     this.continued = 1;
-    while (this.continued < this.containers.length && this.continueQuote()) this.continued++;
+    while (this.continued < this.containers.length) {
+      const container = this.containers[this.continued];
+      if (container.kind === 'blockquote' && !this.continueQuote()) return;
+      if (container.kind === 'listItem' && !this.continueListItem(container)) return;
+      this.continued++;
+    }
   }
 
   private continueQuote(): boolean {
@@ -126,6 +145,20 @@ export class BlockParser {
     }
     this.restore(start);
     return false;
+  }
+
+  private continueListItem(item: Block): boolean {
+    const start = this.cursor();
+    const indent = this.skipSpace();
+    const isBlank = this.position === this.lineTo;
+    this.restore(start);
+    if (isBlank ? !item.children.length : indent < item.contentIndent!) return false;
+    this.skipSpace(item.contentIndent);
+    return true;
+  }
+
+  private innermostQuote(): number {
+    return this.containers.findLastIndex((container) => container.kind === 'blockquote');
   }
 
   /** Closes the open text and the containers that this line does not continue. */
@@ -142,6 +175,62 @@ export class BlockParser {
     this.takeQuoteMarker();
     this.extend(this.containers);
     return true;
+  }
+
+  private startListItem(indent: number): boolean {
+    const start = this.cursor();
+    const marker = this.match(rule) ? null : this.readListMarker();
+    const contentStart = this.cursor();
+    this.restore(start);
+    if (!marker) return false;
+
+    const { delimiter, ordered, number } = marker;
+    let list = this.containers[this.continued - 1];
+    if (list.kind !== 'list' || list.delimiter !== delimiter) {
+      list = this.open('list', { ordered, start: number, tight: true });
+      list.delimiter = delimiter;
+      this.containers.push(list);
+      this.continued++;
+    }
+    const first = list.attributes!.start as number;
+    const item = this.open('listItem', { number: first + list.children.length });
+    item.contentIndent = indent + marker.width;
+    this.containers.push(item);
+    this.continued++;
+    this.take('listMarker', marker.end);
+    this.restore(contentStart);
+    this.extend(this.containers);
+    return true;
+  }
+
+  /** Reads a marker and its padding, unless the line has to stay in the open paragraph. */
+  private readListMarker() {
+    listMarker.lastIndex = this.position;
+    const match = listMarker.exec(this.source);
+    if (!match) return null;
+    const [text, digits] = match;
+    this.position += text.length;
+    this.column += text.length;
+    const markerEnd = this.cursor();
+    let padding = this.skipSpace();
+    const isEmpty = this.position === this.lineTo;
+    if (isEmpty) {
+      padding = 1;
+    } else if (padding > codeIndent) {
+      // The item starts with indented code, after one column of padding.
+      this.restore(markerEnd);
+      padding = this.skipSpace(1);
+    }
+    const number = digits ? Number(digits) : 1;
+    const isInParagraph = this.paragraph && this.continued === this.containers.length;
+    if (isInParagraph && (isEmpty || number !== 1)) return null;
+    return {
+      delimiter: text[text.length - 1],
+      ordered: !!digits,
+      number,
+      end: markerEnd.position,
+      width: text.length + padding,
+    };
   }
 
   private takeQuoteMarker() {
@@ -238,8 +327,22 @@ export class BlockParser {
       segments: [],
       attributes,
     };
-    this.containers[this.containers.length - 1].children.push(block);
+    this.parentOf(kind).children.push(block);
+    this.blankAbove = Infinity;
     return block;
+  }
+
+  private parentOf(kind: Block['kind']): Block {
+    if (kind !== 'listItem' && this.containers[this.continued - 1].kind === 'list') {
+      this.containers.length = --this.continued;
+    }
+    const index = this.continued - 1;
+    const parent = this.containers[index];
+    if (this.blankAbove <= index && parent.children.length) {
+      const list = parent.kind === 'listItem' ? this.containers[index - 1] : parent;
+      if (list.kind === 'list') list.attributes!.tight = false;
+    }
+    return parent;
   }
 
   /** Moves the end of `blocks` to the last character taken. */
