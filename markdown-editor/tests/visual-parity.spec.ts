@@ -297,11 +297,9 @@ test('a touched table shows one line for each source line', async ({ page }) => 
   await showBoth(page, 'Alpha\n\n| North | South |\n| - | - |\n| East | West |\n\nBravo');
   await clickText(page, 'East');
   const table = page.getByRole('textbox').locator('table');
-  expect((await table.innerText()).trim().split(/\n+/)).toEqual([
-    '| North | South |',
-    '| - | - |',
-    '| East | West |',
-  ]);
+  await expect
+    .poll(async () => (await table.innerText()).trim().split(/\n+/))
+    .toEqual(['| North | South |', '| - | - |', '| East | West |']);
   const { height } = (await table.boundingBox())!;
   expect(height).toBeCloseTo(3 * 21.75, 0);
 });

@@ -131,13 +131,14 @@
 }
 
 .md-editor table.md-on,
-.md-editor table.md-on > * {
+.md-editor table.md-on > :not(.md-hidden) {
   display: block;
 }
 
 .md-editor table.md-on :is(td, th) {
   display: inline;
   padding: 0;
+  vertical-align: baseline;
 }
 
 .md-editor .md-hidden,
