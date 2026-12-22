@@ -205,7 +205,10 @@ parses('nests quotes and continues their paragraphs', {
     'paragraph["b"]',
   '  >\n> a\n>  \n':
     'indent"  " blockquote[quoteMarker">" newline"\\n" quoteMarker">" indent" " paragraph["a"] newline"\\n" ' +
-    'quoteMarker">"] blank"  \\n"',
+    'quoteMarker">" blank"  \\n"]',
+  '- > a\n  > ':
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " blockquote[' +
+    'quoteMarker">" indent" " paragraph["a"] newline"\\n" indent"  " quoteMarker">" blank" "]]]',
 });
 
 parses('reads bullet and ordered lists', {
@@ -245,7 +248,7 @@ parses('makes a list loose when a blank line separates its content', {
     'indent" " paragraph["b"] newline"\\n" blank"\\n" indent"    " paragraph["c"]]]]]',
   '- > a\n  >\n- ```\n\n  ```\n-\n\n  b':
     'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " blockquote[' +
-    'quoteMarker">" indent" " paragraph["a"] newline"\\n" indent"  " quoteMarker">"]] blank"\\n" ' +
+    'quoteMarker">" indent" " paragraph["a"] newline"\\n" indent"  " quoteMarker">" blank"\\n"]] ' +
     'listItem(number=2)[listMarker"-" indent" " codeBlock(fenced=true)[<```\\n> newline"\\n" indent"  " <```>]] ' +
     'newline"\\n" listItem(number=3)[listMarker"-"]] newline"\\n" blank"\\n" indent"  " paragraph["b"]',
 });

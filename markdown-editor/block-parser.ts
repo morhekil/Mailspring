@@ -113,8 +113,7 @@ export class BlockParser {
         this.extend(this.containers);
       } else {
         this.take('blank', this.lineEnd);
-        this.blankAbove = this.innermostQuote();
-        return;
+        return this.endBlankLine();
       }
     } else if (indent >= codeIndent && !this.paragraph) {
       this.restore(start);
@@ -161,8 +160,11 @@ export class BlockParser {
     return true;
   }
 
-  private innermostQuote(): number {
-    return this.containers.findLastIndex((container) => container.kind === 'blockquote');
+  /** A blank line is outside every list, unless a quote around the list has its marker there. */
+  private endBlankLine() {
+    const quote = this.containers.findLastIndex((container) => container.kind === 'blockquote');
+    this.blankAbove = quote;
+    if (quote > 0) this.extend(this.containers.slice(1, quote + 1));
   }
 
   /** Closes the open text and the containers that this line does not continue. */
@@ -426,7 +428,7 @@ export class BlockParser {
       const codeLeaves = this.leaves.splice(leafIndex);
       this.leaves.push({ kind: 'blank', from, to: this.lineEnd });
       blanks.push({ leafIndex, codeLeaves });
-      this.blankAbove = this.innermostQuote();
+      this.endBlankLine();
       return true;
     }
     for (const { leafIndex, codeLeaves } of blanks.splice(0).reverse()) {
