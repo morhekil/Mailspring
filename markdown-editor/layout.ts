@@ -113,8 +113,8 @@ class Builder {
         return content(`h${node.level}`);
       case 'codeBlock': {
         const code = content('pre');
-        const last = node.children[node.children.length - 1];
-        if (last.kind === 'newline') code.children.push(this.lastCodeLine(node));
+        const endsLine = /[\r\n]$/.test(this.source.slice(node.from, node.to));
+        if (endsLine) code.children.push(this.lastCodeLine(node));
         return code;
       }
       case 'rule': {

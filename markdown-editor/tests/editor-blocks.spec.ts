@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { body, expectFaithful, mountEditor, shown } from './editor-helpers.ts';
+import { body, expectFaithful, marked, mountEditor, shown } from './editor-helpers.ts';
 
 test('each block is drawn with its native element and without its syntax', async ({ page }) => {
   await mountEditor(
@@ -79,4 +79,21 @@ test('Windows line endings in a draft are kept and draw one break each', async (
   await mountEditor(page, 'one\r\ntwo\r\n\r\nthree');
   await expectFaithful(page);
   expect(await shown(page)).toBe(expected);
+});
+
+test('a code block typed key by key', async ({ page }) => {
+  await mountEditor(page, '');
+  await body(page).focus();
+  await page.keyboard.type('```');
+  await page.keyboard.press('Enter');
+  expect(await marked(page)).toBe('```\n|');
+  await page.keyboard.type('one');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  expect(await marked(page)).toBe('```\none\n\n|');
+  await page.keyboard.type('```');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('after');
+  expect(await marked(page)).toBe('```\none\n\n```\nafter|');
+  await expectFaithful(page);
 });
