@@ -55,17 +55,19 @@ Oleg decided that pressing Enter several times must leave visible space in the e
 
 ## Progress
 
-| Problem | Fixed in | Left |
-|---|---|---|
-| 1. Cursor and new lines | 13922d875, 9a34b56d0 | QA |
-| 2. Quote keys | 6b6392d4a, bb65dec8e, d8ca9ddd9, 10b9a03f3, e6a389d6d | QA |
-| 3. Gap in the quote border | The quote keys, and 9a34b56d0 for empty lines | QA. Its border test is c8b044801 |
-| 4. Heading selection | 3f92b0f2c, 531ff94ad | QA |
-| 5. Blank lines in the email | 8957ca032, c231af616 | QA |
+| Problem | Fixed in |
+|---|---|
+| 1. Cursor and new lines | 13922d875, 9a34b56d0, 0e03d3d9c |
+| 2. Quote keys | 6b6392d4a, bb65dec8e, d8ca9ddd9, 10b9a03f3, e6a389d6d |
+| 3. Gap in the quote border | The quote keys, and 9a34b56d0 for empty lines |
+| 4. Heading selection | 3f92b0f2c, 531ff94ad |
+| 5. Blank lines in the email | 8957ca032, c231af616, 1e7845afe |
 
 Enter in a quote caused the gap: it added a line without a `>`, which split the outer quote. With the original source the border was always whole.
 
-QA runs the final regression and the timing tests.
+QA's final regression at 0e03d3d9c passed: 345 unit tests, 367 browser tests, 4 performance tests, the type check and 179 checks of QA's own. All 21 drafts that QA compared look the same in the editor and the email.
+
+In the 150 KB draft, typing takes 35.9 ms at the start, 28.4 ms in the middle and 27.1 ms at the end (p95, target 50 ms), and a cursor move takes 2.9 ms (target 8 ms). Enter takes 50–58 ms there and took 26–30 ms at d34fcec51.
 
 ## Done when
 
