@@ -230,19 +230,22 @@ test('T6.10 long text wraps without a horizontal scrollbar', async ({ page }) =>
   expect(await overflow(), 'with the long address revealed').toBe(0);
 });
 
-test('T6.11 surplus blank lines take space only while the cursor is among them', async ({
+test('T6.11 every further blank line takes up a line in both, wherever the cursor is', async ({
   page,
 }) => {
-  const gap = async () => (await measure(page, ['Alpha', 'Bravo'])).editor[1].top;
-  await showBoth(page, 'Alpha\n\nBravo');
-  const single = await gap();
-  await showBoth(page, 'Alpha\n\n\n\n\n\nBravo');
-  expect(await gap()).toBeCloseTo(single, 0);
+  const texts = ['Alpha', 'Bravo'];
+  let gap = 0;
+  for (const count of [1, 2, 3, 5]) {
+    await showBoth(page, `Alpha\n${'\n'.repeat(count)}Bravo`);
+    const resting = await measure(page, texts);
+    expectClose(resting, texts, 'top', 1);
+    expect(resting.editor[1].top).toBeGreaterThan(gap + 21);
+    gap = resting.editor[1].top;
 
-  await clickText(page, 'Alpha');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown');
-  expect(await gap()).toBeGreaterThan(5 * 21);
+    await clickText(page, 'Alpha');
+    await page.keyboard.press('ArrowDown');
+    expect((await measure(page, texts)).editor).toEqual(resting.editor);
+  }
 });
 
 test('T6.12 an untouched code block is as tall as the one in the viewer', async ({ page }) => {

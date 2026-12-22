@@ -99,33 +99,59 @@
 }
 
 /*
- * The cursor needs a line to stand on between two blocks, but the viewer only shows their gap.
- * A blank line is out of flow and centred in that gap, so the gap keeps its size.
+ * Every blank line takes up a line, as in the email. Only the first one after a block does not: it
+ * is out of flow and centred in the gap between two blocks, which keeps its size.
  */
-.md-editor .md-blank {
+.md-editor :not(.md-blank) + .md-blank {
+  /* The margin of the block in front of it. */
+  --above: 1em;
+
   position: absolute;
   /* Chromium paints no caret in a box without width. */
   min-width: 1px;
-  margin-top: -1.25em;
+  margin-top: calc(-0.25em - var(--above));
 }
 
-.md-editor :is(table, .md-bullet) + .md-blank,
-.md-editor .md-blank:first-child {
-  margin-top: -0.25em;
+.md-editor
+  :is(
+    table,
+    .md-bullet,
+    :is(ul, ol) .md-tight,
+    li:has(> .md-tight:last-child, > .md-tight + .md-hidden:last-child),
+    blockquote:has(> .md-blank:last-child)
+  )
+  + .md-blank {
+  --above: 0em;
 }
 
 .md-editor .md-rule + .md-blank {
-  margin-top: -0.75em;
+  --above: 0.5em;
 }
 
-.md-editor .md-blank.md-on + .md-blank.md-on {
-  position: static;
-  margin-top: 0;
+.md-editor :not(.md-blank) + .md-blank + .md-blank {
+  margin-top: 1em;
 }
 
-.md-editor .md-tail:only-child {
+/*
+ * The last line of a draft or quote stands where text typed on it would appear. The padding makes
+ * up the height that the email gives to the blank lines at the end.
+ */
+.md-editor :is(.md-tail, blockquote > .md-blank:last-child) {
+  margin-top: 1em;
+}
+
+.md-editor :not(.md-blank) ~ :is(.md-tail, blockquote > .md-blank:last-child) {
+  padding-bottom: 0.5em;
+}
+
+.md-editor :not(.md-blank) + .md-blank + :is(.md-tail, blockquote > .md-blank:last-child) {
+  padding-bottom: 1.5em;
+}
+
+.md-editor :not(.md-blank) + :is(.md-tail, blockquote > .md-blank:last-child) {
   position: static;
-  margin-block: 1em;
+  margin-top: calc(-1 * var(--above));
+  padding-bottom: 1em;
 }
 
 /* The zero line height centres the text of a revealed rule on the line it draws. */
