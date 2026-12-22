@@ -59,3 +59,15 @@ test('typing leaves the scroll position alone while the cursor is in view', asyn
   expect(await body(page).innerText()).toContain('typed');
   expect(await scrollTop(page)).toBe(before);
 });
+
+test('coming back from another field shows the cursor again', async ({ page }) => {
+  await mountInPane(page, paragraphs(40));
+  await page.evaluate(() => document.body.append(document.createElement('input')));
+  await page.locator('#after').evaluate((button) => button.remove());
+  await page.evaluate(() => window.editor.focusEnd());
+  const before = await scrollTop(page);
+  await page.locator('input').click();
+  await page.keyboard.press('Shift+Tab');
+  expect(await outside(page)).toBe(0);
+  expect(await scrollTop(page)).toBe(before);
+});

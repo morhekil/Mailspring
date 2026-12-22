@@ -504,7 +504,15 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
 
   root.addEventListener('focus', () => {
     focused = true;
-    reveal();
+    const { focusNode, focusOffset, isCollapsed } = document.getSelection()!;
+    // Chromium puts the cursor at the start if the selection was in another field.
+    const isReset =
+      isCollapsed &&
+      root.contains(focusNode) &&
+      view.isHidden(0, view.offsetAt(focusNode!, focusOffset));
+    if (!isReset || held) return void reveal();
+    select(selection);
+    scrollToCursor();
   });
   root.addEventListener('blur', () => {
     focused = false;

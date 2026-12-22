@@ -193,3 +193,43 @@ test('End reaches the end of a line that an edit above has moved', async ({ page
   await page.keyboard.press('End');
   expect(await marked(page)).toBe('b\n\nsee **two**|');
 });
+
+for (const how of ['Shift+Tab', 'the host']) {
+  test(`${how} returns to the selection after typing in another field`, async ({ page }) => {
+    await mountEditor(page, 'one **two** three');
+    await page.evaluate(() => document.body.append(document.createElement('input')));
+    await page.locator('#after').evaluate((button) => button.remove());
+    await select(page, 'one **^two|** three');
+    await page.locator('input').click();
+    await page.keyboard.type('subject');
+    if (how === 'the host') await page.evaluate(() => window.editor.focus());
+    else await page.keyboard.press(how);
+    expect(await marked(page)).toBe('one **^two|** three');
+    await page.keyboard.type('2');
+    expect(await marked(page)).toBe('one **2|** three');
+  });
+}
+
+test('a click into the draft goes where it points after typing in another field', async ({
+  page,
+}) => {
+  await mountEditor(page, 'one two\n\nthree');
+  await page.evaluate(() => document.body.append(document.createElement('input')));
+  await select(page, 'one| two\n\nthree');
+  await page.locator('input').click();
+  await page.getByText('three').click({ position: { x: 1, y: 5 } });
+  await page.keyboard.type('x');
+  expect(await marked(page)).toBe('one two\n\nx|three');
+});
+
+test('a selection that a screen reader makes from another field is kept', async ({ page }) => {
+  await mountEditor(page, 'one two\n\nthree');
+  await page.evaluate(() => document.body.append(document.createElement('input')));
+  await select(page, 'one| two\n\nthree');
+  await page.locator('input').click();
+  await page
+    .getByText('three')
+    .evaluate((line) => getSelection()!.collapse(line.firstChild, 'thr'.length));
+  await page.keyboard.type('x');
+  expect(await marked(page)).toBe('one two\n\nthrx|ee');
+});
