@@ -1,5 +1,8 @@
 import type { MarkdownDocument, MarkdownElement, MarkdownLeaf, MarkdownNode } from './parser.ts';
 
+// Mail clients restyle bare elements, so every block carries its own spacing.
+const headingMargin = { 1: '.67em', 2: '.83em', 3: '1em', 4: '1.33em', 5: '1.67em', 6: '2.33em' };
+
 /** Renders the HTML fragment a writer sends. The host adds its wrapper, signature and quote. */
 export function renderEmail(document: MarkdownDocument): string {
   const { source } = document;
@@ -21,6 +24,10 @@ export function renderEmail(document: MarkdownDocument): string {
     switch (node.kind) {
       case 'paragraph':
         return `<p style="margin:1em 0">${content(node.children)}</p>\n`;
+      case 'heading': {
+        const margin = headingMargin[node.level];
+        return `<h${node.level} style="margin:${margin} 0">${content(node.children)}</h${node.level}>\n`;
+      }
       case 'strong':
         return `<strong>${content(node.children)}</strong>`;
       case 'emphasis':

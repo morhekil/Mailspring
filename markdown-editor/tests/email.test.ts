@@ -51,3 +51,10 @@ sends('autolinks as typed', {
 sends('decoded character references', {
   '&lt;b&gt; &copy; &nope;': `${p}&lt;b&gt; © &amp;nope;</p>\n`,
 });
+
+sends('headings with their own spacing', {
+  '# a\n## b\n### c\n#### d\n##### e\n###### *f* #':
+    '<h1 style="margin:.67em 0">a</h1>\n<h2 style="margin:.83em 0">b</h2>\n' +
+    '<h3 style="margin:1em 0">c</h3>\n<h4 style="margin:1.33em 0">d</h4>\n' +
+    '<h5 style="margin:1.67em 0">e</h5>\n<h6 style="margin:2.33em 0"><em>f</em></h6>\n',
+});

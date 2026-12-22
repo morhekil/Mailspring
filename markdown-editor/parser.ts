@@ -1,3 +1,5 @@
+import { BlockParser } from './blocks.ts';
+import type { Block, Segment } from './blocks.ts';
 import { parseInline } from './inline.ts';
 import type { InlineNode } from './inline.ts';
 
@@ -84,78 +86,6 @@ export function parse(source: string): MarkdownDocument {
   return new TreeBuilder(source, blocks.leaves).build(blocks.root);
 }
 
-/** One line of a block's text. The line ending is `source.slice(to, end)`. */
-interface Segment {
-  from: number;
-  to: number;
-  end: number;
-}
-
-interface Block {
-  kind: MarkdownElement['kind'] | 'document';
-  from: number;
-  to: number;
-  children: Block[];
-  segments: Segment[];
-}
-
-const lineEnding = /\r\n?|\n|$/g;
-
-/**
- * Splits the source into blocks, line by line. Structural characters become `leaves` as they are
- * consumed. The text of a paragraph stays in its `segments` until every block is known.
- */
-class BlockParser {
-  leaves: MarkdownLeaf[] = [];
-  root: Block;
-  private source: string;
-  private paragraph: Block | null = null;
-  /** The end of the last leaf or segment taken from the current line. */
-  private position = 0;
-
-  constructor(source: string) {
-    this.source = source;
-    this.root = { kind: 'document', from: 0, to: source.length, children: [], segments: [] };
-  }
-
-  parse() {
-    while (this.position < this.source.length) {
-      lineEnding.lastIndex = this.position;
-      const ending = lineEnding.exec(this.source)!;
-      this.parseLine(ending.index, ending.index + ending[0].length);
-    }
-  }
-
-  private parseLine(to: number, end: number) {
-    const contentFrom = this.skipSpace(to);
-    if (contentFrom === to) {
-      this.paragraph = null;
-      this.leaf('blank', end);
-      return;
-    }
-    this.leaf('indent', contentFrom);
-    if (!this.paragraph) {
-      this.paragraph = { kind: 'paragraph', from: contentFrom, to, children: [], segments: [] };
-      this.root.children.push(this.paragraph);
-    }
-    this.paragraph.segments.push({ from: contentFrom, to, end });
-    this.paragraph.to = to;
-    this.position = to;
-    this.leaf('newline', end);
-  }
-
-  private skipSpace(to: number): number {
-    let position = this.position;
-    while (position < to && ' \t'.includes(this.source[position])) position++;
-    return position;
-  }
-
-  private leaf(kind: LeafKind, to: number) {
-    if (to > this.position) this.leaves.push({ kind, from: this.position, to });
-    this.position = to;
-  }
-}
-
 /** Joins the blocks, the structural leaves and the inline nodes into one tree. */
 class TreeBuilder {
   private source: string;
@@ -181,8 +111,14 @@ class TreeBuilder {
     const nodes = block.segments.length ? this.inlineChildren(block.segments) : [];
     for (const child of block.children) {
       this.takeLeaves(child.from, nodes);
-      const { kind, from, to } = child;
-      nodes.push({ kind, from, to, children: this.blockChildren(child) } as MarkdownElement);
+      const { kind, from, to, attributes } = child;
+      nodes.push({
+        kind,
+        from,
+        to,
+        ...attributes,
+        children: this.blockChildren(child),
+      } as MarkdownElement);
     }
     this.takeLeaves(block.to, nodes);
     return nodes;

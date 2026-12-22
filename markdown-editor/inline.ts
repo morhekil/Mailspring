@@ -46,12 +46,17 @@ const delimiterRun = /\*+|_+|~+/y;
 const escape = /\\[!-/:-@[-`{-~]/y;
 const backtickRun = /`+/y;
 const backtickRuns = /`+/g;
-const trailingSpace = /[ \t]+$/;
 const whitespace = /\s/;
 const punctuation = /[\p{P}\p{S}]/u;
 
 export function parseInline(text: string): InlineNode[] {
   return new InlineParser(text).parse();
+}
+
+/** The end of `text.slice(from, to)` without its trailing spaces and tabs. */
+export function trimSpace(text: string, from: number, to: number): number {
+  while (to > from && (text[to - 1] === ' ' || text[to - 1] === '\t')) to--;
+  return to;
 }
 
 class InlineParser {
@@ -68,7 +73,7 @@ class InlineParser {
   }
 
   parse(): InlineNode[] {
-    const contentEnd = this.text.length - (trailingSpace.exec(this.text)?.[0].length ?? 0);
+    const contentEnd = trimSpace(this.text, 0, this.text.length);
     while (this.position < contentEnd) this.parseNext(contentEnd);
     const nodes = nest(this.nodes, this.delimiters);
     if (contentEnd < this.text.length) {

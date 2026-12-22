@@ -151,3 +151,15 @@ parses('shows images and HTML exactly as typed', {
   '<div>\n**a**\n</div>':
     'paragraph["<div>" softBreak"\\n" strong[<**> "a" <**>] softBreak"\\n" "</div>"]',
 });
+
+parses('reads headings of six levels', {
+  '# a\n###### *b* ##  \nc':
+    'heading(level=1)[<# > "a"] newline"\\n" ' +
+    'heading(level=6)[<###### > emphasis[<*> "b" <*>] < ##  >] newline"\\n" paragraph["c"]',
+  '  ## a#  \r\n#\n##\t##':
+    'indent"  " heading(level=2)[<## > "a#" space"  "] newline"\\r\\n" ' +
+    'heading(level=1)[<#>] newline"\\n" heading(level=2)[<##\\t> <##>]',
+  '#hashtag\n####### seven\n\\# no':
+    'paragraph["#hashtag" softBreak"\\n" "####### seven" softBreak"\\n" escape[<\\\\> "#"] " no"]',
+  'a\n# b': 'paragraph["a"] newline"\\n" heading(level=1)[<# > "b"]',
+});
