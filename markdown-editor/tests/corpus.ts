@@ -6,17 +6,17 @@ export const sameAsCurrent: Record<string, string> = {
   'fresh mail':
     'Hi Ana,\n\nThanks for the **quick** reply. Two things before *Friday*:\n\n1. Send the draft to ' +
     '[the team](https://example.com/team?a=1&b=2 "Team page").\n2. Book the room.\n\n' +
-    'The numbers are in `report.csv`.\n\nBest,\nSam\n',
+    'The numbers are in `report.csv`.\n\nBest,\nSam',
   'long reply':
     '> Can we move the launch?\n>\n> > It was planned for May.\n>\n> - budget\n> - venue\n\n' +
     'Yes, with **one** condition:\n\n- the venue confirms\n  - in writing\n  - by Monday\n- legal agrees\n\n' +
     '## Next steps\n\n| Who | What | When |\n|:--|:-:|--:|\n| Ana | *venue* | Mon |\n| Ben | `legal` | Tue |\n\n' +
-    '---\n\nMore in [the notes][n] or <https://example.com/notes>.\n\n[n]: https://example.com/n (Notes)\n',
+    '---\n\nMore in [the notes][n] or <https://example.com/notes>.\n\n[n]: https://example.com/n (Notes)',
   'technical mail':
     'Run this:\n\n```sh\nnpm test -- --watch\n\n  echo "<done>" && exit\n```\n\nor\n\n    make all\n    ' +
-    '\n      make check\n\nThen ~~restart~~ reload. Use \\*.ts, not `*.js`.\n',
-  'pasted text with tabs and blank lines': 'a\tb  \n\n\n\n\tcode\ttab\n\n\n\nend   \n\n',
-  'Windows line endings': 'a\r\nb\r\n\r\n- c\r\n- d\r\n\r\n```\r\ne\r\n```\r\n',
+    '\n      make check\n\nThen ~~restart~~ reload. Use \\*.ts, not `*.js`.',
+  'pasted text with tabs': 'a\tb  \n\n\tcode\ttab\n\nend   ',
+  'Windows line endings': 'a\r\nb\r\n\r\n- c\r\n- d\r\n\r\n```\r\ne\r\n```',
   emphasis:
     '*a* _b_ **c** __d__ ***e*** *f **g** h* **i *j* k** a_b_c a*b*c **a **b** ** c** *a**b*** _a__b_',
   'unfinished emphasis': '**text and *more and _this and ~~that and `code',
@@ -144,6 +144,28 @@ export const differentFromCurrent: Record<string, { source: string; html: string
   },
   'two blank lines do not split a list after an empty item': {
     source: '-\n\n\n- a',
-    html: '<ul style="margin:1em 0">\n<li></li>\n<li>\n<p style="margin:1em 0">a</p>\n</li>\n</ul>\n',
+    html:
+      '<ul style="margin:1em 0">\n<li><br>\n<div style="margin-top:1em"><br></div>\n</li>\n' +
+      '<li>\n<p style="margin:1em 0">a</p>\n</li>\n</ul>\n',
+  },
+  'a line ending at the end keeps its empty line': {
+    source: 'a\n',
+    html: '<p style="margin:1em 0">a</p>\n<div style="margin-top:1em"><br></div>\n',
+  },
+  'repeated blank lines keep their space': {
+    source: 'a\tb  \n\n\n\n\tcode\ttab\n\n\n\nend   \n\n',
+    html:
+      '<p style="margin:1em 0">a\tb</p>\n<div style="margin-top:1em"><br></div>\n<div><br></div>\n' +
+      '<pre style="margin:1em 0;white-space:pre-wrap"><code>code\ttab\n</code></pre>\n' +
+      '<div style="margin-top:1em"><br></div>\n<div><br></div>\n<p style="margin:1em 0">end</p>\n<div style="margin-top:1em"><br></div>\n<div><br></div>\n',
+  },
+  'repeated blank lines keep their space in nested quotes': {
+    source: '> a\n>\n> > b\n> >\n> >\n> > c\n>\n>\n> d',
+    html:
+      '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
+      '<p style="margin:1em 0">a</p>\n' +
+      '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
+      '<p style="margin:1em 0">b</p>\n<div style="margin-top:1em"><br></div>\n<p style="margin:1em 0">c</p>\n' +
+      '</blockquote>\n<div style="margin-top:1em"><br></div>\n<p style="margin:1em 0">d</p>\n</blockquote>\n',
   },
 };

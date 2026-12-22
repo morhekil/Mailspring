@@ -13,10 +13,10 @@ function sends(name: string, fixtures: Record<string, string>) {
   });
 }
 
-sends('nothing for a blank draft', { '': '', ' \n\t\n': '' });
+sends('nothing for an empty draft', { '': '' });
 
 sends('paragraphs with a line break at every line ending', {
-  'one\ntwo  \r\n\r\n  three\n': `${p}one<br>\ntwo</p>\n${p}three</p>\n`,
+  'one\ntwo  \r\n\r\n  three': `${p}one<br>\ntwo</p>\n${p}three</p>\n`,
 });
 
 sends('bold, italic and links', {

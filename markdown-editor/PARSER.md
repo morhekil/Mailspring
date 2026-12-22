@@ -10,7 +10,7 @@ renderEmail(document); // '<p style="margin:1em 0">Hello <strong>Ana</strong></p
 ```
 
 `parse` accepts any string. Unfinished or unsupported syntax becomes text. `renderEmail` returns the
-HTML the writer authored, or an empty string for a blank draft. The host adds its wrapper, signature
+HTML the writer authored, or an empty string for an empty draft. The host adds its wrapper, signature
 and quoted message. Both functions run in Node and in the browser, without a DOM.
 
 ## The tree
@@ -72,6 +72,10 @@ took 0.5 ms.
 output are in [tests/corpus.ts](tests/corpus.ts):
 
 - Single line endings become `<br>`. This is decision D1 in the plan.
+- Blank lines keep their space, as empty lines (`<div><br></div>`). Only the first one between two
+  blocks adds none, because the margins of the blocks already separate them. At the start and end of
+  the draft or of a quote, every blank line shows. So a draft that ends in a line ending sends an
+  empty line at the end.
 - Images and blocked links stay as typed, including any formatting in the label. The current renderer sends an image with an absolute
   address as `!` and a link.
 - Links never nest, and a link without a destination is text.
