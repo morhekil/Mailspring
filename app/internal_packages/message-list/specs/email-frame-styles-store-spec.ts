@@ -34,6 +34,26 @@ describe('EmailFrameStylesStore', () => {
 
   const PAGE = '#inbox-html-wrapper.has-background:not(.has-light-text)';
 
+  it('only refreshes open messages when a plugin changes their styles', async () => {
+    store.styles();
+    const refresh = jasmine.createSpy('refresh');
+    store.listen(refresh);
+    const add = (name: string) =>
+      AppEnv.styles.addStyleSheet('body { color: pink; }', { sourcePath: name, priority: 1 });
+
+    add('toolbar.less');
+    await Promise.resolve();
+    expect(refresh).not.toHaveBeenCalled();
+
+    const email = add('plugin/email-frame.less');
+    await Promise.resolve();
+    expect(refresh.callCount).toBe(1);
+
+    email.dispose();
+    await Promise.resolve();
+    expect(refresh.callCount).toBe(2);
+  });
+
   it('keeps theme styles and resets legacy theme filters', () => {
     const { themeStyles, renderModeStyles } = stylesFor({ adapt: false, themeIsDark: true });
 

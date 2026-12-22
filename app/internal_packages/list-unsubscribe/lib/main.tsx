@@ -1,5 +1,4 @@
 import * as React from 'react';
-import * as cheerio from 'cheerio';
 import { LRUCache } from 'lru-cache';
 import { Message, ComponentRegistry } from 'mailspring-exports';
 import { UnsubscribeHeader } from './unsubscribe-header';
@@ -85,8 +84,7 @@ function findBodyUnsubscribeLink(message: Message): string | null {
 
   // Only check the body if it has been downloaded already
   if (message.body) {
-    const dom = cheerio.load(message.body);
-    const links = _getLinks(dom);
+    const links = _getLinks(message.body);
 
     for (const link of links) {
       for (const re of regexps) {
@@ -177,24 +175,22 @@ export function deactivate() {
   ComponentRegistry.unregister(UnsubscribeHeaderContainer);
 }
 
-// Takes a parsed DOM (through cheerio) and returns links paired with contextual text
-// Good at catching cases such as:
-//    "If you would like to unsubscrbe from our emails, please click here."
-// Returns a list of links as {href, innerText} objects
-function _getLinks($): UnsubscribeAction[] {
-  const aParents = [];
-  $('a:not(blockquote a)').each((_index, aTag) => {
-    if (aTag && aTag.parent && !$(aParents).is(aTag.parent)) {
-      aParents.unshift(aTag.parent);
-    }
-  });
+// Keep the surrounding sentence for links like "To unsubscribe, click here."
+function _getLinks(body: string): UnsubscribeAction[] {
+  // An inert document keeps images and tracking pixels from loading.
+  const doc = document.implementation.createHTMLDocument('');
+  doc.body.innerHTML = body;
+  const parents = new Set<Element>();
+  for (const anchor of doc.querySelectorAll('a:not(blockquote a)')) {
+    parents.add(anchor.parentElement);
+  }
 
   const links = [];
-  $(aParents).each((_parentIndex, parent) => {
-    let link = false;
+  for (const parent of Array.from(parents).reverse()) {
+    let link: string | false = false;
     let leftoverText = '';
-    $(parent.children).each((_childIndex, child) => {
-      if ($(child).is($('a'))) {
+    for (const child of parent.childNodes) {
+      if (child instanceof Element && child.localName === 'a') {
         if (link !== false && leftoverText.length > 0) {
           links.push({
             href: link,
@@ -202,9 +198,9 @@ function _getLinks($): UnsubscribeAction[] {
           });
           leftoverText = '';
         }
-        link = $(child).attr('href');
+        link = child.getAttribute('href');
       }
-      const text = $(child).text();
+      const text = child.nodeType === Node.COMMENT_NODE ? '' : child.textContent;
       const re = /(.*[.!?](?:\s|$))/g;
       if (re.test(text)) {
         const splitup = text.split(re);
@@ -227,13 +223,13 @@ function _getLinks($): UnsubscribeAction[] {
         leftoverText += text;
       }
       leftoverText += ' ';
-    });
+    }
     if (link !== false && leftoverText.length > 0) {
       links.push({
         href: link,
         innerText: leftoverText,
       });
     }
-  });
+  }
   return links;
 }

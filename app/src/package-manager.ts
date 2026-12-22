@@ -108,12 +108,18 @@ export default class PackageManager {
       }
     }
 
-    setTimeout(() => {
-      for (const w of this.waiting) {
-        this.activatePackage(w);
+    // Leave time for input and painting when a window is already interactive.
+    const activateBatch = () => {
+      const start = performance.now();
+      while (this.waiting.length) {
+        this.activatePackage(this.waiting.shift());
+        if (performance.now() - start >= 8 && this.waiting.length) {
+          setTimeout(activateBatch, 0);
+          return;
+        }
       }
-      this.waiting = [];
-    }, 800);
+    };
+    setTimeout(activateBatch, 800);
   }
 
   activatePackage(pkg: Package) {
