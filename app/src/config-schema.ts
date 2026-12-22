@@ -232,11 +232,6 @@ export default {
               'Applies to new messages, replies and forwards. Hold Option or Alt for plain text.'
             ),
           },
-          markdownPreview: {
-            type: 'boolean',
-            default: true,
-            advanced: true,
-          },
           spellcheck: {
             type: 'boolean',
             default: true,

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Markdown editor playground</title>
+    <link rel="stylesheet" href="/editor.css" />
+    <link rel="stylesheet" href="/playground/playground.css" />
+    <script type="module" src="/playground/playground.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Markdown editor</h1>
+      <div class="controls">
+        <label
+          >Draft
+          <select id="draft"></select
+        ></label>
+        <button type="button" id="reset">Reset draft</button>
+      </div>
+      <div class="controls">
+        <label>
+          Theme
+          <select id="theme">
+            <option value="light dark">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <label>
+          Width
+          <select id="width">
+            <option value="full">Full</option>
+            <option value="narrow">Narrow</option>
+          </select>
+        </label>
+      </div>
+      <div class="controls">
+        <label><input type="checkbox" id="spellcheck" checked /> Check spelling</label>
+        <label><input type="checkbox" id="read-only" /> Read-only</label>
+        <label><input type="checkbox" id="show-inspector" checked /> Show inspector</label>
+      </div>
+    </header>
+
+    <main>
+      <section id="composer" aria-label="Message">
+        <div id="surface"><div id="editor"></div></div>
+        <div id="files" hidden>
+          <h2 id="files-title">Files received</h2>
+          <ul aria-labelledby="files-title"></ul>
+          <button type="button" id="clear-files">Clear files</button>
+        </div>
+        <footer>
+          <button type="button" id="send" class="primary">Simulate send</button>
+          <p role="status"></p>
+          <button type="button" id="restore" hidden>Restore my text</button>
+        </footer>
+      </section>
+
+      <section id="inspector" aria-label="Inspector">
+        <div role="tablist" aria-label="Inspect">
+          <button type="button" role="tab" id="tab-source" aria-controls="panel-source">
+            Source
+          </button>
+          <button type="button" role="tab" id="tab-email" aria-controls="panel-email">Email</button>
+          <button type="button" role="tab" id="tab-html" aria-controls="panel-html">
+            Email HTML
+          </button>
+          <button type="button" role="tab" id="tab-host" aria-controls="panel-host">Host</button>
+        </div>
+        <div role="tabpanel" id="panel-source" aria-labelledby="tab-source">
+          <textarea aria-label="Markdown source" readonly spellcheck="false"></textarea>
+          <p class="note" id="source-size"></p>
+        </div>
+        <div role="tabpanel" id="panel-email" aria-labelledby="tab-email">
+          <iframe
+            title="Email"
+            sandbox="allow-same-origin"
+            srcdoc="<!doctype html><link rel='stylesheet' href='/playground/viewer.css'><body></body>"
+          ></iframe>
+        </div>
+        <div role="tabpanel" id="panel-html" aria-labelledby="tab-html">
+          <textarea aria-label="Email HTML" readonly spellcheck="false"></textarea>
+        </div>
+        <div role="tabpanel" id="panel-host" aria-labelledby="tab-host">
+          <p>
+            In Mailspring, another window can save this draft while it is open here. These buttons
+            do the same.
+          </p>
+          <div class="controls">
+            <button type="button" id="echo">Send the same text again</button>
+            <button type="button" id="replace">Replace with a newer copy</button>
+          </div>
+          <h2 id="events-title">Events, newest first</h2>
+          <ol id="events" aria-labelledby="events-title"></ol>
+        </div>
+      </section>
+    </main>
+
+    <p class="note" id="build">Nothing you write leaves this page. Build {{build}}.</p>
+  </body>
+</html>

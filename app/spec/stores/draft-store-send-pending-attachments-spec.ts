@@ -1,6 +1,17 @@
-import { Actions, Message, DraftStore, AttachmentStore, DatabaseStore } from 'mailspring-exports';
+import {
+  Actions,
+  Message,
+  DraftStore,
+  AttachmentStore,
+  DatabaseStore,
+  SendDraftTask,
+  SyncbackMetadataTask,
+  TaskQueue,
+} from 'mailspring-exports';
 import { SendActionsStore } from '../../src/flux/stores/send-actions-store';
 import MessageBodyProcessor from '../../src/flux/stores/message-body-processor';
+import MailsyncBridge from '../../src/flux/mailsync-bridge';
+import { sendActions as sendAndArchiveActions } from '../../internal_packages/send-and-archive/lib/send-and-archive-extension';
 
 const flushPromises = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -12,13 +23,21 @@ describe('DraftStore._onSendDraft with attachments still being added', () => {
   let session: any;
   let addsSettled: (outcome: 'attached' | 'failed' | 'timed-out') => void;
   let performSendAction: jasmine.Spy;
+  let queueUndoOnlyTask: jasmine.Spy;
 
   beforeEach(() => {
-    draft = new Message({ headerMessageId, draft: true, body: 'Hello', files: [] });
+    draft = new Message({
+      id: 'draft-1',
+      accountId: 'account-1',
+      headerMessageId,
+      draft: true,
+      body: 'Hello',
+      files: [],
+    });
     session = {
       headerMessageId,
       prepare: () => Promise.resolve(session),
-      teardown: () => Promise.resolve(),
+      teardown: jasmine.createSpy('teardown'),
       draft: () => draft,
       applyMountedEditorValue: jasmine.createSpy('applyMountedEditorValue'),
       ensureCorrectAccount: () => Promise.resolve(),
@@ -43,7 +62,180 @@ describe('DraftStore._onSendDraft with attachments still being added', () => {
     spyOn(DatabaseStore, 'findBy').andReturn({ include: () => Promise.resolve(draft) } as any);
     spyOn(MessageBodyProcessor, 'updateCacheForMessage').andReturn(Promise.resolve());
     spyOn(DraftStore, 'trigger');
-    spyOn(Actions, 'queueUndoOnlyTask');
+    queueUndoOnlyTask = spyOn(Actions, 'queueUndoOnlyTask');
+    spyOn(TaskQueue, 'queueAndWaitForLocal').andCallFake(async (task) => {
+      Actions.queueTask(task);
+      return { ...task, modelMetadataNewVersion: 1 };
+    });
+  });
+
+  describe('with Undo Send enabled', () => {
+    let scheduled: { expiration: Date; actionKey: string }[];
+    let queueTask: jasmine.Spy;
+
+    beforeEach(() => {
+      (AttachmentStore.hasPendingAdds as jasmine.Spy).andReturn(false);
+      (AppEnv.config.get as jasmine.Spy).andReturn(5000);
+      scheduled = [];
+      session.changes.addPluginMetadata.andCallFake((pluginId, value) => {
+        draft.directlyAttachMetadata(pluginId, value);
+      });
+      session.changes.commit.andCallFake(async () => {
+        const metadata = draft.metadataForPluginId('send-later');
+        if (metadata?.expiration) {
+          scheduled.push({ expiration: metadata.expiration, actionKey: metadata.actionKey });
+        }
+      });
+      queueTask = spyOn(Actions, 'queueTask').andCallFake((task) => {
+        if (task instanceof SyncbackMetadataTask && task.value.expiration) {
+          scheduled.push({
+            expiration: new Date(task.value.expiration * 1000),
+            actionKey: task.value.actionKey,
+          });
+        }
+      });
+      spyOn(AppEnv, 'showErrorDialog');
+      spyOn(AppEnv, 'reportError');
+    });
+
+    it('leaves the draft unscheduled if preparation fails and only schedules a successful retry', async () => {
+      (DatabaseStore.findBy as jasmine.Spy).andReturn({
+        include: () => Promise.reject(new Error('Lookup failed')),
+      });
+      await DraftStore._onSendDraft(headerMessageId);
+
+      expect(scheduled).toEqual([]);
+      expect(DraftStore.isSendingDraft(headerMessageId)).toBe(false);
+      expect(DraftStore.isAwaitingAddsToSend(headerMessageId)).toBe(false);
+      expect(session.teardown).not.toHaveBeenCalled();
+      expect(performSendAction).not.toHaveBeenCalled();
+
+      (DatabaseStore.findBy as jasmine.Spy).andReturn({ include: () => Promise.resolve(draft) });
+      await DraftStore._onSendDraft(headerMessageId);
+      expect(scheduled).toHaveLength(1);
+    });
+
+    it('keeps a popout locked and open until the local schedule is acknowledged', async () => {
+      (AppEnv.isComposerWindow as jasmine.Spy).andReturn(true);
+      spyOn(AppEnv, 'close');
+      let acknowledge: (result: { modelMetadataNewVersion: number }) => void;
+      (TaskQueue.queueAndWaitForLocal as jasmine.Spy).andReturn(
+        new Promise((resolve) => (acknowledge = resolve))
+      );
+
+      const sending = DraftStore._onSendDraft(headerMessageId);
+      let released = false;
+      const preparation = DraftStore.waitForSendPreparation(headerMessageId).then(() => {
+        expect(session.teardown).toHaveBeenCalled();
+        expect(DraftStore.isAwaitingAddsToSend(headerMessageId)).toBe(false);
+        released = true;
+      });
+      await flushPromises();
+      expect(AppEnv.close).not.toHaveBeenCalled();
+      expect(session.teardown).not.toHaveBeenCalled();
+      expect(DraftStore.isAwaitingAddsToSend(headerMessageId)).toBe(true);
+      expect(Actions.queueUndoOnlyTask).not.toHaveBeenCalled();
+      expect(released).toBe(false);
+
+      acknowledge({ modelMetadataNewVersion: 1 });
+      await sending;
+      await preparation;
+      expect(AppEnv.close).toHaveBeenCalled();
+      expect(Actions.queueUndoOnlyTask).toHaveBeenCalled();
+    });
+
+    it('keeps an editable draft when the task acknowledges without finding a model', async () => {
+      (AppEnv.isComposerWindow as jasmine.Spy).andReturn(true);
+      spyOn(AppEnv, 'close');
+      (TaskQueue.queueAndWaitForLocal as jasmine.Spy).andCallFake(async () => ({
+        status: 'remote',
+      }));
+
+      await DraftStore._onSendDraft(headerMessageId);
+
+      expect(AppEnv.close).not.toHaveBeenCalled();
+      expect(session.teardown).not.toHaveBeenCalled();
+      expect(DraftStore.isSendingDraft(headerMessageId)).toBe(false);
+      expect(DraftStore.isAwaitingAddsToSend(headerMessageId)).toBe(false);
+      expect(AppEnv.showErrorDialog).toHaveBeenCalled();
+      expect(performSendAction).not.toHaveBeenCalled();
+      expect(Actions.queueUndoOnlyTask).not.toHaveBeenCalled();
+    });
+
+    it('keeps an editable draft when the bridge has no running client', async () => {
+      (AppEnv.isComposerWindow as jasmine.Spy).andReturn(true);
+      spyOn(AppEnv, 'close');
+      const bridge = new MailsyncBridge();
+      (TaskQueue.queueAndWaitForLocal as jasmine.Spy).andCallThrough();
+      queueTask.andCallFake(bridge._onQueueTask.bind(bridge));
+
+      await DraftStore._onSendDraft(headerMessageId);
+
+      expect(AppEnv.close).not.toHaveBeenCalled();
+      expect(session.teardown).not.toHaveBeenCalled();
+      expect(DraftStore.isAwaitingAddsToSend(headerMessageId)).toBe(false);
+      expect(AppEnv.showErrorDialog).toHaveBeenCalled();
+      const [refused] = queueTask.argsForCall[0];
+      expect(TaskQueue._waitingForLocal.some(({ task }) => task.id === refused.id)).toBe(false);
+    });
+
+    it('holds the full Undo Send window until preparation finishes and delivers once on expiry', async () => {
+      const start = 1800000000000;
+      const now = spyOn(Date, 'now').andReturn(start);
+      let finishCache: () => void;
+      const pendingCache = new Promise<void>((resolve) => (finishCache = resolve));
+      (MessageBodyProcessor.updateCacheForMessage as jasmine.Spy).andReturn(pendingCache);
+      const sending = DraftStore._onSendDraft(headerMessageId, { actionKey: 'send-and-archive' });
+      await flushPromises();
+      expect(MessageBodyProcessor.updateCacheForMessage).toHaveBeenCalled();
+      expect(scheduled).toEqual([]);
+
+      let expired = false;
+      const expire = async () => {
+        const schedule = scheduled[0];
+        if (expired || !schedule || Number(schedule.expiration) > Date.now()) return;
+        expired = true;
+        draft.directlyAttachMetadata('send-later', { expiration: null });
+        await DraftStore._onSendDraft(headerMessageId, { delay: 0, actionKey: schedule.actionKey });
+      };
+      now.andReturn(start + 7000);
+      await expire();
+      finishCache();
+      await sending;
+      expect(scheduled).toEqual([
+        { expiration: new Date(start + 12000), actionKey: 'send-and-archive' },
+      ]);
+      expect(performSendAction).not.toHaveBeenCalled();
+
+      // The sync engine emits each deadline once. The freshly loaded session belongs to that send.
+      DraftStore._draftSessions[headerMessageId] = session;
+      now.andReturn(start + 12000);
+      await expire();
+      expect(performSendAction.callCount).toBe(1);
+      expect(SendActionsStore.sendActionForKey).toHaveBeenCalledWith('send-and-archive');
+    });
+  });
+
+  it('keeps the send queued and reports an archive failure separately', async () => {
+    (AttachmentStore.hasPendingAdds as jasmine.Spy).andReturn(false);
+    (SendActionsStore.sendActionForKey as jasmine.Spy).andReturn(sendAndArchiveActions()[0]);
+    draft.threadId = 'thread-1';
+    const failure = new Error('Thread lookup failed');
+    spyOn(DatabaseStore, 'modelify').andReturn(Promise.reject(failure));
+    spyOn(AppEnv, 'showErrorDialog');
+    spyOn(AppEnv, 'reportError');
+    const queueTask = spyOn(Actions, 'queueTask');
+
+    await DraftStore._onSendDraft(headerMessageId, { actionKey: 'send-and-archive' });
+
+    expect(queueTask.callCount).toBe(1);
+    expect(queueTask.argsForCall[0][0] instanceof SendDraftTask).toBe(true);
+    expect(DraftStore.isSendingDraft(headerMessageId)).toBe(true);
+    expect(DraftStore._draftSessions[headerMessageId]).toBeUndefined();
+    expect(AppEnv.showErrorDialog).toHaveBeenCalledWith(
+      'The message was queued, but the conversation could not be archived.'
+    );
+    expect(AppEnv.reportError).toHaveBeenCalledWith(failure, { headerMessageId });
   });
 
   afterEach(() => {
@@ -67,12 +259,63 @@ describe('DraftStore._onSendDraft with attachments still being added', () => {
     expect(performSendAction).toHaveBeenCalledWith({ draft });
   });
 
-  it('sends at once, without entering the waiting state, when no adds are in flight', async () => {
-    (AttachmentStore.hasPendingAdds as jasmine.Spy).andReturn(false);
-    await DraftStore._onSendDraft(headerMessageId);
-    expect(AttachmentStore.waitForPendingAdds).not.toHaveBeenCalled();
-    expect((DraftStore.trigger as jasmine.Spy).callCount).toBe(1); // the one that shows the draft as sending
-    expect(performSendAction).toHaveBeenCalledWith({ draft });
+  describe('when there are no attachments to wait for', () => {
+    beforeEach(() => {
+      (AttachmentStore.hasPendingAdds as jasmine.Spy).andReturn(false);
+    });
+
+    it('publishes the editor lock immediately and the sending state after the body is ready', async () => {
+      let finishLookup: (draft: Message) => void;
+      const lookup = new Promise<Message>((resolve) => (finishLookup = resolve));
+      (DatabaseStore.findBy as jasmine.Spy).andReturn({ include: () => lookup });
+      const states: { locked: boolean; sending: boolean }[] = [];
+      (DraftStore.trigger as jasmine.Spy).andCallFake(() => {
+        const sending = DraftStore.isSendingDraft(headerMessageId);
+        states.push({
+          locked: DraftStore.isAwaitingAddsToSend(headerMessageId) || sending,
+          sending,
+        });
+      });
+
+      const sending = DraftStore._onSendDraft(headerMessageId);
+      expect(states).toEqual([{ locked: true, sending: false }]);
+      await flushPromises();
+      expect(DatabaseStore.findBy).toHaveBeenCalled();
+      expect(states).toHaveLength(1);
+      expect(AttachmentStore.waitForPendingAdds).not.toHaveBeenCalled();
+      expect(performSendAction).not.toHaveBeenCalled();
+
+      const duplicate = DraftStore._onSendDraft(headerMessageId);
+      await flushPromises();
+      expect((DatabaseStore.findBy as jasmine.Spy).callCount).toBe(1);
+
+      finishLookup(draft);
+      await Promise.all([sending, duplicate]);
+      expect(states).toEqual([
+        { locked: true, sending: false },
+        { locked: true, sending: true },
+      ]);
+      expect(performSendAction).toHaveBeenCalledWith({ draft });
+    });
+
+    it('unlocks the same session and lets Send retry when the saved draft lookup fails', async () => {
+      const error = new Error('Could not load the saved draft');
+      (DatabaseStore.findBy as jasmine.Spy).andReturn({ include: () => Promise.reject(error) });
+      spyOn(AppEnv, 'showErrorDialog');
+      spyOn(AppEnv, 'reportError');
+
+      await DraftStore._onSendDraft(headerMessageId);
+      expect(DraftStore.isSendingDraft(headerMessageId)).toBe(false);
+      expect(DraftStore.isAwaitingAddsToSend(headerMessageId)).toBe(false);
+      expect(DraftStore._draftSessions[headerMessageId]).toBe(session);
+      expect(session.teardown).not.toHaveBeenCalled();
+      expect(AppEnv.showErrorDialog).toHaveBeenCalled();
+      expect(performSendAction).not.toHaveBeenCalled();
+
+      (DatabaseStore.findBy as jasmine.Spy).andReturn({ include: () => Promise.resolve(draft) });
+      await DraftStore._onSendDraft(headerMessageId);
+      expect(performSendAction.callCount).toBe(1);
+    });
   });
 
   // The composer goes read-only and shows Send as busy while the draft is awaiting its adds.
@@ -138,16 +381,22 @@ describe('DraftStore._onSendDraft with attachments still being added', () => {
 
   it('starts the undo-send window once the adds settle', async () => {
     (AppEnv.config.get as jasmine.Spy).andReturn(5000);
-    spyOn(Date, 'now').andReturn(1000);
+    const start = 1800000000000;
+    spyOn(Date, 'now').andReturn(start);
+    const queueTask = spyOn(Actions, 'queueTask');
     const sending = DraftStore._onSendDraft(headerMessageId);
     await flushPromises();
+    expect(queueTask).not.toHaveBeenCalled();
 
-    (Date.now as jasmine.Spy).andReturn(4000);
+    (Date.now as jasmine.Spy).andReturn(start + 3000);
     addsSettled('attached');
     await sending;
-    const [pluginId, value] = session.changes.addPluginMetadata.argsForCall[0];
-    expect(pluginId).toBe('send-later');
-    expect(Number(value.expiration)).toBe(9000);
+    const [task] = queueTask.argsForCall[0];
+    expect(task.pluginId).toBe('send-later');
+    expect(task.value.expiration * 1000).toBe(start + 8000);
+    const [undo] = queueUndoOnlyTask.argsForCall[0];
+    expect(undo.value).toEqual(task.value);
+    expect(undo.undoValue).toEqual({ expiration: null, isUndoSend: true });
   });
 
   it('stays in the composer, not sending, when an add fails', async () => {

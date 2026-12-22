@@ -45,9 +45,9 @@ Section: Drafts
 class DraftStore extends MailspringStore {
   _draftSessions: { [headerMessageId: string]: DraftEditingSession } = {};
   _draftsSending: { [headerMessageId: string]: boolean } = {};
-  // Drafts whose Send is waiting for attachment adds. Kept apart from _draftsSending because the
-  // message list replaces an inline composer with the sending message once that is set.
+  // Keep the composer mounted until the draft is saved and ready to show as sending.
   _draftsAwaitingAddsToSend = new Set<string>();
+  private _sendPreparation = new Map<string, Promise<void>>();
   _pendingReplies = new Map<string, Promise<{ headerMessageId: string; draft: Message } | void>>();
   // Drafts created in this window that the sync engine hasn't reported saving yet. Until it
   // does, they are in no query result, so replying must look for them here.
@@ -118,9 +118,13 @@ class DraftStore extends MailspringStore {
     return this._draftsSending[headerMessageId] || false;
   }
 
-  // Public: Whether Send was pressed for the draft and is waiting for its attachments to land.
+  // Public: Whether Send is waiting for attachments or preparing the final draft.
   isAwaitingAddsToSend(headerMessageId: string) {
     return this._draftsAwaitingAddsToSend.has(headerMessageId);
+  }
+
+  async waitForSendPreparation(headerMessageId: string): Promise<void> {
+    await this._sendPreparation.get(headerMessageId);
   }
 
   _doneWithSession(session: DraftEditingSession) {
@@ -508,7 +512,7 @@ class DraftStore extends MailspringStore {
     id?: string;
   }) => {
     const session = this._draftSessions[headerMessageId];
-    // A Send waiting for attachments checks this once they land, and gives up.
+    // A Send still preparing checks this before handing off the draft.
     this._draftsAwaitingAddsToSend.delete(headerMessageId);
 
     // Immediately reset any pending changes so no saves occur
@@ -572,25 +576,85 @@ class DraftStore extends MailspringStore {
     if (this._draftsAwaitingAddsToSend.has(headerMessageId)) {
       return;
     }
-    if (
-      AttachmentStore.hasPendingAdds(headerMessageId) &&
-      !(await this._waitForAddsToSend(headerMessageId))
-    ) {
-      return;
+    let finishPreparation: () => void;
+    const preparation = new Promise<void>((resolve) => (finishPreparation = resolve));
+    this._sendPreparation.set(headerMessageId, preparation);
+    this._draftsAwaitingAddsToSend.add(headerMessageId);
+    this.trigger({ headerMessageId });
+    try {
+      if (AttachmentStore.hasPendingAdds(headerMessageId)) {
+        if (!(await this._waitForAddsToSend(headerMessageId))) return;
+        this.trigger({ headerMessageId });
+      }
+
+      const prepared = await this._prepareDraftForSend(headerMessageId);
+      if (!prepared || this._draftSessions[headerMessageId] !== prepared.session) {
+        delete this._draftsSending[headerMessageId];
+        return;
+      }
+      const { draft, session } = prepared;
+
+      if (delay > 0) {
+        // Arm Undo Send after the last draft save and every fallible preparation step.
+        const metadata = {
+          pluginId: 'send-later',
+          model: draft,
+          value: { expiration: new Date(Date.now() + delay), isUndoSend: true, actionKey },
+        };
+        const applied = await TaskQueue.queueAndWaitForLocal(
+          SyncbackMetadataTask.forSaving(metadata)
+        );
+        if (this._draftSessions[headerMessageId] !== session) return;
+
+        // Mailsync records a metadata version only when it finds the model and saves the change.
+        if (!(applied.modelMetadataNewVersion > 0)) {
+          throw new Error(localized('The send schedule was not saved. Please try again.'));
+        }
+        Actions.queueUndoOnlyTask(
+          SyncbackMetadataTask.forSaving({
+            ...metadata,
+            undoValue: { expiration: null, isUndoSend: true },
+          })
+        );
+      }
+
+      this._draftsSending[headerMessageId] = true;
+      this.trigger({ headerMessageId });
+
+      if (delay <= 0) {
+        // Immediately send the draft
+        await sendAction.performSendAction({ draft });
+      }
+
+      this._doneWithSession(session);
+
+      if (AppEnv.isComposerWindow()) {
+        AppEnv.close();
+      }
+    } catch (err) {
+      delete this._draftsSending[headerMessageId];
+      AppEnv.showErrorDialog(localized('Sorry, this message could not be sent. %@', err.message));
+      AppEnv.reportError(err, { headerMessageId });
+    } finally {
+      if (this._sendPreparation.get(headerMessageId) === preparation) {
+        this._sendPreparation.delete(headerMessageId);
+        if (
+          this._draftsAwaitingAddsToSend.delete(headerMessageId) &&
+          !this.isSendingDraft(headerMessageId)
+        ) {
+          this.trigger({ headerMessageId });
+        }
+      }
+      finishPreparation();
     }
+  };
 
-    this._draftsSending[headerMessageId] = true;
-
-    const sendLaterMetadataValue = delay > 0 && {
-      expiration: new Date(Date.now() + delay),
-      isUndoSend: true,
-      actionKey: actionKey,
-    };
-
+  private async _prepareDraftForSend(headerMessageId: string) {
     // get the draft session, apply any last-minute edits and get the final draft.
     // We need to call `changes.commit` here to ensure the body of the draft is
     // completely saved and the user won't see old content briefly.
     const session = await this.sessionForClientId(headerMessageId);
+    if (!session || !this._draftsAwaitingAddsToSend.has(headerMessageId)) return;
     session.applyMountedEditorValue();
 
     // Collect diagnostic context as we proceed so we can attach it to any error
@@ -607,15 +671,12 @@ class DraftStore extends MailspringStore {
     try {
       await session.ensureCorrectAccount();
     } catch (err) {
-      // Clear the sending flag, or the composer treats the draft as mid-send and
-      // ignores every later click of Send.
-      this._draftsSending[headerMessageId] = false;
-      this.trigger({ headerMessageId });
       if (!session.draft()) {
-        return this._onUnexpectedNotFoundDuringSend(headerMessageId, {
+        this._onUnexpectedNotFoundDuringSend(headerMessageId, {
           ...diagnostics,
           failedAt: 'session.draft() was null in ensureCorrectAccount',
         });
+        return;
       }
       if (session.hasSendableFromAddress()) {
         AppEnv.showErrorDialog(localized('Sorry, this message could not be sent. %@', err.message));
@@ -632,12 +693,11 @@ class DraftStore extends MailspringStore {
 
     let draft: Message = session.draft();
     if (!draft) {
-      this._draftsSending[headerMessageId] = false;
-      this.trigger({ headerMessageId });
-      return this._onUnexpectedNotFoundDuringSend(headerMessageId, {
+      this._onUnexpectedNotFoundDuringSend(headerMessageId, {
         ...diagnostics,
         failedAt: 'session.draft() returned null after ensureCorrectAccount',
       });
+      return;
     }
 
     // remove inline attachments that are no longer in the body
@@ -650,22 +710,18 @@ class DraftStore extends MailspringStore {
       session.changes.add({ files });
     }
 
-    // attach send-later metadata if a send delay is enabled
-    if (sendLaterMetadataValue) {
-      session.changes.addPluginMetadata('send-later', sendLaterMetadataValue);
-    }
-
     diagnostics.dirtyFieldsBeforeCommit = session.changes.dirtyFields();
     diagnostics.commitPromiseInFlight = !!(session.changes as any)._commitPromise;
     await session.changes.commit();
     diagnostics.dirtyFieldsAfterCommit = session.changes.dirtyFields();
-    await session.teardown();
+    if (this._draftSessions[headerMessageId] !== session) return;
 
     // ensureCorrectAccount / commit may assign this draft a new ID. To move forward
     // we need to have the final object with it's final ID.
-    draft = await DatabaseStore.findBy<Message>(Message, { headerMessageId, draft: true }).include(
-      Message.attributes.body
-    );
+    draft = await DatabaseStore.findBy<Message>(Message, {
+      headerMessageId,
+      draft: true,
+    }).include(Message.attributes.body);
     if (!draft) {
       // waitForPerformLocal() above resolves as soon as the SyncbackDraftTask's status
       // leaves 'local' — including when the sync engine cancels it — which can happen
@@ -679,44 +735,18 @@ class DraftStore extends MailspringStore {
       diagnostics.foundOnRetry = !!draft;
     }
     if (!draft) {
-      this._draftsSending[headerMessageId] = false;
-      this.trigger({ headerMessageId });
-      return this._onUnexpectedNotFoundDuringSend(headerMessageId, {
+      this._onUnexpectedNotFoundDuringSend(headerMessageId, {
         ...diagnostics,
         failedAt: 'DatabaseStore.findBy returned null after commit (and retry)',
       });
+      return;
     }
 
     // Directly update the message body cache so the user immediately sees
     // the new message text (and never old draft text or blank text) sending.
     await MessageBodyProcessor.updateCacheForMessage(draft);
-
-    // At this point the message UI enters the sending state and the composer is unmounted.
-    this.trigger({ headerMessageId });
-    this._doneWithSession(session);
-
-    // To be able to undo the send, we need to pretend that we added the send-later
-    // metadata as it's own task so that the undo action is clear. We don't actually
-    // want a separate SyncbackMetadataTask to be queued because a stray SyncbackDraftTask
-    // could overwrite the metadata value back to null.
-    if (sendLaterMetadataValue) {
-      Actions.queueUndoOnlyTask(
-        SyncbackMetadataTask.forSaving({
-          pluginId: 'send-later',
-          model: draft,
-          value: sendLaterMetadataValue,
-          undoValue: { expiration: null, isUndoSend: true },
-        })
-      );
-    } else {
-      // Immediately send the draft
-      await sendAction.performSendAction({ draft });
-    }
-
-    if (AppEnv.isComposerWindow()) {
-      AppEnv.close();
-    }
-  };
+    return { draft, session };
+  }
 
   // A file pasted or dropped just before Send may still be copying into the draft. Waiting
   // before the undo-send deadline is set keeps that window full length. While it waits the
@@ -728,20 +758,14 @@ class DraftStore extends MailspringStore {
   // otherwise reopen and send.
   async _waitForAddsToSend(headerMessageId: string) {
     const sessionBeforeWait = this._draftSessions[headerMessageId];
-    this._draftsAwaitingAddsToSend.add(headerMessageId);
-    this.trigger({ headerMessageId });
-
     const outcome = await AttachmentStore.waitForPendingAdds(headerMessageId, SendWaitForAddsMSec);
-    const notDestroyed = this._draftsAwaitingAddsToSend.delete(headerMessageId);
+    const notDestroyed = this._draftsAwaitingAddsToSend.has(headerMessageId);
     // With no session before, any session now was opened by the adds themselves.
     const sessionReplaced =
       sessionBeforeWait && this._draftSessions[headerMessageId] !== sessionBeforeWait;
     if (outcome === 'attached' && notDestroyed && !sessionReplaced) {
-      // No trigger, so the composer stays read-only through the commit: an edit made then would
-      // not be sent. The trigger that follows the commit shows the draft as sending.
       return true;
     }
-    this.trigger({ headerMessageId });
     if (outcome === 'timed-out' && notDestroyed) {
       AppEnv.showErrorDialog(
         localized('Files are still being attached to this message. Try sending again.')

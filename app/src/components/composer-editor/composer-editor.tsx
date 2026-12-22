@@ -465,22 +465,18 @@ export function handleFilePasted(
   const fileItems = Array.from(event.clipboardData.items).filter((item) => item.kind === 'file');
 
   for (const item of fileItems) {
-    const blob = item.getAsFile();
-
-    // Chromium exposes files copied in a file manager as file items backed by the real
-    // file. Attach those by path so the original filename is kept; only pasteboard-only
-    // blobs (screenshots) need a temp copy.
-    const existingPath = webUtils.getPathForFile(blob);
-    if (existingPath) {
-      onFileReceived(existingPath);
-      continue;
-    }
-
-    const filename = `Pasted File${extensionForClipboardMimeType(item.type)}`;
-    onFileReceived(writeBlobToTempFile(blob, filename));
+    onFileReceived(localPathForEditorFile(item.getAsFile(), item.type));
   }
 
   return fileItems.length > 0;
+}
+
+// Files from the file manager already have a path. Clipboard-only blobs need a temp file.
+export function localPathForEditorFile(file: File, mimeType = file.type) {
+  return (
+    webUtils.getPathForFile(file) ||
+    writeBlobToTempFile(file, `Pasted File${extensionForClipboardMimeType(mimeType)}`)
+  );
 }
 
 async function writeBlobToTempFile(blob: Blob, filename: string) {

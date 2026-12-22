@@ -423,6 +423,7 @@ class CategoryMailboxPerspective extends MailboxPerspective {
 
   categoryThreadsQuery() {
     const starredFirst = AppEnv.config.get('core.reading.showStarredConversationsFirst');
+    const overlapping = this.accountIds.length < this._categories.length;
     const query = (
       starredFirst
         ? new StarredCategoryQuery(Thread, DatabaseStore)
@@ -431,27 +432,23 @@ class CategoryMailboxPerspective extends MailboxPerspective {
       .where([Thread.attributes.categories.containsAny(this.categories().map((c) => c.id))])
       .limit(0);
 
-    if (starredFirst) {
-      query.order([
-        new StarredThreadOrder(),
-        this.isSent()
+    const isSent = this.isSent();
+    if (overlapping || starredFirst || isSent) {
+      const order = [
+        isSent
           ? Thread.attributes.lastMessageSentTimestamp.descending()
           : Thread.naturalSortOrder(),
-        Thread.attributes.id.ascending(),
-      ]);
-    } else if (this.isSent()) {
-      query.order(Thread.attributes.lastMessageSentTimestamp.descending());
+      ];
+      if (overlapping || starredFirst) order.push(Thread.attributes.id.ascending());
+      if (starredFirst) order.unshift(new StarredThreadOrder());
+      query.order(order);
     }
 
     if (!['spam', 'trash'].includes(this.categoriesSharedRole())) {
       query.where({ inAllMail: true });
     }
 
-    if (this._categories.length > 1 && this.accountIds.length < this._categories.length) {
-      // The user has multiple categories in the same account selected, which
-      // means our result set could contain multiple copies of the same threads
-      // (since we do an inner join) and we need SELECT DISTINCT. Note that this
-      // can be /much/ slower and we shouldn't do it if we know we don't need it.
+    if (overlapping) {
       query.distinct();
     }
 

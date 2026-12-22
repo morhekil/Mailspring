@@ -1,0 +1,132 @@
+/*
+ * Spacing and type follow the message viewer: the inline styles the email carries, and browser
+ * defaults where the viewer leaves them alone.
+ */
+.md-editor {
+  --md-dim: light-dark(#6e747a, #969ca3);
+  /* The viewer's #419bf9 is too faint on white for text the writer has to edit. */
+  --md-link: light-dark(#1a66c2, #419bf9);
+
+  display: flow-root;
+  position: relative;
+  font-size: 14.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.md-editor :is(p, h1, h2, h3, h4, h5, h6, pre, td, th, .md-blank) {
+  unicode-bidi: plaintext;
+}
+
+/* Chromium then lays out only the group, and repaints only the blocks, that a change is in. */
+.md-editor .md-group {
+  position: relative;
+}
+
+/* Chromium can move unchanged groups without visiting every block before paint.
+   A rule at an edge needs its margin to collapse with the next group's. */
+.md-editor .md-group:not(:only-child, :has(.md-rule:is(:first-child, :last-child))) {
+  contain: layout style;
+}
+
+.md-editor .md-group > * {
+  isolation: isolate;
+}
+
+.md-editor :is(.md-mark, .md-definition) {
+  color: var(--md-dim);
+}
+
+.md-editor .md-link {
+  color: var(--md-link);
+  text-decoration: underline;
+}
+
+/* An underline would run on under the revealed address. */
+.md-editor .md-link:has(> .md-on) {
+  text-decoration: none;
+}
+
+.md-editor strong {
+  font-weight: 600;
+}
+
+/* Only blank lines separate blocks, as in the email, so each adds the same height. */
+.md-editor :is(p, h1, h2, h3, h4, h5, h6, pre, ul, ol) {
+  margin-block: 0;
+}
+
+.md-editor h1 {
+  font-size: 2em;
+}
+
+.md-editor pre {
+  white-space: inherit;
+}
+
+.md-editor blockquote {
+  margin: 0;
+  padding-inline-start: 1em;
+  border-inline-start: 2px solid #ccc;
+}
+
+.md-editor li {
+  display: block;
+  position: relative;
+}
+
+/*
+ * A list item without text, in the corner of the real one, draws the viewer's own marker. It is a
+ * pseudo-element because the cursor would stop on a real one.
+ */
+.md-editor .md-bullet::before {
+  content: '';
+  display: list-item;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  counter-set: inherit;
+}
+
+.md-editor :is(td, th) {
+  vertical-align: middle;
+}
+
+/* The zero line height centres the text of a revealed rule on the line it draws. */
+.md-editor .md-rule {
+  height: 0;
+  margin-block: 0.5em;
+  border: 1px inset;
+  color: gray;
+  line-height: 0;
+}
+
+.md-editor .md-rule.md-on {
+  border-color: transparent;
+}
+
+/* The revealed marker hangs in the gutter but shares the text's line for arrow-key movement. */
+.md-editor .md-bullet + * > .md-prefix.md-on:first-child:not(:has(+ .md-prefix)) {
+  display: inline-flex;
+  inline-size: 0;
+  justify-content: flex-end;
+  white-space: pre;
+}
+
+.md-editor table.md-on,
+.md-editor table.md-on > :not(.md-hidden) {
+  display: block;
+}
+
+.md-editor table.md-on :is(td, th) {
+  display: inline;
+  padding: 0;
+  vertical-align: baseline;
+}
+
+.md-editor .md-hidden,
+.md-editor .md-syntax:not(.md-on),
+.md-editor .md-bullet.md-on {
+  display: none;
+}

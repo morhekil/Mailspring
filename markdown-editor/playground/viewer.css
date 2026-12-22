@@ -1,0 +1,38 @@
+/* The parts of app/static/style/email-frame.less that affect a Markdown message. */
+:root,
+body {
+  margin: 0;
+  background: transparent;
+  color: light-dark(#231f20, #e6e7e8);
+  font:
+    14.5px/1.5 Helvetica,
+    'Lucida Grande',
+    sans-serif;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+
+strong,
+b {
+  font-weight: 600;
+}
+
+a {
+  color: #419bf9;
+  word-break: break-word;
+}
+
+blockquote {
+  margin: 0;
+  padding: 0 0 0 10px;
+  border-left: 2px solid #eee;
+}
+
+pre {
+  max-width: 100%;
+}
+
+p {
+  margin: 0;
+  padding: 0;
+}

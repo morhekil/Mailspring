@@ -1,5 +1,4 @@
-import { ElectronApplication, expect, FrameLocator, Page, test } from '@playwright/test';
-import Database from 'better-sqlite3';
+import { expect, Page, test } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -10,24 +9,29 @@ import {
   openThread,
   prepareTestConfigDir,
 } from '../helpers';
+import {
+  asSent,
+  captureSends,
+  deliverFile,
+  markdownEditor,
+  paste,
+  profile,
+  QUOTE_FRAME,
+  quoteFrame,
+  seedMessageBodies,
+  sendTasks,
+  sessionSource,
+  setSource,
+  waitForPopout,
+} from '../markdown-helpers';
 
-async function waitForPopout(app: ElectronApplication, mainWindow: Page) {
-  let composer: Page;
-  await expect
-    .poll(async () => {
-      for (const page of app.windows()) {
-        if (page !== mainWindow && (await page.locator('.composer-inner-wrap').count())) {
-          composer = page;
-          return true;
-        }
-      }
-      return false;
-    })
-    .toBe(true);
-  return composer!;
-}
+const replaceMarkdownBody = (source: string, body: string): string =>
+  require('../../app/src/components/composer-editor/markdown-body').replaceMarkdownBody(
+    source,
+    body
+  );
 
-test('a fresh composer switches format and keeps exact source through keyboard preview', async () => {
+test('a fresh composer switches format and keeps the exact source', async () => {
   const { electronApp, mainWindow, configDir } = await launchApp();
   try {
     await mainWindow.locator('.item-compose').click();
@@ -35,50 +39,24 @@ test('a fresh composer switches format and keeps exact source through keyboard p
     await expect(composer.getByRole('button', { name: 'Use Markdown' })).toBeVisible();
     await composer.getByRole('button', { name: 'Use Markdown' }).press('Enter');
 
-    const source = composer.getByRole('textbox', { name: 'Markdown source' });
-    await expect(source).toBeFocused();
+    const editor = markdownEditor(composer);
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveAttribute('aria-multiline', 'true');
     await composer.getByRole('button', { name: 'Use Rich Text' }).press('Enter');
-    await expect(source).toBeHidden();
+    await expect(editor).toBeHidden();
     await composer.getByRole('button', { name: 'Use Markdown' }).press('Enter');
+    await expect(editor).toBeFocused();
 
-    const text = 'first **line**  \nsecond café\n\n    code\n';
-    await source.fill(text);
+    await composer.keyboard.type('first **line**');
+    await composer.keyboard.press('Enter');
+    await composer.keyboard.type('second café');
+    expect(await sessionSource(composer)).toBe('first **line**\nsecond café');
     await expect(composer.getByRole('button', { name: 'Use Rich Text' })).toBeHidden();
 
-    // The preview renders beside the source without a click.
-    const toggle = composer.getByRole('button', { name: 'Preview' });
-    const frame = composer.locator('iframe[title="Markdown preview"]');
-    const preview = composer.frameLocator('iframe[title="Markdown preview"]');
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    await expect(preview.locator('strong')).toHaveText('line');
-    await expect(preview.locator('pre code')).toHaveText('code\n');
-    await expect(source).toBeFocused();
-
-    // Keyboard order is source, toggle, preview; the toggle hides and shows the pane.
-    await source.press('Tab');
-    await expect(toggle).toBeFocused();
-    await toggle.press('Enter');
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    await expect(frame).toHaveCount(0);
-    await expect(source).toBeVisible();
-    await toggle.press('Space');
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    await expect(preview.locator('strong')).toHaveText('line');
-    await toggle.press('Tab');
-    await expect(frame).not.toBeFocused();
-    await expect(toggle).not.toBeFocused();
-
-    // A mouse click on the toggle leaves the cursor in the source.
-    await source.focus();
-    await source.press('Meta+ArrowUp');
-    await toggle.click();
-    await expect(frame).toHaveCount(0);
-    await expect(source).toBeFocused();
-    await composer.keyboard.type('>');
-    await toggle.click();
-    await expect(preview.locator('blockquote strong')).toHaveText('line');
-    await source.press('Backspace');
-    await expect(source).toHaveValue(text);
+    const text = 'first **line**  \nsecond\tcafé\n\n\n\n    code\n';
+    await setSource(composer, text);
+    expect(await sessionSource(composer)).toBe(text);
+    await expect(editor.locator('strong')).toContainText('line');
   } finally {
     await closeComposerWindows(electronApp);
     await closeApp(electronApp, configDir);
@@ -102,7 +80,8 @@ test('the Markdown default applies to new mail and replies, with Option for plai
 
     await mainWindow.locator('.item-compose').click();
     const newMail = (await findComposer(electronApp))!;
-    await expect(newMail.getByRole('textbox', { name: 'Markdown source' })).toHaveValue('');
+    await expect(markdownEditor(newMail)).toBeVisible();
+    expect(await sessionSource(newMail)).toBe('');
     await closeComposerWindows(electronApp);
 
     await mainWindow.locator('.item-compose').click({ modifiers: ['Alt'] });
@@ -112,49 +91,39 @@ test('the Markdown default applies to new mail and replies, with Option for plai
 
     await openThread(mainWindow, 0);
     await mainWindow.keyboard.press('r');
-    const source = mainWindow.getByRole('textbox', { name: 'Markdown source' });
-    await expect(source).toHaveValue('');
+    const editor = markdownEditor(mainWindow);
+    await expect(editor).toBeVisible();
     await mainWindow.locator('.composer-participant-field.to-field').click();
     await mainWindow.keyboard.press('Tab');
-    expect(await source.evaluate((el) => document.activeElement === el)).toBe(true);
-    const text = 'The **reply**.  \n\n';
-    await source.fill(text);
-    const preview = mainWindow.frameLocator('iframe[title="Markdown preview"]');
-    await expect(preview.locator('strong')).toHaveText('reply');
-    await expect(preview.locator('blockquote.gmail_quote')).toHaveCount(1);
-    await expect(preview.locator('blockquote.gmail_quote')).toContainText('synthetic message');
+    await expect(editor).toBeFocused();
+    await mainWindow.keyboard.type('The **reply**.');
+    const quote = quoteFrame(mainWindow).locator('blockquote.gmail_quote');
+    await expect(quote).toHaveCount(1);
+    await expect(quote).toContainText('synthetic message');
 
-    // Typing patches the preview document in place: the quote is not parsed again.
-    await preview.locator('blockquote.gmail_quote').evaluate((quote) => {
-      (quote as any).keptAcrossTyping = true;
-      (quote.ownerDocument as any).keptAcrossTyping = true;
+    // Typing patches around the quote frame: the quote is not parsed again.
+    await quote.evaluate((element) => {
+      (element as any).keptAcrossTyping = true;
+      (element.ownerDocument as any).keptAcrossTyping = true;
     });
-    await source.pressSequentially('More *text*.');
-    await expect(preview.locator('em')).toHaveText('text');
+    await mainWindow.keyboard.type(' More *text*.');
+    await expect(editor.locator('em')).toContainText('text');
     expect(
-      await preview
-        .locator('blockquote.gmail_quote')
-        .evaluate((quote: any) => quote.keptAcrossTyping && quote.ownerDocument.keptAcrossTyping)
+      await quote.evaluate(
+        (element: any) => element.keptAcrossTyping && element.ownerDocument.keptAcrossTyping
+      )
     ).toBe(true);
-    const typed = await source.inputValue();
-
-    // Hiding the preview is remembered for the next composer.
-    await mainWindow.getByRole('button', { name: 'Preview' }).press('Enter');
-    await expect(mainWindow.locator('iframe[title="Markdown preview"]')).toHaveCount(0);
+    const typed = 'The **reply**. More *text*.';
+    expect(await sessionSource(mainWindow)).toBe(typed);
 
     await mainWindow.evaluate(() =>
       (window as any).AppEnv.config.set('core.composing.markdown', false)
     );
     await mainWindow.locator('.show-popout').click();
     const popped = await waitForPopout(electronApp, mainWindow);
-    await expect(popped.getByRole('textbox', { name: 'Markdown source' })).toHaveValue(typed);
-    const poppedToggle = popped.getByRole('button', { name: 'Preview' });
-    await expect(poppedToggle).toHaveAttribute('aria-pressed', 'false');
-    await expect(popped.locator('iframe[title="Markdown preview"]')).toHaveCount(0);
-    await poppedToggle.press('Enter');
-    await expect(
-      popped.frameLocator('iframe[title="Markdown preview"]').locator('.gmail_quote')
-    ).toHaveCount(1);
+    await expect(markdownEditor(popped)).toBeVisible();
+    expect(await sessionSource(popped)).toBe(typed);
+    await expect(quoteFrame(popped).locator('.gmail_quote')).toHaveCount(1);
   } finally {
     await closeComposerWindows(electronApp);
     await closeApp(electronApp, configDir);
@@ -196,11 +165,10 @@ test('changing From keeps the source and applies the new account signature', asy
     const composer = await waitForPopout(electronApp, mainWindow);
     const from = composer.locator('.from-field > .button-dropdown');
     await expect(from.locator('.only-item')).toContainText('account1@example.test');
-    const source = composer.getByRole('textbox', { name: 'Markdown source' });
     const text = '**From change**\n\n    café\n';
-    await source.fill(text);
-    const preview = composer.frameLocator('iframe[title="Markdown preview"]');
-    await expect(preview.locator('signature i')).toHaveText('Signature one');
+    await setSource(composer, text);
+    const frame = quoteFrame(composer);
+    await expect(frame.locator('signature i')).toHaveText('Signature one');
 
     await expect(composer.locator('.signature-button-dropdown .only-item')).toBeVisible();
     await from.locator('.only-item').click();
@@ -209,10 +177,10 @@ test('changing From keeps the source and applies the new account signature', asy
       .getByText(/account2@example\.test/)
       .click();
     await expect(from.locator('.only-item')).toContainText('account2@example.test');
-    await expect(source).toHaveValue(text);
-    await expect(preview.locator('signature')).toHaveCount(1);
-    await expect(preview.locator('signature b')).toHaveText('Signature two');
-    await expect(preview.locator('strong')).toHaveText('From change');
+    await expect(frame.locator('signature')).toHaveCount(1);
+    await expect(frame.locator('signature b')).toHaveText('Signature two');
+    await expect(markdownEditor(composer).locator('strong')).toContainText('From change');
+    expect(await sessionSource(composer)).toBe(text);
 
     const draft = await composer.evaluate(async () => {
       const app = window as any;
@@ -257,139 +225,93 @@ test('a forwarded message keeps its formatted quote and replacement signature ac
     });
     await openThread(mainWindow, 0);
     await mainWindow.keyboard.press('f');
-    const source = mainWindow.getByRole('textbox', { name: 'Markdown source' });
-    await expect(source).toHaveValue('');
+    const editor = markdownEditor(mainWindow);
+    await expect(editor).toBeVisible();
     const text = 'I am **forwarding**. [Reference](https://example.test/gmail_quote)  \n';
-    await source.fill(text);
-    const toggle = mainWindow.getByRole('button', { name: 'Preview' });
-    const preview = mainWindow.frameLocator('iframe[title="Markdown preview"]');
-    await expect(preview.locator('signature b')).toHaveText('First name');
-    await expect(preview.locator('div.gmail_quote p').first()).toContainText('synthetic message');
+    await setSource(mainWindow, text);
+    const frame = quoteFrame(mainWindow);
+    await expect(frame.locator('signature b')).toHaveText('First name');
+    await expect(frame.locator('div.gmail_quote p').first()).toContainText('synthetic message');
 
     await mainWindow.locator('.signature-button-dropdown .only-item').click();
     await mainWindow.getByText('Second signature', { exact: true }).click();
-    await expect(source).toHaveValue(text);
-    await expect(preview.locator('signature')).toHaveCount(1);
-    await expect(preview.locator('signature a')).toHaveText('Second name');
-    await expect(preview.getByRole('link', { name: 'Reference' })).toBeVisible();
-
-    // Links in the preview do not open: a click leaves the document in place.
-    await preview.locator('#authored').evaluate((authored) => {
-      (authored.ownerDocument as any).keptAcrossClick = true;
-    });
-    await preview.getByRole('link', { name: 'Reference' }).click();
-    await mainWindow.waitForTimeout(500);
-    await expect(preview.getByRole('link', { name: 'Reference' })).toBeVisible();
-    expect(
-      await preview.locator('#authored').evaluate((el: any) => el.ownerDocument.keptAcrossClick)
-    ).toBe(true);
-
-    // Tab passes from the source to the toggle and then beyond the preview and its links.
-    await source.focus();
-    await source.press('Tab');
-    await expect(toggle).toBeFocused();
-    await toggle.press('Tab');
-    expect(
-      await mainWindow.evaluate(() => {
-        const active = document.activeElement;
-        return active.tagName !== 'IFRAME' && !active.closest('.composer-editor-markdown');
-      })
-    ).toBe(true);
-    await expect(preview.locator('div.gmail_quote')).toHaveCount(1);
+    await expect(frame.locator('signature')).toHaveCount(1);
+    await expect(frame.locator('signature a')).toHaveText('Second name');
+    expect(await sessionSource(mainWindow)).toBe(text);
 
     await mainWindow.locator('.show-popout').click();
     const popped = await waitForPopout(electronApp, mainWindow);
-    await expect(popped.getByRole('textbox', { name: 'Markdown source' })).toHaveValue(text);
-    const poppedPreview = popped.frameLocator('iframe[title="Markdown preview"]');
-    await expect(poppedPreview.locator('signature')).toContainText('Second name');
-    await expect(poppedPreview.locator('.gmail_quote')).toContainText('Forwarded Message');
+    await expect(markdownEditor(popped)).toBeVisible();
+    expect(await sessionSource(popped)).toBe(text);
+    await expect(quoteFrame(popped).locator('signature')).toContainText('Second name');
+    await expect(quoteFrame(popped).locator('.gmail_quote')).toContainText('Forwarded Message');
   } finally {
     await closeComposerWindows(electronApp);
     await closeApp(electronApp, configDir);
   }
 });
 
-test('Send commits the final Markdown keystroke with pasted and dropped attachments', async () => {
+test('Send commits the final keystroke once, with pasted and dropped attachments', async () => {
   const { electronApp, mainWindow, configDir } = await launchApp();
   try {
     const droppedFile = path.join(configDir, 'drop-note.txt');
     fs.writeFileSync(droppedFile, 'Dropped attachment fixture');
-    await mainWindow.evaluate((filePath) => {
-      const app = window as any;
-      const { Actions, AttachmentStore, DatabaseStore, Message } = app.$m;
-      app.AppEnv.config.set('core.composing.markdown', true);
-      app.AppEnv.config.set('core.sending.undoSend', 0);
-
-      // The synthetic mailbox has no running sync worker. Feed the queued local
-      // saves back into just the draft lookup used by Send, then capture its task.
-      const saved = new Map();
-      app.markdownSendTasks = [];
-      Actions.queueTask.listen((task) => {
-        if (task.constructor.name === 'SyncbackDraftTask') {
-          saved.set(task.headerMessageId, task.draft.toJSON());
-        }
-        if (task.constructor.name === 'SendDraftTask') {
-          app.markdownSendTasks.push({
-            saved: saved.get(task.headerMessageId),
-            sent: task.toJSON(),
-          });
-        }
-      });
-      const findBy = DatabaseStore.findBy.bind(DatabaseStore);
-      DatabaseStore.findBy = (model, condition) => {
-        const row = condition?.draft && saved.get(condition.headerMessageId);
-        if (model === Message && row) {
-          return { include: async () => new Message({}).fromJSON(row) };
-        }
-        return findBy(model, condition);
-      };
-
-      const addNow = AttachmentStore._addAttachmentNow.bind(AttachmentStore);
-      AttachmentStore._addAttachmentNow = async (options) => {
-        if (options.filePath === filePath) {
-          await new Promise<void>((resolve) => {
-            app.finishDroppedAttachment = resolve;
-          });
-        }
-        return addNow(options);
-      };
-    }, droppedFile);
+    await mainWindow.evaluate(() =>
+      (window as any).AppEnv.config.set('core.composing.markdown', true)
+    );
+    await captureSends(mainWindow, droppedFile);
 
     await openThread(mainWindow, 0);
     await mainWindow.keyboard.press('r');
-    const source = mainWindow.getByRole('textbox', { name: 'Markdown source' });
-    await source.fill('The **final** ');
-    await source.evaluate((textarea) => {
-      const data = new DataTransfer();
-      data.items.add(
+    const editor = markdownEditor(mainWindow);
+    await expect(editor).toBeVisible();
+    await setSource(mainWindow, 'The **final** ');
+    // A clipboard blob without a path, as for a screenshot.
+    await editor.evaluate((element) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(
         new File(['Pasted attachment fixture'], 'paste-note.txt', { type: 'text/plain' })
       );
-      textarea.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+      element.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+      );
     });
     await expect(mainWindow.locator('.attachments-area')).toContainText('Pasted File');
-    await expect(source).toHaveValue('The **final** ');
+    expect(await sessionSource(mainWindow)).toBe('The **final** ');
 
-    await source.evaluate((textarea, filePath) => {
+    await editor.evaluate((element, filePath) => {
       const transfer = new DataTransfer();
       transfer.setData('text/mailspring-file-url', `file://${filePath}`);
-      textarea.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true }));
+      transfer.setData('text/plain', 'drop-note.txt');
+      element.dispatchEvent(
+        new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true })
+      );
     }, droppedFile);
-    await mainWindow.waitForFunction(() => Boolean((window as any).finishDroppedAttachment));
+    await mainWindow.waitForFunction(() => Boolean((window as any).releaseAttachment));
 
-    await source.press('End');
-    await source.press('x');
-    await source.press('Meta+Enter');
-    await expect(source).toHaveJSProperty('readOnly', true);
-    expect(await mainWindow.evaluate(() => (window as any).markdownSendTasks)).toEqual([]);
-    await mainWindow.evaluate(() => (window as any).finishDroppedAttachment());
+    await editor.press('Meta+ArrowDown');
+    await editor.press('x');
+    // Back to the end of the bold word, which shows its Markdown.
+    await editor.press('ArrowLeft');
+    await editor.press('ArrowLeft');
+    await expect(editor.getByText('**').first()).toBeVisible();
+    await editor.press('Meta+Enter');
 
-    const sentTasks = () => mainWindow.evaluate(() => (window as any).markdownSendTasks);
-    await expect.poll(sentTasks).toHaveLength(1);
-    const [{ saved, sent }] = await sentTasks();
-    expect(saved.body).toContain('<p style="margin:1em 0">The <strong>final</strong> x</p>');
-    expect(
-      sent.draft.body.match(/<p style="margin:1em 0">The <strong>final<\/strong> x<\/p>/g)
-    ).toHaveLength(1);
+    // While Send waits for the attachment, nothing changes and no Markdown shows.
+    await expect(editor).toHaveAttribute('contenteditable', 'false');
+    await mainWindow.keyboard.type('late');
+    await paste(editor, { 'text/plain': 'late' });
+    expect(await sessionSource(mainWindow)).toBe('The **final** x');
+    await expect(editor.getByText('**').first()).toBeHidden();
+    expect(sendTasks(configDir)).toEqual([]);
+    await mainWindow.evaluate(() => (window as any).releaseAttachment());
+
+    await expect.poll(() => sendTasks(configDir)).toHaveLength(1);
+    const [{ saved, sent }] = sendTasks(configDir);
+    expect(sent.draft.body).toBe(
+      await asSent(mainWindow, replaceMarkdownBody('The **final** x', saved.body))
+    );
+    expect(sent.draft.body.match(/<strong>final<\/strong> x/g)).toHaveLength(1);
     expect(sent.draft.body).toContain('synthetic message');
     expect(sent.draft.files.map((file) => file.filename)).toEqual(['Pasted File', 'drop-note.txt']);
     expect(JSON.stringify(sent)).not.toContain('**final**');
@@ -400,60 +322,140 @@ test('Send commits the final Markdown keystroke with pasted and dropped attachme
   }
 });
 
-test('a sent Markdown message keeps the spacing of its preview in the message viewer', async () => {
-  const { replaceMarkdownBody } = require('../../app/src/components/composer-editor/markdown-body');
-  const source =
-    'First paragraph\n\nSecond paragraph\n\n# One\n\n## Two\n\n### Three\n\n- item\n  - nested\n\n' +
-    '1. ordered\n\n> quoted\n>\n> again\n\n```\nfenced\n```\n\n    indented\n\n' +
-    '| a | b |\n| - | - |\n| c | d |\n\nLast paragraph';
-  const dir = prepareTestConfigDir();
-  const db = new Database(path.join(dir, 'edgehill.db'), { fileMustExist: true });
-  const bodyColumn = (db.pragma('table_info(MessageBody)') as any[])[1].name;
-  db.prepare(`UPDATE MessageBody SET ${bodyColumn} = ?`).run(replaceMarkdownBody(source, ''));
-  db.close();
+// Words that each occur once, so that both renderings can be measured word by word.
+const paritySource = [
+  'Alpha paragraph',
+  '',
+  'Bravo one',
+  'Charlie two',
+  '',
+  '',
+  '',
+  '',
+  '',
+  'Delta after',
+  '',
+  '# Echo',
+  'Foxtrot below',
+  '',
+  '## Golf',
+  '### Hotel',
+  '#### India',
+  '##### Juliett',
+  '###### Kilo',
+  '',
+  '- Lima',
+  '  - Mike',
+  '- Nectar',
+  '',
+  '1. Oscar',
+  '1. Papa',
+  '',
+  '> Quebec',
+  '> > Romeo',
+  '',
+  '```',
+  'Sierra',
+  '```',
+  '',
+  '    Tango',
+  '',
+  '| Uniform | Victor |',
+  '| :- | -: |',
+  '| Whiskey | Xray |',
+  '',
+  'Yankee **Zulu** *Amber* ~~Basil~~ `Cedar` [Dahlia](https://example.test) \\*Elm\\*',
+  '',
+  'Fennel',
+  '===',
+  '',
+  '---',
+  '',
+  'Ginger <br> tail',
+].join('\n');
 
-  // In ems, because the viewer and the preview have different base font sizes.
-  const spacing = (frame: FrameLocator, scope: string) =>
-    frame
-      .locator(`${scope} .mailspring-markdown-body`)
-      .first()
-      .evaluate((body) =>
-        Array.from(body.querySelectorAll('p, h1, h2, h3, ul, ol, blockquote, pre, table')).map(
-          (el) => {
-            const style = getComputedStyle(el);
-            const em = (value: string) =>
-              (parseFloat(value) / parseFloat(style.fontSize)).toFixed(2);
-            return [
-              el.tagName,
-              em(style.marginTop),
-              em(style.marginBottom),
-              em(style.marginLeft),
-              style.borderLeftWidth,
-              style.whiteSpace,
-            ].join(' ');
-          }
-        )
-      );
+const words = paritySource.match(/\b[A-Z][a-z]+\b/g)!;
 
+/** Where each word is drawn, relative to the first, and how it looks. */
+function measure(element: Element, words: string[]) {
+  const origin = element.getBoundingClientRect();
+  const found: Record<string, any> = {};
+  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let first: DOMRect;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (const match of node.textContent.matchAll(/\b[A-Z][a-z]+\b/g)) {
+      const range = element.ownerDocument.createRange();
+      range.setStart(node, match.index);
+      range.setEnd(node, match.index + match[0].length);
+      const rect = range.getBoundingClientRect();
+      if (!words.includes(match[0]) || !rect.width) continue;
+      first = first || rect;
+      const style = getComputedStyle(node.parentElement);
+      const decorations = [];
+      for (let box = node.parentElement; box && box !== element; box = box.parentElement) {
+        const line = getComputedStyle(box).textDecorationLine;
+        if (line !== 'none') decorations.push(line);
+      }
+      const quote = node.parentElement.closest('blockquote');
+      found[match[0]] = {
+        left: Math.round(rect.left - origin.left),
+        top: Math.round(rect.top - first.top),
+        font: `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.lineHeight}`,
+        family: style.fontFamily,
+        decoration: decorations.join(' '),
+        quoteBorder: quote
+          ? `${getComputedStyle(quote).borderLeftWidth} ${getComputedStyle(quote).borderLeftColor}`
+          : '',
+      };
+    }
+  }
+  return found;
+}
+
+test('the editor draws a sent message as the message viewer does', async ({}, testInfo) => {
+  const dir = profile(() => {});
+  seedMessageBodies(dir, replaceMarkdownBody(paritySource, ''));
   const { electronApp, mainWindow, configDir } = await launchApp(dir);
   try {
-    await mainWindow.evaluate(() => AppEnv.config.set('core.composing.markdown', true));
     await openThread(mainWindow, 0);
     const viewer = mainWindow.locator('#message-list iframe').first().contentFrame();
-    const paragraphs = viewer.locator('.mailspring-markdown-body > p');
-    await expect(paragraphs).toHaveCount(3);
-    const gap = await paragraphs.nth(1).evaluate((second) => {
-      const first = second.previousElementSibling;
-      return second.getBoundingClientRect().top - first.getBoundingClientRect().bottom;
-    });
-    expect(gap).toBeGreaterThan(10);
-    const sent = await spacing(viewer, '#inbox-html-wrapper');
+    const sentBody = viewer.locator('.mailspring-markdown-body').first();
+    await expect(sentBody).toContainText('tail');
+    const sent = await sentBody.evaluate(measure, words);
+    const sentWords = (await sentBody.innerText()).split(/\s+/).filter(Boolean);
+    await sentBody.screenshot({ path: testInfo.outputPath('viewer.png') });
 
     await mainWindow.keyboard.press('r');
-    await mainWindow.getByRole('textbox', { name: 'Markdown source' }).fill(source);
-    const preview = mainWindow.frameLocator('iframe[title="Markdown preview"]');
-    await expect(preview.locator('#authored table')).toHaveCount(1);
-    expect(sent).toEqual(await spacing(preview, '#authored'));
+    const editor = markdownEditor(mainWindow);
+    await expect(editor).toBeVisible();
+    await setSource(mainWindow, paritySource);
+    await mainWindow.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await editor.screenshot({ path: testInfo.outputPath('editor.png') });
+    const drawn = await editor.evaluate(measure, words);
+
+    // Markdown stays hidden: the editor shows the same words as the mail.
+    expect((await editor.innerText()).split(/\s+/).filter(Boolean)).toEqual(sentWords);
+
+    expect(Object.keys(sent).sort()).toEqual([...words].sort());
+    const differences = [];
+    const indent = drawn[words[0]].left - sent[words[0]].left;
+    for (const word of words) {
+      const [mail, shown] = [sent[word], drawn[word] || {}];
+      for (const key of ['font', 'family', 'decoration', 'quoteBorder']) {
+        if (shown[key] !== mail[key]) {
+          differences.push(`${word} ${key}: viewer ${mail[key]}, editor ${shown[key]}`);
+        }
+      }
+      for (const key of ['left', 'top']) {
+        const offset = key === 'left' ? indent : 0;
+        if (!(Math.abs(shown[key] - offset - mail[key]) <= 2)) {
+          differences.push(`${word} ${key}: viewer ${mail[key]}, editor ${shown[key] - offset}`);
+        }
+      }
+    }
+    expect(differences).toEqual([]);
+    expect(await editor.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await expect(mainWindow.locator(QUOTE_FRAME)).toBeVisible();
   } finally {
     await closeComposerWindows(electronApp);
     await closeApp(electronApp, configDir);

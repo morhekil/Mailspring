@@ -451,7 +451,14 @@ export default class ModelQuery<T extends Model | Model[]> {
     const table = returningAttribute.tableNameForJoinAgainst(this._klass);
     const wheres = subselectMatchers.map((c) => c.whereSQL(this._klass)).filter((c) => !!c);
 
-    let innerSQL = `SELECT \`id\` FROM \`${table}\` WHERE ${wheres.join(
+    const distinct = this._distinct ? ' DISTINCT' : '';
+    // Sort columns copy the model's values onto each membership. Project them with the ID
+    // so SQLite can reuse them for sorting while deduplicating before the page limit.
+    const columns = this._distinct
+      ? [...new Set([...this._orders.map((sort) => sort.attr.tableColumn), 'id'])]
+      : ['id'];
+    const projection = columns.map((column) => `\`${column}\``).join(', ');
+    let innerSQL = `SELECT${distinct} ${projection} FROM \`${table}\` WHERE ${wheres.join(
       ' AND '
     )} ${order} ${limit}`;
     innerSQL = innerSQL.replace(new RegExp(`\`${this._klass.name}\``, 'g'), `\`${table}\``);
@@ -459,7 +466,7 @@ export default class ModelQuery<T extends Model | Model[]> {
       new RegExp(`\`${returningMatcher.joinTableRef()}\``, 'g'),
       `\`${table}\``
     );
-    return innerSQL;
+    return columns.length > 1 ? `SELECT \`id\` FROM (${innerSQL})` : innerSQL;
   }
 
   _whereClause(firstCondition?: string) {

@@ -1,10 +1,17 @@
-import { test, expect, Page } from '@playwright/test';
-import Database from 'better-sqlite3';
-import path from 'path';
-import { closeApp, launchApp, openThread, prepareTestConfigDir } from '../helpers';
+import { expect, Page, test } from '@playwright/test';
+import { closeApp, launchApp, openThread } from '../helpers';
+import {
+  markdownEditor,
+  profile,
+  QUOTE_FRAME,
+  quoteFrame,
+  seedMessageBodies,
+  sessionSource,
+  setSource,
+} from '../markdown-helpers';
 
-// Typing in the Markdown source must stay cheap when the draft carries a long quoted
-// message: this reply quotes ~200 KB of HTML and already holds a few KB of Markdown.
+// Typing Markdown must stay cheap when the draft carries a long quoted message: this reply
+// quotes ~200 KB of HTML and already holds a few KB of Markdown.
 const quotedParagraph =
   '<p>Lorem ipsum <b>dolor</b> sit amet, <a href="https://example.com/a">consectetur</a> ' +
   'adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.</p>' +
@@ -12,30 +19,52 @@ const quotedParagraph =
 const quotedBody = quotedParagraph.repeat(800);
 const existingSource =
   '## Notes\n\n- one **bold** item with `code`\n- [a link](https://example.com)\n\n'.repeat(50);
+// 60 characters, the same as the recorded packaged baseline.
+const typed = 'Thanks for sending an **update**. Please see `notes` below. ';
 
-async function measureTyping(page: Page, text: string) {
-  await page.evaluate(() => {
+async function replyWithLongQuote() {
+  const dir = profile(() => {});
+  seedMessageBodies(dir, quotedBody);
+  const app = await launchApp(dir);
+  // Rendering the 200 KB message can outlast openThread's own wait on a cold start.
+  await expect(() => openThread(app.mainWindow, 0)).toPass({ timeout: 30_000 });
+  await app.mainWindow.keyboard.press('r');
+  await expect(markdownEditor(app.mainWindow)).toBeVisible();
+  await setSource(app.mainWindow, existingSource);
+  await markdownEditor(app.mainWindow).press('Meta+ArrowDown');
+  await expect(quoteFrame(app.mainWindow).locator('table')).toHaveCount(800);
+  return app;
+}
+
+/** Records the cost of each keystroke, and whether every quoted node survived it. */
+async function startMeasuring(page: Page) {
+  await page.evaluate((selector) => {
     const w = window as any;
-    w.__typing = { frame: [], sync: [], preview: [], longTasks: [] };
+    w.__typing = { sync: [], frame: [], longTasks: [], quoteChanges: [], checked: 0 };
+    const frame = () => document.querySelector(selector) as HTMLIFrameElement;
+    const quoted = () => Array.from(frame().contentDocument.body.querySelectorAll('*'));
+    const nodes = quoted();
+    w.__typing.nodes = nodes.length;
     let inputStart = 0;
-    let keyStart = 0;
-    window.addEventListener('keydown', () => (keyStart = performance.now()), true);
-    // Fires once the update that patched the authored HTML, layout read included, returns.
-    const frame = document.querySelector('iframe[title="Markdown preview"]') as HTMLIFrameElement;
-    new MutationObserver(() => w.__typing.preview.push(performance.now() - keyStart)).observe(
-      frame.contentDocument.querySelector('#authored'),
-      { childList: true }
+    // The editor applies each keystroke in its `beforeinput` listener, between these two.
+    window.addEventListener('beforeinput', () => (inputStart = performance.now()), true);
+    window.addEventListener('beforeinput', () =>
+      w.__typing.sync.push(performance.now() - inputStart)
     );
-    window.addEventListener('input', () => (inputStart = performance.now()), true);
-    // React's delegated handler and its synchronous re-render run between the two phases.
-    window.addEventListener('input', () => w.__typing.sync.push(performance.now() - inputStart));
     window.addEventListener(
       'keydown',
       () => {
         const start = performance.now();
         requestAnimationFrame(() => {
           const channel = new MessageChannel();
-          channel.port1.onmessage = () => w.__typing.frame.push(performance.now() - start);
+          channel.port1.onmessage = () => {
+            w.__typing.frame.push(performance.now() - start);
+            const now = quoted();
+            w.__typing.checked++;
+            if (now.length !== nodes.length || now.some((node, i) => node !== nodes[i])) {
+              w.__typing.quoteChanges.push(w.__typing.checked);
+            }
+          };
           channel.port2.postMessage(0);
         });
       },
@@ -44,71 +73,49 @@ async function measureTyping(page: Page, text: string) {
     new PerformanceObserver((list) =>
       w.__typing.longTasks.push(...list.getEntries().map((entry) => entry.duration))
     ).observe({ type: 'longtask' });
-  });
-  await page.keyboard.type(text, { delay: 40 });
-  await page.waitForTimeout(500);
-  const result = await page.evaluate(() => (window as any).__typing);
-  const summary = (values: number[]) => {
-    const sorted = [...values].sort((a, b) => a - b);
-    const at = (q: number) =>
-      +sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))].toFixed(1);
-    return { n: sorted.length, p50: at(0.5), p95: at(0.95), max: at(1) };
-  };
-  return {
-    sync: summary(result.sync),
-    frame: summary(result.frame),
-    preview: summary(result.preview),
-    longTasks: result.longTasks.length,
-  };
+  }, QUOTE_FRAME);
+}
+
+function summary(values: number[]) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = (q: number) =>
+    +sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))].toFixed(1);
+  return { n: sorted.length, p50: at(0.5), p95: at(0.95), max: at(1) };
 }
 
 test('typing Markdown in a reply with a long quote stays responsive', async () => {
-  const dir = prepareTestConfigDir();
-  const db = new Database(path.join(dir, 'edgehill.db'));
-  const bodyColumn = (db.pragma('table_info(MessageBody)') as any[])[1].name;
-  db.prepare(`UPDATE MessageBody SET ${bodyColumn} = ?`).run(quotedBody);
-  db.close();
-
-  const { electronApp, mainWindow, configDir } = await launchApp(dir);
+  const { electronApp, mainWindow, configDir } = await replyWithLongQuote();
   try {
-    await mainWindow.evaluate(() => AppEnv.config.set('core.composing.markdown', true));
-    // Rendering the 200 KB message can outlast openThread's own wait on a cold start.
-    await expect(() => openThread(mainWindow, 0)).toPass({ timeout: 30_000 });
-    await mainWindow.keyboard.press('r');
-    const source = mainWindow.getByRole('textbox', { name: 'Markdown source' });
-    await source.fill(existingSource);
-    await source.press('Meta+ArrowDown');
-    const preview = mainWindow.frameLocator('iframe[title="Markdown preview"]');
-    await expect(preview.locator('#generated table')).toHaveCount(800);
-    await preview
-      .locator('#generated table')
-      .first()
-      .evaluate((table) => {
-        (table as any).keptAcrossTyping = true;
-      });
-
-    const stats = await measureTyping(
-      mainWindow,
-      'Thanks for the **update**, see `notes` below. '.repeat(3)
+    await startMeasuring(mainWindow);
+    await mainWindow.keyboard.type(typed, { delay: 40 });
+    await mainWindow.waitForTimeout(500);
+    const { sync, frame, longTasks, quoteChanges, checked, nodes } = await mainWindow.evaluate(
+      () => (window as any).__typing
     );
+    const stats = { sync: summary(sync), frame: summary(frame), longTasks };
     console.log('markdown typing', JSON.stringify(stats));
 
-    await expect(source).toHaveValue(/see `notes` below\. $/);
-    // The preview shows what was typed, scrolled to it, without re-creating the quote.
-    await expect(preview.locator('#authored p').last()).toHaveText(/see notes below\.$/);
-    await expect(preview.locator('#authored p').last()).toBeInViewport();
-    expect(
-      await preview
-        .locator('#generated table')
-        .first()
-        .evaluate((table: any) => table.keptAcrossTyping)
-    ).toBe(true);
-    // Measured p95: ~3 ms sync, ~10 ms to the next frame, ~13 ms until the preview is patched.
-    // Work that scales with the quote costs tens of ms per key; the ceilings leave room for a
-    // slower or loaded machine.
+    expect(await sessionSource(mainWindow)).toBe(existingSource + typed);
+    expect(nodes).toBeGreaterThan(5_000);
+    expect(checked).toBeGreaterThanOrEqual(typed.length);
+    expect(quoteChanges).toEqual([]);
+    expect(stats.sync.n).toBe(typed.length);
     expect(stats.sync.p95).toBeLessThan(16);
     expect(stats.frame.p95).toBeLessThan(50);
-    expect(stats.preview.p95).toBeLessThan(50);
+    expect(Math.max(0, ...longTasks)).toBeLessThanOrEqual(100);
+  } finally {
+    await closeApp(electronApp, configDir);
+  }
+});
+
+test('the text being typed stays in view above a long quote', async () => {
+  const { electronApp, mainWindow, configDir } = await replyWithLongQuote();
+  try {
+    await mainWindow.keyboard.press('Enter');
+    await mainWindow.keyboard.press('Enter');
+    await mainWindow.keyboard.type('Last words.');
+    const lastLine = markdownEditor(mainWindow).getByText('Last words.');
+    await expect(lastLine).toBeInViewport({ ratio: 1 });
   } finally {
     await closeApp(electronApp, configDir);
   }

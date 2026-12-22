@@ -183,6 +183,23 @@ describe('MailboxPerspective', function mailboxPerspective() {
       expect(ids(MailboxPerspective.forCategory(sent), 1)).toEqual(['sent-new']);
     });
 
+    it('fills date-ordered pages with distinct conversations across overlapping categories', () => {
+      AppEnv.config.set('core.reading.showStarredConversationsFirst', false);
+      const folders = MailboxPerspective.forCategories([inbox, inbox2, custom]);
+      expect(ids(folders, 3)).toEqual(['new', 'unified', 'star-a']);
+      expect(ids(folders, 2, 3)).toEqual(['star-z', 'star-old']);
+      expect(ids(folders, 2, 5)).toEqual([]);
+    });
+
+    it('fills sent-ordered pages with distinct conversations across overlapping sent categories', () => {
+      AppEnv.config.set('core.reading.showStarredConversationsFirst', false);
+      const sentLabel = new Label({ id: custom.id, accountId: custom.accountId, role: 'sent' });
+      const folders = MailboxPerspective.forCategories([sent, sentLabel]);
+      expect(ids(folders, 3)).toEqual(['sent-new', 'star-old', 'star-a']);
+      expect(ids(folders, 2, 3)).toEqual(['star-z', 'new']);
+      expect(ids(folders, 2, 5)).toEqual([]);
+    });
+
     it('selects older starred rows before recent unstarred rows within a limited folder query', () => {
       AppEnv.config.set('core.reading.showStarredConversationsFirst', true);
       expect(ids(MailboxPerspective.forCategory(inbox), 1)).toEqual(['star-a']);

@@ -19,6 +19,7 @@ import { DestroyDraftTask } from '../tasks/destroy-draft-task';
 import { Composer as ComposerExtensionRegistry } from '../../registries/extension-registry';
 import QuotedHTMLTransformer from '../../services/quoted-html-transformer';
 import { SyncbackDraftTask } from '../tasks/syncback-draft-task';
+import { splitMarkdownBody } from '../../components/composer-editor/markdown-body';
 
 export type MessageWithEditorState = Message & { bodyEditorState: any };
 
@@ -52,9 +53,10 @@ let DraftStore = null;
 function hotwireDraftBodyState(draft: any, session: DraftEditingSession): MessageWithEditorState {
   // Populate the bodyEditorState and override the draft properties
   // so that they're kept in sync with minimal recomputation.
-  session.markdownSource = draft.plaintext
-    ? null
-    : loadMarkdownDraft(session.headerMessageId, draft.body);
+  session.receiveMarkdownSource(
+    draft.plaintext ? null : loadMarkdownDraft(session.headerMessageId, draft.body),
+    draft.body
+  );
   let _bodyHTMLValue = draft.body;
   let _bodyEditorValue = null;
 
@@ -207,6 +209,7 @@ export class DraftEditingSession extends MailspringStore {
   headerMessageId: string;
   markdownSource: string | null = null;
   private _markdownChanged = false;
+  private _savedMarkdown: { source: string; authored: string } | null = null;
   changes = new DraftChangeSet({
     onAddChanges: (changes) => this.changeSetApplyChanges(changes),
     onCommit: () => this.changeSetCommit(), // for specs
@@ -548,7 +551,7 @@ export class DraftEditingSession extends MailspringStore {
         ? null
         : loadMarkdownDraft(this.headerMessageId, this._draft.body);
       if (source !== this.markdownSource) {
-        this.markdownSource = source;
+        this.receiveMarkdownSource(source, this._draft.body);
         if (!changed) this._draft = fastCloneDraft(this._draft);
         changed = true;
       }
@@ -559,7 +562,17 @@ export class DraftEditingSession extends MailspringStore {
     }
   };
 
+  receiveMarkdownSource(source: string | null, body: string) {
+    this.markdownSource = source;
+    this._savedMarkdown = source === null ? null : { source, authored: splitMarkdownBody(body)[0] };
+  }
+
+  // An earlier renderer may have written the saved HTML. Undoing every edit restores it, so the
+  // resulting `draft().body` can differ from `body`.
   setMarkdownSource(source: string | null, body: string) {
+    if (source !== null && source === this._savedMarkdown?.source) {
+      body = this._savedMarkdown.authored + splitMarkdownBody(body)[1];
+    }
     this.changes.add({ body, plaintext: false, markdownSource: source });
   }
 
