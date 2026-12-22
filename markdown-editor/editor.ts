@@ -144,6 +144,13 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   const releases = ['pointerup', 'pointercancel', 'contextmenu'];
   for (const type of releases) window.addEventListener(type, release);
 
+  // Only Select All starts on the editor itself. The browser would leave out hidden text at the ends.
+  root.addEventListener('selectstart', (event) => {
+    if (event.target !== root) return;
+    event.preventDefault();
+    select({ anchor: 0, head: current.to });
+  });
+
   function select(next: Selection) {
     selection = next;
     reveal();

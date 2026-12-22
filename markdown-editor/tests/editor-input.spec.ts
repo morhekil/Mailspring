@@ -6,6 +6,7 @@ import {
   mod,
   mountEditor,
   select,
+  selectRange,
   source,
 } from './editor-helpers.ts';
 
@@ -149,3 +150,17 @@ test('undo selects the hidden syntax that was selected before', async ({ page })
   await page.keyboard.type('y');
   expect(await source(page)).toBe('y');
 });
+
+for (const how of ['the keyboard', 'a menu'])
+  test(`Select All from ${how} takes hidden syntax at both ends`, async ({ page }) => {
+    for (const draft of ['- one\n\n**two**', '> one\n\n---', '# a\n\n[b](https://a.test)']) {
+      await mountEditor(page, draft);
+      await selectRange(page, draft.indexOf('\n\n'));
+      if (how === 'a menu') await page.evaluate(() => document.execCommand('selectAll'));
+      else await page.keyboard.press(`${mod}+a`);
+      await page.keyboard.type('x');
+      expect(await source(page)).toBe('x');
+      await page.keyboard.press(`${mod}+z`);
+      expect(await source(page)).toBe(draft);
+    }
+  });
