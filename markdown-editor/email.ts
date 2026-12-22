@@ -28,6 +28,8 @@ export function renderEmail(document: MarkdownDocument): string {
         const margin = headingMargin[node.level];
         return `<h${node.level} style="margin:${margin} 0">${content(node.children)}</h${node.level}>\n`;
       }
+      case 'rule':
+        return '<hr>\n';
       case 'strong':
         return `<strong>${content(node.children)}</strong>`;
       case 'emphasis':

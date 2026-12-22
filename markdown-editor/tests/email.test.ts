@@ -58,3 +58,5 @@ sends('headings with their own spacing', {
     '<h3 style="margin:1em 0">c</h3>\n<h4 style="margin:1.33em 0">d</h4>\n' +
     '<h5 style="margin:1.67em 0">e</h5>\n<h6 style="margin:2.33em 0"><em>f</em></h6>\n',
 });
+
+sends('horizontal rules', { 'a\n***\nb': `${p}a</p>\n<hr>\n${p}b</p>\n` });

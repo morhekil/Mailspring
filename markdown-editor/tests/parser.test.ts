@@ -163,3 +163,10 @@ parses('reads headings of six levels', {
     'paragraph["#hashtag" softBreak"\\n" "####### seven" softBreak"\\n" escape[<\\\\> "#"] " no"]',
   'a\n# b': 'paragraph["a"] newline"\\n" heading(level=1)[<# > "b"]',
 });
+
+parses('reads horizontal rules', {
+  'a\n\n---\n ** * ** \n_ _ _\nb\n***':
+    'paragraph["a"] newline"\\n" blank"\\n" rule[<--->] newline"\\n" indent" " rule[<** * ** >] ' +
+    'newline"\\n" rule[<_ _ _>] newline"\\n" paragraph["b"] newline"\\n" rule[<***>]',
+  '--\n\n_ _ a': 'paragraph["--"] newline"\\n" blank"\\n" paragraph["_ _ a"]',
+});

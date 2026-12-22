@@ -21,6 +21,7 @@ export interface Block {
 
 const lineEnding = /\r\n?|\n|$/g;
 const headingMarker = /#{1,6}(?=[ \t\r\n]|$)/y;
+const rule = /([*_-])(?:[ \t]*\1){2,}[ \t]*(?=[\r\n]|$)/y;
 
 /**
  * Splits the source into blocks, line by line. Structural characters become `leaves` as they are
@@ -63,7 +64,7 @@ export class BlockParser {
       this.take('blank', this.lineEnd);
       return;
     }
-    if (!this.startHeading()) this.addParagraphLine();
+    if (!this.startHeading() && !this.startRule()) this.addParagraphLine();
     this.take('newline', this.lineEnd);
   }
 
@@ -90,6 +91,15 @@ export class BlockParser {
     this.takeSegment(heading, isClosed ? contentEnd : textEnd);
     this.take(isClosed ? 'marker' : 'space', this.lineTo);
     heading.to = this.lineTo;
+    return true;
+  }
+
+  private startRule(): boolean {
+    if (!this.match(rule)) return false;
+    this.paragraph = null;
+    const block = this.open('rule');
+    this.take('marker', this.lineTo);
+    block.to = this.lineTo;
     return true;
   }
 
