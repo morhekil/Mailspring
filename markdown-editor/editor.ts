@@ -162,6 +162,28 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     shownAt = selectedNodes();
   }
 
+  /** Scrolls as little as it takes. The browser only does this for selections that it makes. */
+  function scrollToCursor() {
+    for (let box: HTMLElement | null = root; (box = box.parentElement); ) {
+      const cursor = cursorRect();
+      const isPage = box === document.documentElement;
+      const { top, bottom } = isPage
+        ? { top: 0, bottom: innerHeight }
+        : box.getBoundingClientRect();
+      if (cursor.top < top) box.scrollTop -= Math.ceil(top - cursor.top);
+      else if (cursor.bottom > bottom) box.scrollTop += Math.ceil(cursor.bottom - bottom);
+    }
+  }
+
+  function cursorRect(): DOMRect {
+    const [, , node, offset] = selectedNodes();
+    const range = document.createRange();
+    range.setStart(node!, offset);
+    // An empty line has no text to measure, only the `br` that the cursor stands in front of.
+    const line = node!.childNodes[offset] as HTMLElement | undefined;
+    return range.getClientRects()[0] ?? (line ?? root).getBoundingClientRect();
+  }
+
   /** Applies an edit as an undo step. `input` lets a run of typing become a single step. */
   function apply(edit: Edit | null, input = '') {
     if (!edit || (edit.from === edit.to && !edit.text)) return;
@@ -174,6 +196,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     current = parse(source.slice(0, from) + text + source.slice(to));
     view.render(layout(current));
     select(next);
+    scrollToCursor();
     options.onChange(current);
   }
 
@@ -339,6 +362,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     focusEnd() {
       root.focus();
       select(cursorAt(current.to));
+      scrollToCursor();
     },
     setReadOnly(value) {
       readOnly = value;
