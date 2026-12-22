@@ -51,6 +51,9 @@ const selectedNodes = () => {
 const isBesideTable = (node: Node, offset: number) =>
   [offset - 1, offset].some((i) => node.childNodes[i]?.nodeName === 'TABLE');
 
+/** The elements that hold inline syntax next to the text it belongs to. */
+const inlineElements = 'strong, em, s, code, span';
+
 export interface EditorOptions {
   source: string;
   /** The accessible name of the text box. */
@@ -146,7 +149,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
       head: view.offsetAt(focusNode!, focusOffset),
     };
     if (isSelectAll()) return select({ anchor: 0, head: current.to });
-    if (!isHeld && isBesideTable(focusNode!, focusOffset)) leaveTableEdge(last);
+    if (!held && isBesideTable(focusNode!, focusOffset)) leaveTableEdge(last);
     else reveal();
   }
 
@@ -184,16 +187,17 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
 
   /** What was revealed before the first of several clicks. */
   let beforeClicks = revealState();
-  let isHeld = false;
+  /** What the mouse button went down on, until it is released. */
+  let held: Node | null = null;
 
-  const reveal = () => view.reveal(isHeld ? beforeClicks : revealState());
+  const reveal = () => view.reveal(held ? beforeClicks : revealState());
 
   // A marker that appears moves the text after it. So nothing changes while the button is down,
   // and a second or third click finds the text where the first one did.
   root.addEventListener('mousedown', (event) => {
     if (event.button) return;
     if (event.detail === 1) beforeClicks = revealState();
-    isHeld = true;
+    held = event.target as Node;
     const hasMoved = reveal();
     if (event.shiftKey || event.detail < 2 || (event.detail === 2 && !hasMoved)) return;
     // The browser has already chosen the clicked node, from the text as it was before this moved it.
@@ -217,12 +221,37 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   }
 
   function release() {
-    if (!isHeld) return;
-    isHeld = false;
+    if (!held) return;
     readSelection();
-    const [, , focusNode, focusOffset] = shownAt;
-    if (focusNode && isBesideTable(focusNode, focusOffset)) leaveTableEdge(shownAt);
-    else reveal();
+    const clicked = held;
+    held = null;
+    const [anchorNode, , focusNode, focusOffset] = shownAt;
+    if (!root.contains(anchorNode) || !root.contains(focusNode)) return void reveal();
+    if (isBesideTable(focusNode!, focusOffset)) return leaveTableEdge(shownAt);
+    const isCursor = selection.anchor === selection.head;
+    const anchor = outsideSyntax(selection.anchor, anchorNode!, isCursor ? clicked : focusNode!);
+    const head = outsideSyntax(selection.head, focusNode!, isCursor ? clicked : anchorNode!);
+    // Selecting it again would move the cursor from the end of a wrapped line to the next one.
+    if (anchor === selection.anchor && head === selection.head) reveal();
+    else select({ anchor, head });
+  }
+
+  /**
+   * The mouse cannot reach hidden syntax, so a selection that covers a label would stop in front of
+   * its closing marker. This leaves the inline elements around `node` if only hidden syntax is
+   * between the offset and their edge, but not the ones that `other` is in too.
+   */
+  function outsideSyntax(offset: number, node: Node, other: Node): number {
+    let element = node.parentElement!;
+    while (element.matches(inlineElements) && !element.contains(other)) {
+      const from = view.offsetAt(element, 0);
+      const to = view.offsetAt(element, element.childNodes.length);
+      if (view.isHidden(offset, to)) offset = to;
+      else if (view.isHidden(from, offset)) offset = from;
+      else break;
+      element = element.parentElement!;
+    }
+    return offset;
   }
   const releases = ['pointerup', 'pointercancel', 'contextmenu'];
   for (const type of releases) window.addEventListener(type, release);
