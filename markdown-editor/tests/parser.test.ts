@@ -249,3 +249,18 @@ parses('makes a list loose when a blank line separates its content', {
     'listItem(number=2)[listMarker"-" indent" " codeBlock(fenced=true)[<```\\n> newline"\\n" indent"  " <```>]] ' +
     'newline"\\n" listItem(number=3)[listMarker"-"]] newline"\\n" blank"\\n" indent"  " paragraph["b"]',
 });
+
+parses('reads indented code outside paragraphs', {
+  '    a *b*\n\n      \n\t  c\n\n\nd':
+    'indent"    " codeBlock(fenced=false)["a *b*" newline"\\n" newline"\\n" indent"    " "  " newline"\\n" ' +
+    'indent"\\t" "  c"] newline"\\n" blank"\\n" blank"\\n" paragraph["d"]',
+  'a\n    b\n# c\n    d\n \n':
+    'paragraph["a" softBreak"\\n" indent"    " "b"] newline"\\n" heading(level=1)[<# > "c"] newline"\\n" ' +
+    'indent"    " codeBlock(fenced=false)["d"] newline"\\n" blank" \\n"',
+  '>\t\ta\n>\n>     b':
+    'blockquote[quoteMarker">" indent"\\t" codeBlock(fenced=false)["\\t"="  " "a" newline"\\n" quoteMarker">" ' +
+    'newline"\\n" quoteMarker">" indent"     " "b"]]',
+  '-      a\nb':
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent"     " ' +
+    'codeBlock(fenced=false)[" a"]]] newline"\\n" paragraph["b"]',
+});

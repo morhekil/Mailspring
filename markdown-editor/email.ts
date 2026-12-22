@@ -45,13 +45,13 @@ export function renderEmail(document: MarkdownDocument): string {
     return html;
   };
 
-  const code = ({ info, children }: MarkdownElement & { kind: 'codeBlock' }): string => {
+  const code = ({ info, fenced, children }: MarkdownElement & { kind: 'codeBlock' }): string => {
     const [language] = info.split(/\s/);
     const name = language && ` class="language-${escapeHtml(language)}"`;
     const text = children
       .map((node) => ('children' in node || node.kind !== 'newline' ? content([node]) : '\n'))
       .join('');
-    return `<pre style="margin:1em 0;white-space:pre-wrap"><code${name}>${text}</code></pre>\n`;
+    return `<pre style="margin:1em 0;white-space:pre-wrap"><code${name}>${fenced ? text : `${text}\n`}</code></pre>\n`;
   };
 
   const element = (node: MarkdownElement): string => {

@@ -81,3 +81,7 @@ sends('lists that number, nest and space their items', {
   '- a\n  # b\n  c':
     '<ul style="margin:1em 0">\n<li>a\n<h1 style="margin:.67em 0">b</h1>\nc</li>\n</ul>\n',
 });
+
+sends('indented code', {
+  '    <a>\n\n     b\n\nc': `<pre style="margin:1em 0;white-space:pre-wrap"><code>&lt;a&gt;\n\n b\n</code></pre>\n${p}c</p>\n`,
+});

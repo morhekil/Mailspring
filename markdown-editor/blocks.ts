@@ -46,6 +46,12 @@ interface Fence {
   indent: number;
 }
 
+interface IndentedCode {
+  block: Block;
+  /** Blank lines that belong to the code only if more code follows them. */
+  blanks: { leafIndex: number; codeLeaves: MarkdownLeaf[] }[];
+}
+
 /**
  * Splits the source into blocks, line by line. Structural characters become `leaves` as they are
  * consumed. The text of a block stays in its `segments` until every block is known.
@@ -62,6 +68,7 @@ export class BlockParser {
   private blankAbove = Infinity;
   private paragraph: Block | null = null;
   private fence: Fence | null = null;
+  private indentedCode: IndentedCode | null = null;
 
   /** The current line's text ends at `lineTo`, and its line ending at `lineEnd`. */
   private lineTo = 0;
@@ -95,14 +102,17 @@ export class BlockParser {
 
   private parseLine() {
     this.continueContainers();
-    if (this.fence && this.continued === this.containers.length) {
-      return this.continueFence(this.fence);
+    if (this.continued === this.containers.length) {
+      if (this.fence) return this.continueFence(this.fence);
+      if (this.indentedCode && this.continueIndentedCode(this.indentedCode)) return;
     }
 
+    let start = this.cursor();
     let indent = this.skipSpace();
     let startsContainer = false;
     while (indent < codeIndent && (this.startQuote() || this.startListItem(indent))) {
       startsContainer = true;
+      start = this.cursor();
       indent = this.skipSpace();
     }
 
@@ -116,6 +126,9 @@ export class BlockParser {
         this.blankAbove = this.innermostQuote();
         return;
       }
+    } else if (indent >= codeIndent && !this.paragraph) {
+      this.restore(start);
+      return this.startIndentedCode();
     } else if (indent < codeIndent && this.startFence(indent)) {
       return;
     } else if (indent >= codeIndent || !(this.startHeading() || this.startRule())) {
@@ -166,6 +179,7 @@ export class BlockParser {
     this.containers.length = this.continued;
     this.paragraph = null;
     this.fence = null;
+    this.indentedCode = null;
   }
 
   private startQuote(): boolean {
@@ -301,18 +315,58 @@ export class BlockParser {
     }
     this.restore(start);
     this.skipSpace(indent);
-    this.takeCodeLine();
+    this.takeCodeText();
+    this.take('newline', this.lineEnd);
     this.extend([block, ...this.containers]);
   }
 
-  private takeCodeLine() {
+  private startIndentedCode() {
+    this.skipSpace(codeIndent);
+    const block = this.open('codeBlock', { fenced: false, info: '' });
+    this.indentedCode = { block, blanks: [] };
+    this.takeIndentedLine(block);
+  }
+
+  private continueIndentedCode({ block, blanks }: IndentedCode): boolean {
+    const start = this.cursor();
+    const indent = this.skipSpace();
+    const isBlank = this.position === this.lineTo;
+    this.restore(start);
+    if (!isBlank && indent < codeIndent) return false;
+
+    this.skipSpace(codeIndent);
+    if (isBlank) {
+      const leafIndex = this.leaves.length;
+      const from = this.taken;
+      this.takeCodeText();
+      this.take('newline', this.lineEnd);
+      const codeLeaves = this.leaves.splice(leafIndex);
+      this.leaves.push({ kind: 'blank', from, to: this.lineEnd });
+      blanks.push({ leafIndex, codeLeaves });
+      this.blankAbove = this.innermostQuote();
+      return true;
+    }
+    for (const { leafIndex, codeLeaves } of blanks.splice(0).reverse()) {
+      this.leaves.splice(leafIndex, 1, ...codeLeaves);
+    }
+    this.takeIndentedLine(block);
+    return true;
+  }
+
+  private takeIndentedLine(block: Block) {
+    this.takeCodeText();
+    this.extend([block, ...this.containers]);
+    this.take('newline', this.lineEnd);
+    this.blankAbove = Infinity;
+  }
+
+  private takeCodeText() {
     this.take('indent');
     if (this.tabRest) {
       this.take('text', this.position + 1);
       this.leaves[this.leaves.length - 1].value = ' '.repeat(this.tabRest);
     }
     this.take('text', this.lineTo);
-    this.take('newline', this.lineEnd);
   }
 
   private open(kind: Block['kind'], attributes?: Block['attributes']): Block {
