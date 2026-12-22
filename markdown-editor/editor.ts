@@ -317,7 +317,11 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
 
   /** Applies an edit as an undo step. `input` lets a run of typing become a single step. */
   function apply(edit: Edit | null, input = '') {
-    if (!edit || (edit.from === edit.to && !edit.text)) return;
+    if (!edit) return;
+    if (edit.from === edit.to && !edit.text) {
+      select(edit.selection);
+      return scrollToCursor();
+    }
     history.record(current.source, edit, selection, input);
     change(edit);
   }

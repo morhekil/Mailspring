@@ -52,32 +52,44 @@ export const lineBreak: Command = (document, selection) => {
 };
 
 /**
- * Removes a blank quoted line. Otherwise deletes backwards from the start of a line's text, where the
- * browser would stop at the hidden syntax in front. Takes the line out of its innermost quote, or removes the marker if it starts a
+ * Deletes backwards from the start of a line's text, where the browser would stop at the hidden
+ * syntax in front. Takes the line out of its innermost quote, or removes the marker if it starts a
  * list item or indented code. Otherwise joins it to the line above, or removes a blank line above.
+ *
+ * On a blank quoted line it removes the line. A blank line that alone keeps text out of the quote
+ * above stays until the text is joined to that quote.
  */
 export const backspace: Command = (document, { head }) => {
   const { source } = document;
   const start = lineStart(source, head);
-  const leaves = linePrefix(document, start);
-  const marker = leaves.findLast(({ kind }) => kind !== 'indent');
   const end = lineEnd(source, head);
+  const leaves = linePrefix(document, start);
+  const textStart = leaves.at(-1)?.to ?? start;
   const blank = quotedLine(document, end);
-  if (blank?.isEmpty) {
-    if (blank.quote.from >= start) return leaveQuote(source, blank, end);
-    return insert(endAbove(source, start), end, '');
-  }
-  if (!leaves.length || leaves.at(-1)!.to !== head) return null;
+  if (blank?.isEmpty && blank.quote.from >= start) return leaveQuote(source, blank, end);
+  if ((blank?.isEmpty || head === start) && isSeparator(document, start))
+    return insert(endAbove(source, start), endAbove(source, start), '');
+  if (blank?.isEmpty) return insert(endAbove(source, start), end, '');
+  if (head !== textStart) return null;
 
   const path = pathTo(document, head);
   if (path.some((node) => node.kind === 'codeBlock' && !node.fenced && node.from === head))
     return insert(Math.max(leaves.at(-1)!.from, head - codeIndent), head, '');
   const quoted = quotedLine(document, head);
   if (quoted && !quoted.isInCode) return leaveQuote(source, quoted, head);
-  if (marker?.kind === 'listMarker') return insert(marker.from, head, '');
+  const marker = leaves.findLast(({ kind }) => kind !== 'indent');
+  if (marker?.kind === 'listMarker') {
+    const before = source.slice(start, marker.from);
+    return continuesQuote(document, start, before + source.slice(head, end))
+      ? insert(start, head, afterBlankLine(source, start, before))
+      : insert(marker.from, head, '');
+  }
 
   const above = lineAbove(source, start);
-  if (/[^\s>]/.test(source.slice(above, start))) return insert(endAbove(source, start), head, '');
+  if (isSeparator(document, above)) return insert(endAbove(source, above), head, '');
+  const isAboveQuoted = linePrefix(document, above).some(({ kind }) => kind === 'quoteMarker');
+  if (!leaves.length && !(isAboveQuoted && isBelowBlank(document, start))) return null;
+  if (!isBelowBlank(document, start)) return insert(endAbove(source, start), head, '');
   const cursor = head - start + above;
   return { from: above, to: start, text: '', selection: { anchor: cursor, head: cursor } };
 };
@@ -405,6 +417,35 @@ function isBlank(document: MarkdownDocument, start: number): boolean {
 
 const isBelowBlank = (document: MarkdownDocument, start: number) =>
   start > 0 && isBlank(document, lineAbove(document.source, start));
+
+/** Whether a blank line is all that keeps the line below it out of a quote above. */
+function isSeparator(document: MarkdownDocument, start: number): boolean {
+  const { source } = document;
+  const end = lineEnd(source, start);
+  const below = end + lineEnding(source, end).length;
+  return (
+    isBlank(document, start) &&
+    continuesQuote(document, start, source.slice(below, lineEnd(source, below)))
+  );
+}
+
+/**
+ * Whether a line would belong to a deeper quote if it stood at `start`. Markdown continues a quoted
+ * paragraph with a line that lacks its markers, unless the line starts another block.
+ */
+function continuesQuote(document: MarkdownDocument, start: number, line: string): boolean {
+  if (start === 0 || !line.trim() || isBelowBlank(document, start)) return false;
+  const above = elementsAt(document, endAbove(document.source, start) - 1);
+  if (!above.some(({ kind }) => kind === 'paragraph')) return false;
+  // Only the depth of the paragraph matters, so there is no need to parse the draft again.
+  const paragraph = `${'> '.repeat(quotesIn(above))}text\n`;
+  const depthBelow = (before: string) =>
+    quotesIn(elementsAt(parse(before + line), before.length + line.length - 1));
+  return depthBelow(paragraph) > depthBelow('');
+}
+
+const quotesIn = (path: MarkdownElement[]) =>
+  path.filter(({ kind }) => kind === 'blockquote').length;
 
 /** Moves the line's text, which starts at `textStart`, out of its innermost quote. */
 function leaveQuote(source: string, { start, quote }: QuotedLine, textStart: number): Edit {

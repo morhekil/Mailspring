@@ -7,7 +7,10 @@ export interface Selection {
   head: number;
 }
 
-/** Replaces `[from, to)` with `text`. The selection is where the edit leaves it. */
+/**
+ * Replaces `[from, to)` with `text`. The selection is where the edit leaves it. Without a range and
+ * text, the edit only moves the cursor.
+ */
 export interface Edit extends Range {
   text: string;
   selection: Selection;

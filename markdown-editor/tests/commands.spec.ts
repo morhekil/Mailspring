@@ -174,6 +174,38 @@ test('Backspace removes an empty quoted line once something else happened after 
   expect(await marked(page)).toBe('> one|');
 });
 
+test('Backspace joins text to the quote it left instead of moving it back in', async ({ page }) => {
+  await start(page, '> > one|\n> > two');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Enter');
+  expect(await marked(page)).toBe('> > one\n>\n|\n> > two');
+  await select(page, '> > one\n>\n\n> > |two');
+  for (const expected of [
+    '> > one\n>\n\n> |two',
+    '> > one\n>\n\n|two',
+    '> > one\n>\n|two',
+    '> > one|two',
+  ]) {
+    await page.keyboard.press('Backspace');
+    expect(await marked(page)).toBe(expected);
+  }
+  await expectFaithful(page);
+});
+
+for (const [draft, result] of [
+  ['> one\n|\ntwo', '> one|\n\ntwo'],
+  ['> > one\n> |\n> two', '> > one|\n> \n> two'],
+])
+  test(`Backspace only moves the cursor in ${JSON.stringify(draft)}`, async ({ page }) => {
+    await start(page, draft);
+    await page.keyboard.press('Backspace');
+    expect(await marked(page)).toBe(result);
+    expect(await changes(page)).toBe(0);
+    await page.keyboard.type('x');
+    expect(await marked(page)).toBe(result.replace('|', 'x|'));
+    await page.keyboard.press(`${mod}+z`);
+    expect(await marked(page)).toBe(result);
+  });
+
 test('Backspace removes a blank quoted line that Up reached', async ({ page }) => {
   await start(page, '> > one\n> > \n> > |two');
   await page.keyboard.press('ArrowUp');
