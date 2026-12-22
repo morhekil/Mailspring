@@ -63,7 +63,25 @@ test('a list item that is partly covered, or continues on another line, is copie
   assert.equal(copied('- one\n  ^two|'), 'two');
   assert.equal(copied('- one^\n|- two'), '\n');
   assert.equal(copied('^text|\n\n- one'), 'text');
-  assert.equal(copied('# ^Title|'), 'Title');
+  assert.equal(copied('> ^text|'), 'text');
+});
+
+test('a heading whose text is covered brings its markers', () => {
+  assert.equal(copied('a\n\n## ^Title|\n\nb'), '## Title');
+  assert.equal(copied('## ^Title\n\nb|'), '## Title\n\nb');
+  assert.equal(copied('^a\n\n## Title| ##'), 'a\n\n## Title ##');
+  assert.equal(copied('^Title|\n===\n\nb'), 'Title\n===');
+  assert.equal(copied('^a\n\nTitle|\n==='), 'a\n\nTitle\n===');
+  assert.equal(copied('## **^One** two\n\nb|'), '## **One** two\n\nb');
+  assert.equal(copied('> ## ^Title|'), '## Title');
+});
+
+test('part of a heading is copied exactly', () => {
+  assert.equal(copied('## ^One| two'), 'One');
+  assert.equal(copied('## One ^two\n\nb|'), 'two\n\nb');
+  assert.equal(copied('^a\n\n## One| two'), 'a\n\n## One');
+  assert.equal(copied('## **O^ne** two\n\nb|'), 'ne** two\n\nb');
+  assert.equal(copied('^One|\ntwo\n---'), 'One');
 });
 
 test('syntax without text is copied exactly', () => {

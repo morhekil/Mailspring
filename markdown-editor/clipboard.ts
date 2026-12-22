@@ -4,22 +4,31 @@ import type { Range } from './reveal.ts';
 /**
  * The source that copying, cutting or dragging a selection puts on the clipboard. Readers cannot
  * select syntax that is hidden or drawn as a bullet, so a selection that covers all the text of an
- * inline element or of a list item's line brings the syntax along. Any other selection is exact.
+ * inline element, a heading or a list item's line brings the syntax along. Any other selection is
+ * exact.
  */
 export function copiedRange(document: MarkdownDocument, selected: Range): Range {
-  return withListMarker(document, withInlineSyntax(document, selected));
+  return withListMarker(document, withSyntax(document, selected));
 }
 
-const inlineKinds = new Set(['strong', 'emphasis', 'strikethrough', 'code', 'link', 'escape']);
+const wrappingKinds = new Set([
+  'strong',
+  'emphasis',
+  'strikethrough',
+  'code',
+  'link',
+  'escape',
+  'heading',
+]);
 
 /**
- * Adds the syntax of each inline element whose text the range covers. Inner elements come first,
- * so that `**[label](url)**` grows by the link and then the bold.
+ * Adds the syntax of each inline element and heading whose text the range covers. Inner elements
+ * come first, so that `**[label](url)**` grows by the link and then the bold.
  */
-export function withInlineSyntax(node: MarkdownDocument | MarkdownNode, range: Range): Range {
+function withSyntax(node: MarkdownDocument | MarkdownNode, range: Range): Range {
   if (!('children' in node) || node.to <= range.from || node.from >= range.to) return range;
-  for (const child of node.children) range = withInlineSyntax(child, range);
-  if (!inlineKinds.has(node.kind)) return range;
+  for (const child of node.children) range = withSyntax(child, range);
+  if (!wrappingKinds.has(node.kind)) return range;
   const content = node.children.filter(({ kind }) => kind !== 'marker');
   if (!content.length || range.from > content[0].from || range.to < content.at(-1)!.to)
     return range;
