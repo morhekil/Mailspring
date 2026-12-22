@@ -20,6 +20,15 @@ export function renderEmail(document: MarkdownDocument): string {
     return kind === 'newline' ? ' ' : '';
   };
 
+  const code = ({ info, children }: MarkdownElement & { kind: 'codeBlock' }): string => {
+    const [language] = info.split(/\s/);
+    const name = language && ` class="language-${escapeHtml(language)}"`;
+    const text = children
+      .map((node) => ('children' in node || node.kind !== 'newline' ? content([node]) : '\n'))
+      .join('');
+    return `<pre style="margin:1em 0;white-space:pre-wrap"><code${name}>${text}</code></pre>\n`;
+  };
+
   const element = (node: MarkdownElement): string => {
     switch (node.kind) {
       case 'paragraph':
@@ -28,6 +37,8 @@ export function renderEmail(document: MarkdownDocument): string {
         const margin = headingMargin[node.level];
         return `<h${node.level} style="margin:${margin} 0">${content(node.children)}</h${node.level}>\n`;
       }
+      case 'codeBlock':
+        return code(node);
       case 'rule':
         return '<hr>\n';
       case 'strong':

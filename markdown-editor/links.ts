@@ -79,7 +79,8 @@ function skip(pattern: RegExp, text: string, position: number): number {
   return pattern.lastIndex;
 }
 
-function unescape(text: string): string {
+/** Decodes backslash escapes and character references. */
+export function unescape(text: string): string {
   return text.replace(
     escapedOrReference,
     (match, character) => character ?? parseCharacterReference(match, 0)?.value ?? match

@@ -1,3 +1,4 @@
+import { unescape } from './links.ts';
 import { trimSpace } from './inline.ts';
 import type { LeafKind, MarkdownElement, MarkdownLeaf } from './parser.ts';
 
@@ -22,6 +23,17 @@ export interface Block {
 const lineEnding = /\r\n?|\n|$/g;
 const headingMarker = /#{1,6}(?=[ \t\r\n]|$)/y;
 const rule = /([*_-])(?:[ \t]*\1){2,}[ \t]*(?=[\r\n]|$)/y;
+const openingFence = /(`{3,})([^`\r\n]*)(?=[\r\n]|$)|(~{3,})([^\r\n]*)/y;
+
+/** Deeper indentation makes code, so nothing else starts there. */
+const codeIndent = 4;
+const tabWidth = 4;
+
+interface Fence {
+  block: Block;
+  closing: RegExp;
+  indent: number;
+}
 
 /**
  * Splits the source into blocks, line by line. Structural characters become `leaves` as they are
@@ -32,12 +44,16 @@ export class BlockParser {
   readonly leaves: MarkdownLeaf[] = [];
   private source: string;
   private paragraph: Block | null = null;
+  private fence: Fence | null = null;
 
   /** The current line's text ends at `lineTo`, and its line ending at `lineEnd`. */
   private lineTo = 0;
   private lineEnd = 0;
   /** The next character to read. */
   private position = 0;
+  private column = 0;
+  /** Columns left of the tab at `position` when structure used up only part of it. */
+  private tabRest = 0;
   /** The end of the last leaf or segment. */
   private taken = 0;
 
@@ -53,17 +69,21 @@ export class BlockParser {
       const ending = lineEnding.exec(this.source)!;
       this.lineTo = ending.index;
       this.lineEnd = ending.index + ending[0].length;
+      this.column = 0;
+      this.tabRest = 0;
       this.parseLine();
     }
   }
 
   private parseLine() {
-    this.skipSpace();
+    if (this.fence) return this.continueFence(this.fence);
+    const indent = this.skipSpace();
     if (this.position === this.lineTo) {
       this.paragraph = null;
       this.take('blank', this.lineEnd);
       return;
     }
+    if (this.startFence(indent)) return;
     if (!this.startHeading() && !this.startRule()) this.addParagraphLine();
     this.take('newline', this.lineEnd);
   }
@@ -103,6 +123,49 @@ export class BlockParser {
     return true;
   }
 
+  private startFence(indent: number): boolean {
+    openingFence.lastIndex = this.position;
+    const match = openingFence.exec(this.source);
+    if (!match) return false;
+    const markers = match[1] ?? match[3];
+    const info = unescape(match[2] ?? match[4]).trim();
+    this.paragraph = null;
+    const block = this.open('codeBlock', { fenced: true, info });
+    const closing = new RegExp(`${markers[0]}{${markers.length},}[ \\t]*(?=[\\r\\n]|$)`, 'y');
+    this.fence = { block, closing, indent };
+    this.take('marker', this.lineEnd);
+    block.to = this.lineEnd;
+    return true;
+  }
+
+  private continueFence({ block, closing, indent }: Fence) {
+    const { position, column, tabRest } = this;
+    if (this.skipSpace() < codeIndent && this.match(closing)) {
+      this.take('indent');
+      this.take('marker', this.lineTo);
+      block.to = this.lineTo;
+      this.fence = null;
+      this.take('newline', this.lineEnd);
+      return;
+    }
+    this.position = position;
+    this.column = column;
+    this.tabRest = tabRest;
+    this.skipSpace(indent);
+    this.takeCodeLine();
+    block.to = this.lineEnd;
+  }
+
+  private takeCodeLine() {
+    this.take('indent');
+    if (this.tabRest) {
+      this.take('text', this.position + 1);
+      this.leaves[this.leaves.length - 1].value = ' '.repeat(this.tabRest);
+    }
+    this.take('text', this.lineTo);
+    this.take('newline', this.lineEnd);
+  }
+
   private open(kind: Block['kind'], attributes?: Block['attributes']): Block {
     this.take('indent');
     const { position } = this;
@@ -123,9 +186,20 @@ export class BlockParser {
     return pattern.exec(this.source)?.[0] ?? null;
   }
 
-  private skipSpace() {
-    while (this.position < this.lineTo && ' \t'.includes(this.source[this.position]))
-      this.position++;
+  /** Moves past at most `columns` columns of whitespace and returns the number passed. */
+  private skipSpace(columns = Infinity): number {
+    const start = this.column;
+    const limit = start + columns;
+    while (this.position < this.lineTo && this.column < limit) {
+      const character = this.source[this.position];
+      if (character !== ' ' && character !== '\t') break;
+      const next =
+        character === ' ' ? this.column + 1 : this.column - (this.column % tabWidth) + tabWidth;
+      this.column = Math.min(next, limit);
+      this.tabRest = next - this.column;
+      if (!this.tabRest) this.position++;
+    }
+    return this.column - start;
   }
 
   private take(kind: LeafKind, to = this.position) {

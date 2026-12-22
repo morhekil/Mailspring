@@ -170,3 +170,22 @@ parses('reads horizontal rules', {
     'newline"\\n" rule[<_ _ _>] newline"\\n" paragraph["b"] newline"\\n" rule[<***>]',
   '--\n\n_ _ a': 'paragraph["--"] newline"\\n" blank"\\n" paragraph["_ _ a"]',
 });
+
+parses('keeps fenced code verbatim', {
+  'a\n```js  x\n *a*\n\n  &amp;  \n```\nb':
+    'paragraph["a"] newline"\\n" codeBlock(fenced=true info=js  x)[<```js  x\\n> " *a*" ' +
+    'newline"\\n" newline"\\n" "  &amp;  " newline"\\n" <```>] newline"\\n" paragraph["b"]',
+  '~~~~ `\\*`\r\n~~~\r\n~~~~~ ':
+    'codeBlock(fenced=true info=`*`)[<~~~~ `\\\\*`\\r\\n> "~~~" newline"\\r\\n" <~~~~~ >]',
+  '  ```\n   a\n b\n\tc\n    ```\n ```':
+    'indent"  " codeBlock(fenced=true)[<```\\n> indent"  " " a" newline"\\n" indent" " "b" newline"\\n" ' +
+    '"\\t"="  " "c" newline"\\n" indent"  " "  ```" newline"\\n" indent" " <```>]',
+  '```\n```': 'codeBlock(fenced=true)[<```\\n> <```>]',
+  ' ```\n \ta': 'indent" " codeBlock(fenced=true)[<```\\n> indent" " "\\ta"]',
+  '``` a`b\n``\nc': 'paragraph["``` a`b" softBreak"\\n" "``" softBreak"\\n" "c"]',
+});
+
+parses('runs an unclosed fence to the end, trailing line endings included', {
+  '```\na\n\n': 'codeBlock(fenced=true)[<```\\n> "a" newline"\\n" newline"\\n"]',
+  '```': 'codeBlock(fenced=true)[<```>]',
+});
