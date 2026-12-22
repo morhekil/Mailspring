@@ -65,6 +65,22 @@ that changes the draft has to call `endComposition` first.
 An edit runs `layout.ts` only for the blocks that it changes, and a cursor move looks only at the
 blocks that it touches. `tests/performance.spec.ts` measures both in a 150 KB draft.
 
+## Blank lines
+
+Every blank line takes up a line in the editor and in the email, and keeps it when the cursor leaves.
+Two of them stand in a place of their own:
+
+- The first one after a block is centred in the gap between the two blocks, and adds nothing to it. One
+  blank line therefore looks like the space between two paragraphs.
+- The last line of a draft or quote stands where text typed on it would appear. Padding below it brings
+  the editor to the height of the email.
+
+`editor.css` places both by the elements in front of them, so an edit does not lay out the rest of a
+run again.
+
+A code block without its closing fence also shows the empty line that it ends in. If it has no text, it
+is taller than in the email, because its fence always shows.
+
 ## Chromium behaviour that the code works around
 
 | What Chromium does | Where the editor deals with it |
@@ -87,7 +103,8 @@ blocks that it touches. `tests/performance.spec.ts` measures both in a 150 KB dr
 
 `tests/editor-*.spec.ts` run in Chromium. In their helpers, `|` marks the cursor and `^` the other end
 of a selection: `select(page, 'a **^bold|** b')` selects a word, and `marked(page)` returns the source
-with the same marks.
+with the same marks. `paintedCaret(page)` looks for the caret in a screenshot, because Chromium can
+have a cursor without painting one.
 
 The tests compose text through the DevTools protocol. Opening another tab in the same window ends
 such a composition early, in any text field, so give each test its own browser context, as Playwright
