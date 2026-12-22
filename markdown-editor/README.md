@@ -54,4 +54,6 @@ Browser tests of the editor use `/harness.html`, a bare page that provides `wind
 | `playground/` | | The page around the editor. Uses the public APIs only |
 | `server.ts` | | Serves this directory and strips types from TypeScript files |
 
+[PARSER.md](PARSER.md) describes the supported Markdown, the document tree, and where the email differs from Mailspring's current renderer.
+
 Node and the browser both run the TypeScript files directly. Import files with their `.ts` extension, use `import type` for types, and avoid syntax that needs compiling, such as enums and parameter properties.
