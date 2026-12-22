@@ -1,3 +1,7 @@
+/*
+ * Spacing and type follow the message viewer. Blocks use the inline styles the email carries,
+ * and the browser defaults the viewer leaves alone.
+ */
 .md-editor {
   font-size: 14.5px;
   line-height: 1.5;
@@ -5,10 +9,51 @@
   overflow-wrap: anywhere;
 }
 
-.md-editor p {
-  margin: 1em 0;
+.md-editor strong,
+.md-editor h1,
+.md-editor h2,
+.md-editor h3,
+.md-editor h4,
+.md-editor h5,
+.md-editor h6 {
+  font-weight: 600;
 }
 
-.md-editor .md-hidden {
+.md-editor p,
+.md-editor pre,
+.md-editor ul,
+.md-editor ol {
+  margin-block: 1em;
+}
+
+.md-editor pre {
+  white-space: inherit;
+}
+
+.md-editor :is(ul, ol) :is(ul, ol),
+.md-editor .md-tight > li > p {
+  margin-block: 0;
+}
+
+.md-editor blockquote {
+  margin: 0;
+  padding-inline-start: 1em;
+  border-inline-start: 2px solid #ccc;
+}
+
+.md-editor li {
+  display: block;
+  position: relative;
+}
+
+/* An empty list item beside the real one draws the same marker as the viewer. */
+.md-editor .md-bullet {
+  display: list-item;
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+
+.md-editor .md-hidden,
+.md-editor .md-syntax {
   display: none;
 }

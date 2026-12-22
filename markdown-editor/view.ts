@@ -32,7 +32,7 @@ export class View {
           position = [node.dom!, offset - node.from];
       } else if (node.tag === 'br') {
         if (offset === node.from) position = [node.dom!.parentNode!, 0];
-      } else if (node.className !== 'md-hidden') node.children.forEach(visit);
+      } else if (!/md-(hidden|syntax)/.test(node.className)) node.children.forEach(visit);
     };
     this.blocks.forEach(visit);
     return position;
@@ -51,6 +51,8 @@ function createText(node: LayoutText): Text {
 function createElement(node: LayoutElement): HTMLElement {
   node.dom = document.createElement(node.tag);
   if (node.className) node.dom.className = node.className;
+  if (node.style) node.dom.style.cssText = node.style;
+  if (node.className === 'md-bullet') node.dom.ariaHidden = 'true';
   node.dom.append(...node.children.map(create));
   return node.dom;
 }
