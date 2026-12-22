@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mountEditor } from './editor-helpers.ts';
+import { body, mountEditor, select, source } from './editor-helpers.ts';
 
 const lineHeight = 14.5 * 1.5;
 
@@ -56,6 +56,17 @@ async function open(page: Page, draft: string) {
   return measure(page);
 }
 
+function expectSamePlaces({ editor, email }: { editor: Pane; email: Pane }, draft: string) {
+  expect(Object.keys(editor.tops), draft).toEqual(Object.keys(email.tops));
+  for (const [name, top] of Object.entries(email.tops))
+    expect(Math.abs(editor.tops[name] - top), `${name} in ${JSON.stringify(draft)}`).toBeLessThan(
+      1
+    );
+  expect(Math.abs(editor.height - email.height), `height of ${JSON.stringify(draft)}`).toBeLessThan(
+    1
+  );
+}
+
 test('every blank line after the first adds a line to the email', async ({ page }) => {
   const heights: number[] = [];
   for (const count of [1, 2, 3, 4, 6]) {
@@ -70,3 +81,73 @@ test('every blank line after the first adds a line to the email', async ({ page 
   expect(four - three).toBeCloseTo(lineHeight, 0);
   expect(six - four).toBeCloseTo(2 * lineHeight, 0);
 });
+
+/** Each draft with one, two and four blank lines at the mark. */
+for (const [name, marked] of Object.entries({
+  'between paragraphs': 'Alpha\n*Bravo',
+  'after a heading': '## Alpha\n*Bravo',
+  'before a heading': 'Alpha\n*## Bravo',
+  'after a table': 'Alpha\n\n| North |\n| - |\n*Bravo',
+  'around a rule': 'Alpha\n*---\n*Bravo',
+  'after code': '```\nAlpha\n```\n*Bravo',
+  'after a list': '- Alpha\n*Bravo',
+  'between list items': '- Alpha\n*- Bravo',
+  'inside a list item': '- Alpha\n*  Bravo\n- Charlie',
+  'at the start': '*Alpha',
+  'at the end': 'Alpha\n*',
+  'at the end of a list': '- Alpha\n*',
+  'in a quote': '> Alpha\n>*> Bravo\n\nCharlie',
+  'at the start of a quote': 'Alpha\n\n>*> Bravo',
+  'at the end of a quote': '> Alpha\n>*\nBravo',
+  'after a quote': '> Alpha\n*Bravo',
+  'in a nested quote': '> Alpha\n>\n> > Bravo\n> >*> > Charlie\n>\n> Delta',
+  'after a nested quote': '> Alpha\n>\n> > Bravo\n>*> Charlie\n\nDelta',
+})) {
+  test(`blank lines ${name} are as high in the email as in the editor`, async ({ page }) => {
+    const prefix = marked.match(/((?:> ?)+)\*/)?.[1] ?? '';
+    for (const count of [1, 2, 4]) {
+      const lines =
+        Array(count)
+          .fill(prefix && '')
+          .join(`\n${prefix}`) + '\n';
+      const draft = marked.replaceAll('*', lines);
+      expectSamePlaces(await open(page, draft), draft);
+    }
+  });
+}
+
+test('a draft with only blank lines is as high in the email as in the editor', async ({ page }) => {
+  for (const draft of ['', '\n', '\n\n\n', '> ', '> \n> \n> ']) {
+    const { editor, email } = await open(page, draft);
+    if (draft) expectSamePlaces({ editor, email }, draft);
+    else expect(email.height).toBe(0);
+  }
+});
+
+test('blank lines all through a long draft are as high in the email as in the editor', async ({
+  page,
+}) => {
+  const draft = Array.from({ length: 300 }, (_, i) => `Word${i}${'\n'.repeat(2 + (i % 3))}`).join(
+    ''
+  );
+  expectSamePlaces(await open(page, draft), 'a long draft');
+});
+
+for (const [name, before] of Object.entries({
+  'between paragraphs': 'Alpha|\n\nBravo',
+  'in a nested quote': '> > Alpha|\n>\n> Bravo',
+  'at the end': 'Alpha|',
+  'at the start': '|Alpha',
+})) {
+  test(`pressing Enter ${name} spaces out the editor and the email alike`, async ({ page }) => {
+    await mountEditor(page, before.replace('|', ''));
+    await select(page, before);
+    const key = name.includes('quote') ? 'Shift+Enter' : 'Enter';
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press(key);
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      expectSamePlaces(await measure(page), await source(page));
+      await body(page).focus();
+    }
+  });
+}
