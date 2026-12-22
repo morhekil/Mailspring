@@ -99,11 +99,24 @@ export const backspace: Command = (document, { head }) => {
   return { from: above, to: start, text: '', selection: { anchor: moved, head: moved } };
 };
 
-/** Deletes a line ending together with the hidden syntax in front of the next line's text. */
+/**
+ * Joins the next line to the cursor's line, whose level the text takes. Deletes the hidden syntax in
+ * front of that text together with the line ending.
+ */
 export const deleteForward: Command = (document, { head }) => {
-  const ending = lineEnding(document.source, head);
-  const next = ending ? linePrefix(document, head + ending.length) : [];
-  return next.length ? insert(head, next.at(-1)!.to, '') : null;
+  const { source } = document;
+  const line = quoteLine(document, head);
+  const cursor = line?.isBlank ? line.end : head;
+  const ending = lineEnding(source, cursor);
+  if (!ending) return null;
+  const start = cursor + ending.length;
+  const next = quoteLine(document, start);
+  const textStart = next?.isBlank ? next.end : (linePrefix(document, start).at(-1)?.to ?? start);
+  const isEmpty = textStart === lineEnd(source, start);
+  const changesLevel = !isEmpty && line?.markers.length !== next?.markers.length;
+  if (textStart === start && !changesLevel) return null;
+  const space = line?.isBlank && !isEmpty && source[cursor - 1] === '>' ? ' ' : '';
+  return { ...insert(cursor, textStart, space), changesLevel };
 };
 
 /** Keys that work with Cmd on a Mac and Ctrl elsewhere. */

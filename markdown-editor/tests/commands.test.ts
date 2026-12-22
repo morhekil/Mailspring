@@ -230,6 +230,17 @@ check(deleteForward, [
   ['Delete joins the next item', '- a|\n- b', '- a|b'],
   ['Delete joins the next quoted line', '> a|\n> b', '> a|b'],
   ['Delete removes a blank quoted line', '> a|\n>\n> b', '> a|\n> b'],
+  ['Delete joins a deeper line without its markers', '> a|\n> > b', '> a|b'],
+  ['Delete joins a line of a lower level', '> > a|\n> b', '> > a|b'],
+  ['Delete joins plain text to a quoted line', '> a|\nb', '> a|b'],
+  ['Delete joins a quoted line to plain text', 'a|\n> > b', 'a|b'],
+  ['Delete joins a quoted line to a blank one', '> |\n> > b', '> |b'],
+  ['Delete on a blank line without a space', '>|\nb', '> |b'],
+  ['Delete on a blank line in front of its space', '> a\n>| \n> b', '> a\n> |b'],
+  ['Delete joins a quoted line to an empty one', 'a\n|\n> b', 'a\n|b'],
+  ['Delete removes a blank line with a space', '> a|\n> \n> b', '> a|\n> b'],
+  ['Delete keeps a quote sign in code', '> ```\n> a|\n> > b', '> ```\n> a|> b'],
+  ['Delete in front of an empty line is ordinary', '> a|\n\nb', 'nothing'],
   ['Delete joins across a CRLF line ending', '> a|\r\n> b', '> a|b'],
   ['Delete in front of a plain line is ordinary', 'a|\nb', 'nothing'],
   ['Delete within a line is ordinary', '- |ab', 'nothing'],
@@ -379,4 +390,6 @@ test('an edit says whether it changes the quote level of a line', () => {
   assert.equal(changesLevel(backspace, '> a\n> |b'), false);
   assert.equal(changesLevel(backspace, '> a\n>\n> |b'), false);
   assert.equal(changesLevel(backspace, '> - |a'), false);
+  assert.equal(changesLevel(deleteForward, '> a|\n> > b'), true);
+  assert.equal(changesLevel(deleteForward, '> a|\n> b'), false);
 });
