@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { samples } from '../playground/samples.ts';
 
 const paneWidth = 560;
@@ -119,6 +119,23 @@ async function clickText(page: Page, text: string) {
   await page.mouse.click(point.x, point.y);
 }
 
+/** The colours down the middle of an element, since inset borders paint what CSS won't report. */
+async function paintedColumn(page: Page, element: Locator) {
+  const { x, y, width, height } = (await element.boundingBox())!;
+  const clip = { x: x + width / 2, y: Math.floor(y) - 2, width: 1, height: height + 4 };
+  const image = await page.screenshot({ clip });
+  return page.evaluate(async (bytes) => {
+    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+    const canvas = document.createElement('canvas').getContext('2d')!;
+    canvas.drawImage(bitmap, 0, 0);
+    const colors = Array.from(
+      { length: bitmap.height },
+      (_, row) => `${canvas.getImageData(0, row, 1, 1).data}`
+    );
+    return colors.filter((color, row) => color !== colors[row - 1]);
+  }, Array.from(image));
+}
+
 function expectClose(
   { editor, viewer }: { editor: TextBox[]; viewer: TextBox[] },
   texts: string[],
@@ -134,10 +151,14 @@ function expectClose(
 test('T6.1, T6.2 and T6.8 text has the same font in the editor and the viewer', async ({
   page,
 }) => {
-  const texts = 'plain,strong,slanted,struck,mono,One,Two,Three,Four,Five,Six'.split(',');
+  const texts =
+    'plain,strong,slanted,struck,mono,linked,address.example,One,Two,Three,Four,Five,Six'.split(
+      ','
+    );
   await showBoth(
     page,
-    'plain **strong** *slanted* ~~struck~~ `mono`\n\n# One\n\n## Two\n\n### Three\n\n' +
+    'plain **strong** *slanted* ~~struck~~ `mono` [linked](https://example.com) ' +
+      '<https://address.example>\n\n# One\n\n## Two\n\n### Three\n\n' +
       '#### Four\n\n##### Five\n\n###### Six'
   );
   const { editor, viewer } = await measure(page, texts);
@@ -267,4 +288,20 @@ test('T6.14 rules are drawn and Setext underlines are hidden', async ({ page }) 
   expectClose(await measure(page, texts), texts, 'top', 2);
   const visible = await page.getByRole('textbox').innerText();
   expect(visible).not.toMatch(/---|===/);
+
+  const rule = await paintedColumn(page, page.locator('.md-rule'));
+  expect(rule).toEqual(await paintedColumn(page, page.frameLocator('#viewer').locator('hr')));
+});
+
+test('a touched table shows one line for each source line', async ({ page }) => {
+  await showBoth(page, 'Alpha\n\n| North | South |\n| - | - |\n| East | West |\n\nBravo');
+  await clickText(page, 'East');
+  const table = page.getByRole('textbox').locator('table');
+  expect((await table.innerText()).trim().split(/\n+/)).toEqual([
+    '| North | South |',
+    '| - | - |',
+    '| East | West |',
+  ]);
+  const { height } = (await table.boundingBox())!;
+  expect(height).toBeCloseTo(3 * 21.75, 0);
 });

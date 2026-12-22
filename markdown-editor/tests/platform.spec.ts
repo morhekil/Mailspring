@@ -1,0 +1,113 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function openElements(page: Page, theme = 'light') {
+  await page.goto('/#elements');
+  await page.getByRole('combobox', { name: 'Theme' }).selectOption(theme);
+}
+
+const body = (page: Page) => page.getByRole('textbox', { name: 'Message body' });
+
+test('T9.4 exposes a labelled multiline text box and hides drawn list markers', async ({
+  page,
+}) => {
+  await openElements(page);
+  await expect(body(page)).toHaveAttribute('aria-multiline', 'true');
+  await expect(body(page)).toHaveJSProperty('isContentEditable', true);
+  const announced = await body(page).ariaSnapshot();
+  expect(announced).not.toMatch(/[•◦▪]/);
+});
+
+for (const theme of ['light', 'dark']) {
+  test(`T9.5 revealed markers have 3:1 contrast in the ${theme} theme`, async ({ page }) => {
+    await openElements(page, theme);
+    await body(page).focus();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+    const contrasts = await body(page).evaluate((root) => {
+      const canvas = document.createElement('canvas').getContext('2d', {
+        willReadFrequently: true,
+      })!;
+      // Painting resolves every CSS colour format to the sRGB pixel a reader sees.
+      const paint = (...colors: string[]) => {
+        for (const color of colors) {
+          canvas.fillStyle = color;
+          canvas.fillRect(0, 0, 1, 1);
+        }
+        return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+      };
+      const luminance = (rgb: number[]) => {
+        const [r, g, b] = rgb.map((value) => {
+          const channel = value / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const surface = getComputedStyle(document.querySelector('#surface')!).backgroundColor;
+      const page = getComputedStyle(document.querySelector('#composer')!).backgroundColor;
+      const background = paint(page, surface);
+      const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const found = new Map<string, number>();
+      while (nodes.nextNode()) {
+        const parent = nodes.currentNode.parentElement!;
+        const { color, fontSize } = getComputedStyle(parent);
+        if (!nodes.currentNode.nodeValue!.trim() || !parent.checkVisibility()) continue;
+        if (fontSize === '0px') continue;
+        const [a, b] = [luminance(paint(page, surface, color)), luminance(background)];
+        found.set(color, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+      }
+      return [...found];
+    });
+    expect(contrasts.length, 'text, markers and links differ').toBe(3);
+    for (const [color, contrast] of contrasts) {
+      expect(contrast, color).toBeGreaterThanOrEqual(3);
+    }
+  });
+}
+
+test('T9.3 lines follow the direction of their text', async ({ page }) => {
+  await page.goto('/harness.html');
+  const measure = (dir: string) =>
+    page.evaluate((dir) => {
+      const host = document.querySelector<HTMLElement>('#host')!;
+      host.replaceChildren();
+      host.dir = dir;
+      host.style.width = '500px';
+      const ignore = () => undefined;
+      window.harness.mount(host, {
+        source: 'Latin.\n\nעברית.\nmixed.\n\n> ציטוט.\n\n- פריט.\n\n# כותרת.',
+        label: 'Message body',
+        spellcheck: false,
+        readOnly: false,
+        onChange: ignore,
+        onFiles: ignore,
+      });
+      const root = host.querySelector('[role=textbox]')!;
+      const pane = root.getBoundingClientRect();
+      const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const sides: Record<string, string> = {};
+      while (nodes.nextNode()) {
+        for (const { 0: line, index } of nodes.currentNode.nodeValue!.matchAll(/[^\s>#-]+/g)) {
+          const box = (from: number, to: number) => {
+            const range = document.createRange();
+            range.setStart(nodes.currentNode, index + from);
+            range.setEnd(nodes.currentNode, index + to);
+            return range.getBoundingClientRect();
+          };
+          const word = box(0, line.length);
+          const stop = box(line.length - 1, line.length);
+          const side = word.left - pane.left < pane.right - word.right ? 'left' : 'right';
+          sides[line] = `${side}, reads ${stop.left > word.left + 1 ? 'ltr' : 'rtl'}`;
+        }
+      }
+      return sides;
+    }, dir);
+  const sides = {
+    'Latin.': 'left, reads ltr',
+    'עברית.': 'right, reads rtl',
+    'mixed.': 'left, reads ltr',
+    'ציטוט.': 'right, reads rtl',
+    'פריט.': 'right, reads rtl',
+    'כותרת.': 'right, reads rtl',
+  };
+  expect(await measure('ltr')).toEqual(sides);
+  expect(await measure('rtl')).toEqual(sides);
+});

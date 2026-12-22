@@ -3,12 +3,34 @@
  * defaults where the viewer leaves them alone.
  */
 .md-editor {
+  --md-dim: light-dark(#6e747a, #969ca3);
+  /* The viewer's #419bf9 is too faint on white for text the writer has to edit. */
+  --md-link: light-dark(#1a66c2, #419bf9);
+
   display: flow-root;
   position: relative;
   font-size: 14.5px;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.md-editor :is(p, h1, h2, h3, h4, h5, h6, pre, td, th, .md-blank) {
+  unicode-bidi: plaintext;
+}
+
+.md-editor :is(.md-mark, .md-definition) {
+  color: var(--md-dim);
+}
+
+.md-editor .md-link {
+  color: var(--md-link);
+  text-decoration: underline;
+}
+
+/* An underline would run on under the revealed address. */
+.md-editor .md-link:has(> .md-on) {
+  text-decoration: none;
 }
 
 .md-editor strong {
@@ -92,8 +114,30 @@
 .md-editor .md-rule {
   height: 0;
   margin-block: 0.5em;
-  border: 1px inset gray;
+  border: 1px inset;
+  color: gray;
   line-height: 0;
+}
+
+.md-editor .md-rule.md-on {
+  border-color: transparent;
+}
+
+/* A revealed marker hangs where the drawn one was, so the text stays in place. */
+.md-editor .md-bullet + * > .md-prefix.md-on:first-child:not(:has(+ .md-prefix)) {
+  position: absolute;
+  inset-inline-end: 100%;
+  white-space: pre;
+}
+
+.md-editor table.md-on,
+.md-editor table.md-on > * {
+  display: block;
+}
+
+.md-editor table.md-on :is(td, th) {
+  display: inline;
+  padding: 0;
 }
 
 .md-editor .md-hidden,
