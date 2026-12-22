@@ -40,7 +40,9 @@ export const sameAsCurrent: Record<string, string> = {
   'nested lists':
     '- a\n  - b\n    - c\n      1. d\n      2. e\n- f\n\n1. g\n   - h\n\n     i\n2. j',
   'loose lists': '- a\n\n- b\n\n  c\n- d',
-  'list after a paragraph': 'text\n- a\n- b\ntext',
+  'list after a paragraph': 'text\n- a\n- b\n  text',
+  'text after a definition in a list item or quote':
+    '- [a]: http://e.com\nb\n\n> [c]: http://e.com\nd',
   'blocks in lists': '- a\n\n  > b\n\n      c\n\n  ```\n  d\n  ```\n\n  # e\n-\n- f',
   quotes: '> a\n>b\n> c\n\n> d\n\n>e\n>> f\n>\n> g\n\n> - h\n>   i\n> 1. j\n\n> ```\n> k\n> ```\nl',
   'fenced code':
@@ -102,7 +104,7 @@ export const differentFromCurrent: Record<string, { source: string; html: string
   },
   'a list marker wins over a table': {
     source: '- a|b\n-|-',
-    html: '<ul style="margin:0">\n<li>a|b<br>\n-|-</li>\n</ul>\n',
+    html: '<ul style="margin:0">\n<li>a|b</li>\n</ul>\n<p style="margin:0">-|-</p>\n',
   },
   'a quote marker wins over a table': {
     source: '> a|b\n-|-',
@@ -136,16 +138,18 @@ export const differentFromCurrent: Record<string, { source: string; html: string
       '<ul style="margin:0">\n<li>a\n' +
       '<pre style="margin:0;white-space:pre-wrap"><code></code></pre>\n</li>\n</ul>\n',
   },
-  'text after a definition continues its list item, as after any other text': {
-    source: '- [a]: http://e.com\nb',
-    html: '<ul style="margin:0">\n<li>b</li>\n</ul>\n',
-  },
   'a line is only in the quotes whose markers it has': {
     source: '> > a\n> b\nc',
     html:
       '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
       '<blockquote style="margin:0;padding:0 0 0 1em;border-left:2px solid #ccc">\n' +
       '<p style="margin:0">a</p>\n</blockquote>\n<p style="margin:0">b</p>\n</blockquote>\n' +
+      '<p style="margin:0">c</p>\n',
+  },
+  'a line without the indentation of the list item above is below the list': {
+    source: '- a\n  - b\nc',
+    html:
+      '<ul style="margin:0">\n<li>a\n<ul style="margin:0">\n<li>b</li>\n</ul>\n</li>\n</ul>\n' +
       '<p style="margin:0">c</p>\n',
   },
   'a quoted line without the indentation of the list item above is below the list': {

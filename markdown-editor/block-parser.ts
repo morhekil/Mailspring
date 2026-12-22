@@ -99,11 +99,11 @@ export class BlockParser {
 
   private parseLine() {
     this.continueContainers();
-    if (this.leavesQuotedText()) this.closeBlocks();
-    if (this.continued === this.containers.length) {
-      if (this.fence) return this.continueFence(this.fence);
-      if (this.indentedCode && this.continueIndentedCode(this.indentedCode)) return;
-    }
+    // Unlike in CommonMark, text continues a quote only with its marker, and a list item only with its
+    // indentation. So the depth that a writer sees is the one that a reader gets.
+    if (this.continued < this.containers.length) this.closeBlocks();
+    if (this.fence) return this.continueFence(this.fence);
+    if (this.indentedCode && this.continueIndentedCode(this.indentedCode)) return;
 
     let start = this.cursor();
     let indent = this.skipSpace();
@@ -160,18 +160,6 @@ export class BlockParser {
       if (container.kind === 'listItem' && !this.continueListItem(container)) return;
       this.continued++;
     }
-  }
-
-  /**
-   * Whether the line ends the open text because of a quote. Unlike in CommonMark, a line has to have
-   * the markers of its quotes, and in a quote also the indentation of its list items. So the depth
-   * that a writer sees is the one that a reader gets.
-   */
-  private leavesQuotedText(): boolean {
-    return (
-      this.continued < this.containers.length &&
-      this.containers.some(({ kind }) => kind === 'blockquote')
-    );
   }
 
   private continueQuote(): boolean {
@@ -296,8 +284,7 @@ export class BlockParser {
       padding = this.skipSpace(1);
     }
     const number = digits ? Number(digits) : 1;
-    const isInParagraph = this.paragraph && this.continued === this.containers.length;
-    if (isInParagraph && (isEmpty || number !== 1)) return null;
+    if (this.paragraph && (isEmpty || number !== 1)) return null;
     return {
       delimiter: text[text.length - 1],
       ordered: !!digits,
@@ -324,13 +311,13 @@ export class BlockParser {
     this.paragraph ??= this.open('paragraph');
     this.takeSegment(this.paragraph, this.lineTo);
     this.extend([this.paragraph, ...this.containers]);
-    this.hasHeaderLine = indent < codeIndent && this.continued === this.containers.length;
+    this.hasHeaderLine = indent < codeIndent;
   }
 
   /** Turns the last line of the open paragraph into a header row if this line is a delimiter row. */
   private startTable(): boolean {
     const { paragraph } = this;
-    if (!paragraph || !this.hasHeaderLine || this.continued < this.containers.length) return false;
+    if (!paragraph || !this.hasHeaderLine) return false;
     const align = readAlignments(this.source.slice(this.position, this.lineTo));
     const header = paragraph.segments[paragraph.segments.length - 1];
     const row = align && readRow(this.source, header.from, header.to, align, true);
@@ -359,7 +346,7 @@ export class BlockParser {
 
   private addRow(): boolean {
     const { table } = this;
-    if (!table || this.continued < this.containers.length) return false;
+    if (!table) return false;
     const align = table.attributes!.align as Align[];
     const { block, leaves } = readRow(this.source, this.position, this.lineTo, align, false);
     this.missingCells += align.length - block.children.length;
@@ -393,7 +380,7 @@ export class BlockParser {
   }
 
   private underlineHeading(): boolean {
-    if (!this.paragraph || this.continued < this.containers.length) return false;
+    if (!this.paragraph) return false;
     if (!this.match(headingUnderline)) return false;
     this.takeDefinitions();
     const heading = this.paragraph;

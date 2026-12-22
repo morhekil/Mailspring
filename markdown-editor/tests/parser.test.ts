@@ -206,13 +206,23 @@ parses('ends a quote at the first line without its marker', {
 parses('ends a quote in a list item without ending the item', {
   '- > a\n  b\nc':
     'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " blockquote[' +
-    'quoteMarker">" indent" " paragraph["a"]] newline"\\n" indent"  " paragraph["b" softBreak"\\n" "c"]]]',
+    'quoteMarker">" indent" " paragraph["a"]] newline"\\n" indent"  " paragraph["b"]]] newline"\\n" paragraph["c"]',
   '- > a\nb':
     'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " blockquote[' +
     'quoteMarker">" indent" " paragraph["a"]]]] newline"\\n" paragraph["b"]',
 });
 
-parses('ends a list item in a quote at the first line without its indentation', {
+parses('ends a list item at the first line without its indentation', {
+  '- a\n  b\nc':
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " ' +
+    'paragraph["a" softBreak"\\n" indent"  " "b"]]] newline"\\n" paragraph["c"]',
+  '10. a\n    b\n   c':
+    'list(ordered=true start=10 tight=true)[listItem(number=10)[listMarker"10." indent" " ' +
+    'paragraph["a" softBreak"\\n" indent"    " "b"]]] newline"\\n" indent"   " paragraph["c"]',
+  '- a\n  - b\n  c\nd':
+    'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " paragraph["a"] ' +
+    'newline"\\n" indent"  " list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" ' +
+    'indent" " paragraph["b"]]] newline"\\n" indent"  " paragraph["c"]]] newline"\\n" paragraph["d"]',
   '> - a\n>   b\n> c\nd':
     'blockquote[quoteMarker">" indent" " list(ordered=false start=1 tight=true)[listItem(number=1)[' +
     'listMarker"-" indent" " paragraph["a" softBreak"\\n" quoteMarker">" indent"   " "b"]]] newline"\\n" ' +
@@ -249,9 +259,9 @@ parses('reads bullet and ordered lists', {
     'listItem(number=5)[listMarker"5." indent" " paragraph["a"]] newline"\\n" ' +
     'listItem(number=6)[listMarker"1." indent"  " paragraph["b"]]] newline"\\n" ' +
     'list(ordered=true start=1 tight=true)[listItem(number=1)[listMarker"1)" indent" " paragraph["c"]]]',
-  '- a\n  b\nc\n  - d\n+ e':
+  '- a\n  b\n  c\n  - d\n+ e':
     'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " ' +
-    'paragraph["a" softBreak"\\n" indent"  " "b" softBreak"\\n" "c"] newline"\\n" indent"  " ' +
+    'paragraph["a" softBreak"\\n" indent"  " "b" softBreak"\\n" indent"  " "c"] newline"\\n" indent"  " ' +
     'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"-" indent" " paragraph["d"]]]]] newline"\\n" ' +
     'list(ordered=false start=1 tight=true)[listItem(number=1)[listMarker"+" indent" " paragraph["e"]]]',
   '- [ ] task\n- \n-':

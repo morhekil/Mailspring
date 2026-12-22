@@ -157,6 +157,30 @@ for (const [draft, expected] of [
     expectSamePlaces(panes, draft);
   });
 
+for (const [draft, isInItem] of [
+  ['- Alpha\nBravo', false],
+  ['- Alpha\n  Bravo', true],
+  ['1. Alpha\n   - Charlie\nBravo', false],
+  ['> - Alpha\n> Bravo', false],
+  ['> - Alpha\n>   Bravo', true],
+] as const)
+  test(`only indentation keeps a line in a list item in ${JSON.stringify(draft)}`, async ({
+    page,
+  }) => {
+    const panes = await open(page, draft);
+    expectSamePlaces(panes, draft);
+    const items = await page.evaluate(() => {
+      const email = new DOMParser().parseFromString(
+        window.harness.renderEmail(window.editor.getDocument()),
+        'text/html'
+      );
+      return [document.querySelector('[role=textbox]')!, email.body].map((root) =>
+        Array.from(root.querySelectorAll('li'), (item) => item.textContent!.includes('Bravo'))
+      );
+    });
+    for (const inItems of items) expect(inItems.includes(true)).toBe(isInItem);
+  });
+
 test('a draft with only blank lines is as high in the email as in the editor', async ({ page }) => {
   for (const draft of ['', '\n', '\n\n\n', '> ', '> \n> \n> ']) {
     const { editor, email } = await open(page, draft);

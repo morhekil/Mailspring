@@ -114,7 +114,16 @@ spaces('a line without the markers of the quote above is outside it', {
   '- > a\nb': '([a])b',
   '> - a\n> b\nc': '[(a)b]c',
   '> - a\n>   - b\n>   c\n> d': '[(a(b)c)d]',
-  '- a\n  - b\nc': '(a(b/c))',
+});
+
+spaces('a line without the indentation of the list item above is below the list', {
+  '- a\nb': '(a)b',
+  '- a\n  b\nc': '(a/b)c',
+  '- a\n  - b\n  c\nd': '(a(b)c)d',
+  '- a\n  - b\nc': '(a(b))c',
+  '- a\nb\n- c': '(a)b(c)',
+  '- a\n\n  b\nc': '(a_b)c',
+  '- ```\n  a\nb': '(a)b',
 });
 
 spaces('every blank line at the end of a quote shows', {
