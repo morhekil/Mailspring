@@ -1,0 +1,208 @@
+import { expect, test, type Page } from '@playwright/test';
+import {
+  body,
+  expectFaithful,
+  marked,
+  mod,
+  mountEditor,
+  select,
+  source,
+} from './editor-helpers.ts';
+
+/** Composes text the way an input method does. */
+async function inputMethod(page: Page) {
+  const client = await page.context().newCDPSession(page);
+  return {
+    async compose(...steps: string[]) {
+      for (const text of steps)
+        await client.send('Input.imeSetComposition', {
+          text,
+          selectionStart: text.length,
+          selectionEnd: text.length,
+        });
+    },
+    commit: (text: string) => client.send('Input.insertText', { text }),
+    cancel: () =>
+      client.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 }),
+  };
+}
+
+const changes = (page: Page) => page.evaluate(() => window.changes);
+
+/** The elements and classes of the editor, without its text. */
+const structure = (page: Page) =>
+  body(page).evaluate((root) =>
+    [root, ...root.querySelectorAll('*')].map((el) => [
+      el.tagName,
+      el.className,
+      el.childNodes.length,
+      Math.round(el.getBoundingClientRect().top),
+    ])
+  );
+
+test('T7.11 composing inside bold text commits it once, at the cursor', async ({ page }) => {
+  await mountEditor(page, 'a **bold** b');
+  await select(page, 'a **bo|ld** b');
+  const ime = await inputMethod(page);
+  await ime.compose('n', 'に', 'にほ', 'にほん');
+  expect(await body(page).locator('strong').innerText()).toBe('**boにほんld**');
+  expect(await changes(page)).toEqual([]);
+  await ime.commit('日本');
+  expect(await marked(page)).toBe('a **bo日本|ld** b');
+  expect(await changes(page)).toEqual(['a **bo日本ld** b']);
+  await page.keyboard.type('x');
+  await expect(body(page).locator('strong')).toHaveText('**bo日本xld**');
+  await expectFaithful(page);
+  await page.keyboard.press(`${mod}+z`);
+  await page.keyboard.press(`${mod}+z`);
+  expect(await marked(page)).toBe('a **bo|ld** b');
+});
+
+for (const draft of [
+  '|',
+  'a|',
+  'a\n|\nb',
+  'a\n\n\n|\n\n\nb',
+  '|**bold**',
+  '**|bold**',
+  '**bold|**',
+  '**bold**|',
+  '[label|](https://example.com)',
+  '- |',
+  '- one|\n- two',
+  '> |quote\n> on',
+  '# |Title',
+  '```\ncode|',
+  '```\ncode\n|',
+  '---|',
+  'a  \n|',
+]) {
+  test(`composing at ${JSON.stringify(draft)}`, async ({ page }) => {
+    const text = draft.replace('|', '');
+    const at = draft.indexOf('|');
+    const ime = await inputMethod(page);
+    await mountEditor(page, text);
+    await select(page, draft);
+    const before = await structure(page);
+
+    await ime.compose('に', 'にほ');
+    await ime.cancel();
+    expect(await marked(page)).toBe(draft);
+    expect(await changes(page)).toEqual([]);
+    expect(await structure(page)).toEqual(before);
+
+    await ime.compose('に', 'にほ');
+    await ime.commit('日本');
+    expect(await marked(page)).toBe(`${text.slice(0, at)}日本|${text.slice(at)}`);
+    await expectFaithful(page);
+    await page.keyboard.press(`${mod}+z`);
+    expect(await marked(page)).toBe(draft);
+    expect(await structure(page)).toEqual(before);
+  });
+}
+
+test('composing in a table cell', async ({ page }) => {
+  await mountEditor(page, '| a | b |\n| - | - |\n| c | d |');
+  await body(page).getByText('d', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  const ime = await inputMethod(page);
+  await ime.compose('に');
+  await ime.commit('日本');
+  expect(await source(page)).toBe('| a | b |\n| - | - |\n| c | d日本 |');
+  await expectFaithful(page);
+});
+
+for (const [draft, composed] of [
+  ['a **^bold|** b', 'a **日|** b'],
+  ['one ^two\n\n- three\n- fo|ur\n\nfive', 'one 日|ur\n\nfive'],
+]) {
+  test(`composing over ${JSON.stringify(draft)}`, async ({ page }) => {
+    await mountEditor(page, draft.replace(/[\^|]/g, ''));
+    await select(page, draft);
+    const ime = await inputMethod(page);
+
+    await ime.compose('に');
+    await ime.cancel();
+    expect(await marked(page)).toBe(draft);
+    expect(await changes(page)).toEqual([]);
+
+    await ime.compose('に');
+    await ime.commit('日');
+    expect(await marked(page)).toBe(composed);
+    expect(await changes(page)).toHaveLength(1);
+    await expectFaithful(page);
+    await page.keyboard.press(`${mod}+z`);
+    expect(await marked(page)).toBe(draft);
+  });
+}
+
+test('the whole draft stays selected after a cancelled composition and after undo', async ({
+  page,
+}) => {
+  const draft = '# a\n\n```\nb\n```\n\n| c |\n| - |\n\n> d';
+  await mountEditor(page, draft);
+  await body(page).focus();
+  await page.keyboard.press(`${mod}+a`);
+  const ime = await inputMethod(page);
+  await ime.compose('に');
+  await ime.cancel();
+  expect(await source(page)).toBe(draft);
+  await expectFaithful(page);
+  await ime.compose('に');
+  await ime.commit('日');
+  expect(await source(page)).toBe('日');
+  await page.keyboard.press(`${mod}+z`);
+  expect(await source(page)).toBe(draft);
+  await page.keyboard.type('x');
+  expect(await source(page)).toBe('x');
+});
+
+test('shortcuts pressed while composing do not reach the host or the text', async ({ page }) => {
+  await mountEditor(page, 'a **bold** b');
+  await select(page, 'a **bold|** b');
+  await page.evaluate(() => {
+    Object.assign(window, { keys: [] });
+    window.addEventListener('keydown', (event) => (window as any).keys.push(event.key));
+  });
+  const ime = await inputMethod(page);
+  await ime.compose('に');
+  await body(page).evaluate((root) => {
+    for (const key of ['Enter', 'b', 'z'])
+      root.dispatchEvent(
+        new KeyboardEvent('keydown', { key, metaKey: true, isComposing: true, bubbles: true })
+      );
+  });
+  expect(await page.evaluate(() => (window as any).keys)).toEqual([]);
+  await ime.commit('日');
+  expect(await source(page)).toBe('a **bold日** b');
+});
+
+test('a spelling correction is one edit that can be undone', async ({ page }) => {
+  await mountEditor(page, 'a **teh** cat');
+  await select(page, 'a **t|eh** cat');
+  await body(page).evaluate((root) => {
+    const word = [...root.querySelector('strong')!.childNodes].find(
+      (node) => node instanceof Text
+    )!;
+    const range = { startContainer: word, startOffset: 0, endContainer: word, endOffset: 3 };
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/plain', 'the');
+    root.dispatchEvent(
+      new InputEvent('beforeinput', {
+        inputType: 'insertReplacementText',
+        dataTransfer,
+        targetRanges: [new StaticRange(range)],
+        cancelable: true,
+        bubbles: true,
+      })
+    );
+  });
+  expect(await marked(page)).toBe('a **the|** cat');
+  await page.keyboard.press(`${mod}+z`);
+  expect(await marked(page)).toBe('a **t|eh** cat');
+  await page.keyboard.type('x');
+  expect(await marked(page)).toBe('a **tx|eh** cat');
+  await expectFaithful(page);
+});

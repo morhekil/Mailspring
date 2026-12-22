@@ -48,15 +48,22 @@ export async function select(page: Page, marked: string) {
     ({ anchor, head }) => {
       const root = document.querySelector('[role=textbox]')!;
       const find = (offset: number): [Node, number] => {
-        const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const nodes = document.createTreeWalker(
+          root,
+          NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT
+        );
         let position = 0;
         let best: [Node, number] = [root, 0];
-        while (texts.nextNode()) {
-          const { data } = texts.currentNode as Text;
-          const visible = (texts.currentNode.parentElement as HTMLElement).checkVisibility();
-          if (visible && offset >= position && offset <= position + data.length)
-            best = [texts.currentNode, offset - position];
-          position += data.length;
+        while (nodes.nextNode()) {
+          const node = nodes.currentNode;
+          const parent = node.parentElement!;
+          if (node instanceof Text) {
+            const { length } = node;
+            if (parent.checkVisibility() && offset >= position && offset <= position + length)
+              best = [node, offset - position];
+            position += length;
+          } else if (node.nodeName === 'BR' && parent.checkVisibility() && offset === position)
+            best = [parent, [...parent.childNodes].indexOf(node as ChildNode)];
         }
         return best;
       };

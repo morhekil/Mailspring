@@ -67,8 +67,12 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   let readOnly = options.readOnly;
   view.render(layout(current));
 
+  /** The range that an input method is replacing. */
+  let composition: Range | null = null;
+
   /** Follows the browser's selection while it is inside the editor. */
   function readSelection() {
+    if (composition) return;
     const { anchorNode, anchorOffset, focusNode, focusOffset } = document.getSelection()!;
     if (!root.contains(anchorNode) || !root.contains(focusNode)) return;
     selection = {
@@ -125,7 +129,10 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   function select(next: Selection) {
     selection = next;
     reveal();
-    const { anchor, head } = selection;
+    showSelection(next);
+  }
+
+  function showSelection({ anchor, head }: Selection) {
     document.getSelection()!.setBaseAndExtent(...view.positionAt(anchor), ...view.positionAt(head));
   }
 
@@ -158,6 +165,8 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   }
 
   root.addEventListener('keydown', (event) => {
+    // The key belongs to the input method. The host must not send the draft on its Enter.
+    if (event.isComposing) event.stopPropagation();
     if (event.isComposing || event.altKey || !hasCommandKey(event)) return;
     const key = event.key.toLowerCase();
     const isRedo = key === 'z' ? event.shiftKey : key === 'y' && event.ctrlKey;
@@ -170,12 +179,13 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     else travel(isRedo ? history.redo() : history.undo());
   });
 
-  // Every change goes through the source. The browser never edits the text itself.
+  // Every change goes through the source. The browser edits the text itself only for an input
+  // method, which cannot be cancelled.
   root.addEventListener('beforeinput', (event) => {
-    if (event.isComposing) return;
+    if (!event.cancelable) return;
     event.preventDefault();
+    if (readOnly || composition) return;
     readSelection();
-    if (readOnly) return;
     if (event.inputType === 'historyUndo') travel(history.undo());
     else if (event.inputType === 'historyRedo') travel(history.redo());
     else apply(editFor(event), event.inputType);
@@ -205,6 +215,29 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
       to: view.offsetAt(target.endContainer, target.endOffset),
     };
   }
+
+  root.addEventListener('compositionstart', () => {
+    readSelection();
+    composition = rangeOf(selection);
+    const { from, to } = composition;
+    if (from === to) return;
+    // Chromium would merge the selected blocks and lose the syntax that is hidden in them.
+    const { source } = current;
+    view.render(layout(parse(source.slice(0, from) + source.slice(to))));
+    view.reveal({ ranges: [{ from, to: from }], focused, readOnly });
+    showSelection(cursorAt(from));
+  });
+
+  root.addEventListener('compositionend', ({ data }) => {
+    if (!composition) return;
+    const replaced = composition;
+    composition = null;
+    // Chromium has changed this block, and removes its hidden syntax when a line becomes empty.
+    view.forget(replaced.from);
+    if (data && !readOnly) return apply(replacement(replaced, data));
+    view.render(layout(current));
+    select(selection);
+  });
 
   root.addEventListener('copy', (event) => {
     if (copyTo(event.clipboardData!)) event.preventDefault();

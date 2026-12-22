@@ -26,6 +26,12 @@ export class View {
     blocks.forEach(collect);
   }
 
+  /** Makes the next render rebuild the block at an offset, because the browser changed its DOM. */
+  forget(offset: number) {
+    const block = this.blockAt(offset);
+    if (block) block.tag = '';
+  }
+
   /**
    * Shows and hides syntax, and returns whether anything changed. Only classes change, so the
    * browser keeps its selection and its column for up and down.
@@ -80,10 +86,12 @@ export class View {
           visit(child, isSyntax || node.className.startsWith('md-mark'));
       }
     };
-    const block = this.blocks.findLast(({ from }) => from <= offset);
+    const block = this.blockAt(offset);
     if (block) visit(block, false);
     return best ?? after ?? before ?? [this.root, 0];
   }
+
+  private blockAt = (offset: number) => this.blocks.findLast(({ from }) => from <= offset);
 
   private isShown({ className, dom }: LayoutElement): boolean {
     if (className.includes('md-hidden')) return false;
