@@ -65,6 +65,7 @@ parses('shows a link to any other destination exactly as typed', {
     'paragraph["[**a**](javascript:alert(1)) " emphasis[<*> "b" <*>]]',
   '[a](file:///x) [b](data:text/html,x) [c](../d) [e](/f) [g](http:/h) [i]()':
     'paragraph["[a](file:///x) [b](data:text/html,x) [c](../d) [e](/f) [g](http:/h) [i]()"]',
+  '[*a* \n b](/c) d': 'paragraph["[*a*" space" " softBreak"\\n" indent" " "b](/c) d"]',
 });
 
 parses('leaves unfinished links as text', {

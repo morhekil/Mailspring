@@ -115,6 +115,13 @@ class InlineParser {
     this.position = to;
   }
 
+  private pushLiteral(end: number) {
+    for (const line of this.text.slice(this.position, end).split(/(\n)/)) {
+      if (line === '\n') this.parseLineEnd();
+      else if (line) this.push('text', this.position + line.length);
+    }
+  }
+
   private parseLineEnd() {
     const end = this.position;
     const last = this.nodes[this.nodes.length - 1];
@@ -234,7 +241,7 @@ class InlineParser {
     const delimiters = this.delimiters.splice(opener.delimiters);
     if (opener.image || !isAllowedUrl(tail.target.href)) {
       this.position = from;
-      return this.push('text', tail.end);
+      return this.pushLiteral(tail.end);
     }
     for (const delimiter of delimiters) delimiter.node -= opener.node + 1;
     this.nodes.push({
