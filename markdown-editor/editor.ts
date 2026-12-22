@@ -43,17 +43,32 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
 
   const view = new View(root);
   let current = parse(options.source);
+  let selection: Selection = { anchor: 0, head: 0 };
+  let focused = false;
+  let readOnly = options.readOnly;
   view.render(layout(current));
 
-  function readSelection(): Selection {
+  /** Follows the browser's selection while it is inside the editor. */
+  function readSelection() {
     const { anchorNode, anchorOffset, focusNode, focusOffset } = document.getSelection()!;
-    return {
+    if (!root.contains(anchorNode) || !root.contains(focusNode)) return;
+    selection = {
       anchor: view.offsetAt(anchorNode!, anchorOffset),
       head: view.offsetAt(focusNode!, focusOffset),
     };
+    reveal();
   }
 
-  function select({ anchor, head }: Selection) {
+  function reveal() {
+    const { anchor, head } = selection;
+    const range = { from: Math.min(anchor, head), to: Math.max(anchor, head) };
+    view.reveal({ ranges: [range], focused, readOnly });
+  }
+
+  function select(next: Selection) {
+    selection = next;
+    reveal();
+    const { anchor, head } = selection;
     document.getSelection()!.setBaseAndExtent(...view.positionAt(anchor), ...view.positionAt(head));
   }
 
@@ -68,9 +83,20 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   root.addEventListener('beforeinput', (event) => {
     if (event.inputType !== 'insertText') return;
     event.preventDefault();
-    const { anchor, head } = readSelection();
+    readSelection();
+    const { anchor, head } = selection;
     replace(Math.min(anchor, head), Math.max(anchor, head), event.data ?? '');
   });
+
+  root.addEventListener('focus', () => {
+    focused = true;
+    reveal();
+  });
+  root.addEventListener('blur', () => {
+    focused = false;
+    reveal();
+  });
+  document.addEventListener('selectionchange', readSelection);
 
   return {
     getDocument: () => current,
@@ -79,8 +105,10 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
       root.focus();
       select({ anchor: current.to, head: current.to });
     },
-    setReadOnly(readOnly) {
+    setReadOnly(value) {
+      readOnly = value;
       root.contentEditable = String(!readOnly);
+      reveal();
     },
     setSpellcheck(spellcheck) {
       root.spellcheck = spellcheck;
@@ -89,6 +117,9 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
       current = parse(source);
       view.render(layout(current));
     },
-    destroy: () => root.remove(),
+    destroy() {
+      document.removeEventListener('selectionchange', readSelection);
+      root.remove();
+    },
   };
 }

@@ -105,8 +105,12 @@ class Builder {
         return content('tr');
       case 'heading':
         return content(`h${node.level}`);
-      case 'codeBlock':
-        return content('pre');
+      case 'codeBlock': {
+        const code = content('pre');
+        const last = node.children[node.children.length - 1];
+        if (last.kind === 'newline') code.children.push(this.lastCodeLine(node));
+        return code;
+      }
       case 'rule': {
         const rule = content('div', 'md-rule');
         rule.reveal = range(node);
@@ -131,6 +135,11 @@ class Builder {
     const blocks = this.blocks(node.children, line);
     if (!node.children.some((child) => 'children' in child)) blocks[0].className = 'md-line';
     return element('li', '', from, [bullet, ...blocks]);
+  }
+
+  /** An unclosed block can end in an empty line. The mail omits it, so only the cursor shows it. */
+  private lastCodeLine(code: MarkdownElement): LayoutElement {
+    return { ...filler(code.to), className: 'md-syntax', reveal: { from: code.from, to: code.to } };
   }
 
   /** The row of dashes under a table's header. */
@@ -211,7 +220,7 @@ class Builder {
   /** Only `\n` breaks a line in the editor, so other line endings are hidden next to a `br`. */
   private lineBreak(node: MarkdownLeaf): LayoutNode[] {
     const text = this.text(node);
-    return text.text === '\n' ? [text] : [this.hidden(node), filler(node.to)];
+    return text.text === '\n' ? [text] : [filler(node.from), this.hidden(node)];
   }
 
   /** Syntax that nothing reveals is always shown. */

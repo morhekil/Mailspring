@@ -62,7 +62,7 @@ test('lists draw a marker that screen readers skip', async ({ page }) => {
   await mountEditor(page, '- one\n\n5. five\n5. six');
   const drawn = await body(page).evaluate((root) =>
     Array.from(root.querySelectorAll<HTMLElement>('li [aria-hidden=true]'), (marker) => {
-      const { display, listStyleType, counterSet } = getComputedStyle(marker);
+      const { display, listStyleType, counterSet } = getComputedStyle(marker, '::before');
       return [display, listStyleType, counterSet].join(' / ');
     })
   );

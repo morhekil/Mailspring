@@ -1,4 +1,5 @@
 import { isText, type LayoutElement, type LayoutNode, type LayoutText } from './layout.ts';
+import { isRevealed, type RevealState } from './reveal.ts';
 
 type Position = [node: Node, offset: number];
 
@@ -6,14 +7,33 @@ type Position = [node: Node, offset: number];
 export class View {
   private root: HTMLElement;
   private blocks: LayoutElement[] = [];
+  private revealable: LayoutElement[] = [];
+  private revealed = new Set<HTMLElement>();
 
   constructor(root: HTMLElement) {
     this.root = root;
   }
 
   render(blocks: LayoutElement[]) {
+    patch(this.root, this.blocks, blocks);
     this.blocks = blocks;
-    this.root.replaceChildren(...blocks.map(create));
+    this.revealable = [];
+    const collect = (node: LayoutNode) => {
+      if (isText(node)) return;
+      if (node.reveal) this.revealable.push(node);
+      node.children.forEach(collect);
+    };
+    blocks.forEach(collect);
+  }
+
+  /** Changes classes only, so the browser keeps its selection and its column for up and down. */
+  reveal(state: RevealState) {
+    const revealed = new Set<HTMLElement>();
+    for (const { dom, reveal } of this.revealable)
+      if (isRevealed(reveal!, state)) revealed.add(dom!);
+    for (const dom of this.revealed) if (!revealed.has(dom)) dom.classList.remove('md-on');
+    for (const dom of revealed) if (!this.revealed.has(dom)) dom.classList.add('md-on');
+    this.revealed = revealed;
   }
 
   /** Counts the source characters in front of a DOM position. */
@@ -24,19 +44,112 @@ export class View {
     return range.toString().length;
   }
 
+  /**
+   * The visible DOM position for a source offset. Between two texts it prefers content over
+   * syntax, and the end of a text over the start of the next one, so that an input method
+   * composes inside the element that the cursor is in.
+   */
   positionAt(offset: number): Position {
-    let position: Position = [this.root, 0];
-    const visit = (node: LayoutNode) => {
-      if (isText(node)) {
-        if (offset >= node.from && offset <= node.from + node.text.length)
-          position = [node.dom!, offset - node.from];
-      } else if (node.tag === 'br') {
-        if (offset === node.from) position = [node.dom!.parentNode!, 0];
-      } else if (!/md-(hidden|syntax)/.test(node.className)) node.children.forEach(visit);
+    let best: Position | null = null;
+    let bestRank = 0;
+    let before: Position | null = null;
+    let after: Position | null = null;
+    const consider = (position: Position, rank: number) => {
+      if (rank <= bestRank) return;
+      best = position;
+      bestRank = rank;
     };
-    this.blocks.forEach(visit);
-    return position;
+    const visit = (node: LayoutNode, isSyntax: boolean) => {
+      if (isText(node)) {
+        const at = offset - node.from;
+        if (at < 0) after ??= [node.dom!, 0];
+        else if (at > node.text.length) before = [node.dom!, node.text.length];
+        else if (at && node.text[at - 1] === '\n') before = [node.dom!, at - 1];
+        else consider([node.dom!, at], isSyntax ? 1 : at ? 3 : 2);
+      } else if (node.tag === 'br') {
+        if (offset === node.from && this.isShown(node))
+          consider([node.dom!.parentNode!, childIndex(node.dom!)], 2);
+      } else if (this.isShown(node)) {
+        for (const child of node.children)
+          visit(child, isSyntax || node.className.startsWith('md-mark'));
+      }
+    };
+    const block = this.blocks.findLast(({ from }) => from <= offset);
+    if (block) visit(block, false);
+    return best ?? after ?? before ?? [this.root, 0];
   }
+
+  private isShown({ className, dom }: LayoutElement): boolean {
+    if (className.includes('md-hidden')) return false;
+    return !className.includes('md-syntax') || this.revealed.has(dom!);
+  }
+}
+
+const childIndex = (node: Node) => Array.prototype.indexOf.call(node.parentNode!.childNodes, node);
+
+/**
+ * Turns the children `before` into `after`, reusing DOM nodes. Unchanged nodes stay in place, which
+ * keeps the browser's spelling marks and the selection inside them.
+ */
+function patch(parent: Node, before: LayoutNode[], after: LayoutNode[]) {
+  const shared = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shared && adopt(before[start], after[start])) start++;
+  let end = 0;
+  while (
+    end < shared - start &&
+    adopt(before[before.length - 1 - end], after[after.length - 1 - end])
+  )
+    end++;
+  const removed = before.slice(start, before.length - end);
+  const next = end ? before[before.length - end].dom! : null;
+  for (const [i, node] of after.slice(start, after.length - end).entries()) {
+    const old = removed[i];
+    if (!old) parent.insertBefore(create(node), next);
+    else if (!update(old, node)) parent.replaceChild(create(node), old.dom!);
+  }
+  for (const old of removed.slice(after.length - end - start)) old.dom!.remove();
+}
+
+/** Takes over the DOM of an identical node. */
+function adopt(old: LayoutNode, node: LayoutNode): boolean {
+  if (isText(old) || isText(node)) {
+    if (!isText(old) || !isText(node) || old.text !== node.text) return false;
+    node.dom = old.dom;
+    return true;
+  }
+  if (!isSameElement(old, node) || old.style !== node.style) return false;
+  if (old.children.length !== node.children.length) return false;
+  if (!old.children.every((child, i) => adopt(child, node.children[i]))) return false;
+  node.dom = old.dom;
+  return true;
+}
+
+function update(old: LayoutNode, node: LayoutNode): boolean {
+  if (isText(old) || isText(node)) {
+    if (!isText(old) || !isText(node)) return false;
+    replaceText(old.dom!, old.text, node.text);
+    node.dom = old.dom;
+    return true;
+  }
+  if (!isSameElement(old, node)) return false;
+  node.dom = old.dom!;
+  if (old.style !== node.style) node.dom.style.cssText = node.style ?? '';
+  patch(node.dom, old.children, node.children);
+  return true;
+}
+
+const isSameElement = (a: LayoutElement, b: LayoutElement) =>
+  a.tag === b.tag && a.className === b.className;
+
+/** Replaces only the characters that differ. */
+function replaceText(dom: Text, before: string, after: string) {
+  const shared = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shared && before[start] === after[start]) start++;
+  let end = 0;
+  while (end < shared - start && before.at(-1 - end) === after.at(-1 - end)) end++;
+  dom.replaceData(start, before.length - start - end, after.slice(start, after.length - end));
 }
 
 function create(node: LayoutNode): Node {

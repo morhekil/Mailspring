@@ -11,7 +11,7 @@
   overflow-wrap: anywhere;
 }
 
-.md-editor :is(strong, h1, h2, h3, h4, h5, h6) {
+.md-editor strong {
   font-weight: 600;
 }
 
@@ -44,11 +44,16 @@
   position: relative;
 }
 
-/* An empty list item in the corner of the real one draws the viewer's own marker. */
-.md-editor .md-bullet {
+/*
+ * A list item without text, in the corner of the real one, draws the viewer's own marker. It is a
+ * pseudo-element because the cursor would stop on a real one.
+ */
+.md-editor .md-bullet::before {
+  content: '';
   display: list-item;
   position: absolute;
   inset: 0 auto auto 0;
+  counter-set: inherit;
 }
 
 .md-editor :is(td, th) {
@@ -73,6 +78,11 @@
   margin-top: -0.75em;
 }
 
+.md-editor .md-blank.md-on + .md-blank.md-on {
+  position: static;
+  margin-top: 0;
+}
+
 .md-editor .md-tail:only-child {
   position: static;
   margin-block: 1em;
@@ -87,6 +97,7 @@
 }
 
 .md-editor .md-hidden,
-.md-editor .md-syntax {
+.md-editor .md-syntax:not(.md-on),
+.md-editor .md-bullet.md-on {
   display: none;
 }
