@@ -59,35 +59,43 @@ export class View {
   /**
    * The visible DOM position for a source offset. Between two texts it prefers content over
    * syntax, and the end of a text over the start of the next one, so that an input method
-   * composes inside the element that the cursor is in.
+   * composes inside the element that the cursor is in. An offset in hidden text gets the nearest
+   * position on its line.
    */
   positionAt(offset: number): Position {
     let best: Position | null = null;
     let bestRank = 0;
     let before: Position | null = null;
     let after: Position | null = null;
-    const consider = (position: Position, rank: number) => {
-      if (rank <= bestRank) return;
-      best = position;
-      bestRank = rank;
-    };
-    const visit = (node: LayoutNode, isSyntax: boolean) => {
-      if (isText(node)) {
-        const at = offset - node.from;
-        if (at < 0) after ??= [node.dom!, 0];
-        else if (at > node.text.length) before = [node.dom!, node.text.length];
-        else if (at && node.text[at - 1] === '\n') before = [node.dom!, at - 1];
-        else consider([node.dom!, at], isSyntax ? 1 : at ? 3 : 2);
-      } else if (node.tag === 'br') {
-        if (offset === node.from && this.isShown(node))
-          consider([node.dom!.parentNode!, childIndex(node.dom!)], 2);
-      } else if (this.isShown(node)) {
-        for (const child of node.children)
-          visit(child, isSyntax || node.className.startsWith('md-mark'));
+    let isPastLine = false;
+    const visit = (node: LayoutNode, isShown: boolean, isSyntax: boolean) => {
+      if (isPastLine) return;
+      if (!isText(node)) {
+        isShown &&= this.isShown(node);
+        isSyntax ||= node.className.startsWith('md-mark');
+        for (const child of node.children) visit(child, isShown, isSyntax);
+        if (node.tag !== 'br') return;
       }
+      const text = isText(node) ? node.text : '';
+      const at = offset - node.from;
+      const endsLine = text.endsWith('\n') || text.endsWith('\r');
+      if (endsLine && at >= text.length) {
+        best = before = null;
+        bestRank = 0;
+        return;
+      }
+      isPastLine = endsLine;
+      if (!isShown) return;
+      const position: Position = isText(node)
+        ? [node.dom!, Math.min(Math.max(at, 0), text.length)]
+        : [node.dom!.parentNode!, childIndex(node.dom!)];
+      const rank = isSyntax ? 1 : at ? 3 : 2;
+      if (at < 0) after ??= position;
+      else if (at > text.length) before = position;
+      else if (rank > bestRank) [best, bestRank] = [position, rank];
     };
     const block = this.blockAt(offset);
-    if (block) visit(block, false);
+    if (block) visit(block, true, false);
     return best ?? after ?? before ?? [this.root, 0];
   }
 

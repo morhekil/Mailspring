@@ -1,5 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
-import { marked, mountEditor, select, selectRange, shown, source } from './editor-helpers.ts';
+import {
+  marked,
+  mountEditor,
+  select,
+  selectedRange,
+  selectRange,
+  shown,
+  source,
+} from './editor-helpers.ts';
 
 const isMac = process.platform === 'darwin';
 const lineKeys = [['Home', 'End'], ...(isMac ? [['Meta+ArrowLeft', 'Meta+ArrowRight']] : [])];
@@ -139,4 +147,40 @@ test('keys for the start and the end of the draft pass hidden syntax', async ({ 
   await press(page, `Shift+${documentEnd}`);
   await page.keyboard.type('x');
   expect(await source(page)).toBe('x');
+});
+
+for (const shift of ['', 'Shift+'])
+  for (const [draft, first] of [
+    ['a\n\n| b |\n| - |\n| c |\n\nd', 0],
+    ['    e\n\n| b |\n| - |\n| c |\n\n---\n\nd', 4],
+    ['> a\n>\n> | b |\n> | - |\n> | c |\n>\n> d', 2],
+    ['| b |\n| - |\n| c |', 0],
+  ] as const) {
+    const name = `every press of ${shift}Right and ${shift}Left moves on in ${JSON.stringify(draft)}`;
+    test(name, async ({ page }) => {
+      await mountEditor(page, draft);
+      const lastStop = async (start: number, key: string) => {
+        await selectRange(page, start);
+        for (let before = -1; ; ) {
+          const { head } = await selectedRange(page);
+          if (head === before) return head;
+          before = head;
+          await press(page, shift + key);
+        }
+      };
+      expect(await lastStop(first, 'ArrowRight')).toBe(draft.length);
+      expect(await lastStop(draft.length, 'ArrowLeft')).toBe(first);
+    });
+  }
+
+test('clicking beside a table puts the cursor in its text', async ({ page }) => {
+  await mountEditor(page, 'a\n\n| b |\n| - |\n| c |');
+  const cell = (await page.getByText('c', { exact: true }).boundingBox())!;
+  await page.mouse.click(cell.x + 200, cell.y + cell.height / 2);
+  const { head } = await selectedRange(page);
+  await page.keyboard.type('x');
+  expect((await source(page)).indexOf('x')).toBe(head);
+  expect(await page.evaluate(() => getSelection()!.focusNode!.nodeType === Node.TEXT_NODE)).toBe(
+    true
+  );
 });

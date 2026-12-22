@@ -48,6 +48,10 @@ const selectedNodes = () => {
   return [anchorNode, anchorOffset, focusNode, focusOffset] as const;
 };
 
+/** Chromium stops the cursor on both sides of a table, where the text next to it has a stop too. */
+const isBesideTable = (node: Node, offset: number) =>
+  [offset - 1, offset].some((i) => node.childNodes[i]?.nodeName === 'TABLE');
+
 export interface EditorOptions {
   source: string;
   /** The accessible name of the text box. */
@@ -115,13 +119,30 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     const [anchorNode, anchorOffset, focusNode, focusOffset] = nodes;
     if (composition || !root.contains(anchorNode) || !root.contains(focusNode)) return;
     if (nodes.every((value, i) => value === shownAt[i])) return;
+    const last = shownAt;
     shownAt = nodes;
     selection = {
       anchor: view.offsetAt(anchorNode!, anchorOffset),
       head: view.offsetAt(focusNode!, focusOffset),
     };
-    if (isSelectAll()) select({ anchor: 0, head: current.to });
+    if (isSelectAll()) return select({ anchor: 0, head: current.to });
+    if (!isHeld && isBesideTable(focusNode!, focusOffset)) leaveTableEdge(last);
     else reveal();
+  }
+
+  /** Goes to the stop that the text has here, or past it if that is where the cursor came from. */
+  function leaveTableEdge([, , lastNode, lastOffset]: typeof shownAt) {
+    const browser = document.getSelection()!;
+    const stop = view.positionAt(selection.head);
+    const { isCollapsed } = browser;
+    if (stop[0] === lastNode && stop[1] === lastOffset)
+      browser.modify(isCollapsed ? 'move' : 'extend', 'backward', 'character');
+    const [, , node, offset] = selectedNodes();
+    if (isBesideTable(node!, offset)) {
+      if (isCollapsed) browser.collapse(...stop);
+      else browser.extend(...stop);
+    }
+    readSelection();
   }
 
   /** Select All starts on the editor itself, but so can a drag or a key next to a table. */
@@ -179,7 +200,9 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     if (!isHeld) return;
     isHeld = false;
     readSelection();
-    reveal();
+    const [, , focusNode, focusOffset] = shownAt;
+    if (focusNode && isBesideTable(focusNode, focusOffset)) leaveTableEdge(shownAt);
+    else reveal();
   }
   const releases = ['pointerup', 'pointercancel', 'contextmenu'];
   for (const type of releases) window.addEventListener(type, release);
