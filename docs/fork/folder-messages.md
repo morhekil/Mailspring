@@ -13,6 +13,12 @@ Click a row or move with the arrow keys. The reading pane opens the conversation
 expands the chosen message, scrolls to it and outlines it. You can scroll away
 to read the other replies. Reply and forward shortcuts use the chosen message.
 
+An inline reply opens beneath the message you reply to. When the sending spinner
+appears, the reply moves to the newest position in the conversation and stays
+there when the sent message replaces the spinner. This is the bottom by default
+and the top in descending order. If sending fails, the draft returns to its
+place beneath the original message.
+
 Press **Enter** on a row to open the full conversation in a separate window.
 The window expands, scrolls to and outlines the message you chose. Pressing
 **Enter** on the same row again brings that window forward.
@@ -31,3 +37,8 @@ Run `npm run test:e2e -- folder-messages.spec.ts` against an isolated synthetic
 mailbox. The tests check five Inbox rows and two Sent rows in one six-message
 conversation, keyboard navigation, the Enter pop-out, a single-message star
 action and switching back to conversation rows.
+
+Run `MAILSPRING_E2E_BACKGROUND=1 npm run test:e2e -- reply-send-order.spec.ts`
+against source to check reply order with a hidden Electron window. The test
+holds the intercepted send until it has checked the spinner's position, then
+feeds the app a synthetic sent message and completion event.

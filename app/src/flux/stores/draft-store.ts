@@ -791,7 +791,7 @@ class DraftStore extends MailspringStore {
   _onSendDraftSuccess = ({ headerMessageId }) => {
     removeMarkdownDraft(headerMessageId);
     delete this._draftsSending[headerMessageId];
-    this.trigger({ headerMessageId });
+    this.trigger({ headerMessageId, deliverySucceeded: true });
   };
 
   _onSendDraftFailed = ({ headerMessageId, threadId, errorMessage, errorDetail }) => {

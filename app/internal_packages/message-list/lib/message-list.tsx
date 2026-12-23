@@ -1,11 +1,13 @@
 import classNames from 'classnames';
 import React from 'react';
 import ReactDOM from 'react-dom';
+import { partition } from 'underscore';
 import {
   localized,
   Utils,
   Actions,
   MessageStore,
+  DraftStore,
   Message,
   Thread,
   TaskQueue,
@@ -88,6 +90,15 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
   componentDidMount() {
     this._unsubscribers = [];
     this._unsubscribers.push(MessageStore.listen(this._onChange));
+    this._unsubscribers.push(
+      DraftStore.listen(({ headerMessageId, deliverySucceeded }) => {
+        // The sent row replaces the pending reply once the conversation re-reads the database.
+        if (deliverySucceeded) return;
+        if (this.state.messages.some((m) => m.draft && m.headerMessageId === headerMessageId)) {
+          this._onChange();
+        }
+      })
+    );
     this._revealSelection();
   }
 
@@ -532,10 +543,15 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
   };
 
   _getStateFromStores() {
+    const messages = MessageStore.items() || [];
+    const [sendingReplies, otherMessages] = partition(
+      messages,
+      (m) => m.draft && m.replyToHeaderMessageId && DraftStore.isSendingDraft(m.headerMessageId)
+    );
     return {
-      messages: MessageStore.items() || [],
+      messages: otherMessages.concat(sendingReplies),
       messagesExpandedState: MessageStore.itemsExpandedState(),
-      canCollapse: MessageStore.items().length > 1,
+      canCollapse: messages.length > 1,
       hasCollapsedItems: MessageStore.hasCollapsedItems(),
       currentThread: MessageStore.thread(),
       selectedMessageId: MessageStore.selectedMessageId(),
