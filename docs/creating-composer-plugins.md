@@ -335,7 +335,7 @@ Source: `app/src/extensions/composer-extension.ts`
 
 ### prepareNewDraft
 
-Called once when a brand-new draft is created, before it's displayed:
+Called once when a brand-new draft is created, before it's displayed. A built-in plugin that must transform the first draft after startup needs `syncInit: true` in its package manifest. The tracking-pixel remover uses synchronous activation so replies and forwards can strip recognized pixels from quoted mail before deferred plugins load.
 
 ```typescript
 import { ComposerExtension, Message } from 'mailspring-exports';

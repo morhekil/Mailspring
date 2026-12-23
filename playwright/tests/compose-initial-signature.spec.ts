@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import Database from 'better-sqlite3';
 import { expect, Page, test } from '@playwright/test';
 import {
   closeApp,
@@ -11,6 +12,9 @@ import {
   waitForMainWindow,
 } from '../helpers';
 
+const inlineImage = 'http://127.0.0.1:1/startup-photo.png';
+const receipt = 'https://getmailspring.com/open/MAIL1/startup-receipt';
+
 function profileWithSignature() {
   const dir = prepareTestConfigDir();
   const file = path.join(dir, 'config.json');
@@ -20,27 +24,38 @@ function profileWithSignature() {
   };
   config['*'].defaultSignatures = { 'account1@example.test': 'startup' };
   fs.writeFileSync(file, JSON.stringify(config, null, 2));
+  const db = new Database(path.join(dir, 'edgehill.db'), { fileMustExist: true });
+  try {
+    db.prepare('UPDATE MessageBody SET value = value || ?').run(
+      `<img src="${inlineImage}" width="120" height="80" alt="Startup photo"><img src="${receipt}">`
+    );
+  } finally {
+    db.close();
+  }
   return dir;
 }
 
-/** The reply draft open in this window, which belongs to the thread on screen. */
-const openReplyBody = (page: Page): Promise<string | undefined> =>
-  page.evaluate(() => {
+const openQuoteDraftBody = (page: Page, header: string): Promise<string | undefined> =>
+  page.evaluate((quoteHeader) => {
     const app = window as any;
     const threadId = app.$m.MessageStore.threadId();
     return Object.values(app.$m.DraftStore._draftSessions)
       .map((session: any) => session.draft())
-      .find((draft) => draft?.replyToHeaderMessageId && draft.threadId === threadId)?.body;
-  });
+      .find((draft) => draft?.[quoteHeader] && draft.threadId === threadId)?.body;
+  }, header);
 
-async function replyTo(page: Page, thread: number) {
+async function quoteThread(page: Page, thread: number, key: 'r' | 'f') {
   await openThread(page, thread);
   await expect(page.locator('#message-list .message-subject')).toContainText(
     await threadSubject(page, thread)
   );
-  await page.keyboard.press('r');
-  await expect.poll(() => openReplyBody(page)).toBeDefined();
-  return openReplyBody(page);
+  await page.keyboard.press(key);
+  const header = key === 'r' ? 'replyToHeaderMessageId' : 'forwardedHeaderMessageId';
+  await expect.poll(() => openQuoteDraftBody(page, header)).toBeDefined();
+  const body = await openQuoteDraftBody(page, header);
+  expect(body).toContain('<signature id="startup">');
+  expect(body).toContain(inlineImage);
+  expect(body).not.toContain(receipt);
 }
 
 /**
@@ -59,7 +74,7 @@ function holdDeferredPackages() {
 const deferredPackagesActive = (page: Page) =>
   page.evaluate(() => (window as any).AppEnv.packages.isPackageActive('composer-templates'));
 
-test('replies carry the default signature from the moment the workspace opens', async () => {
+test('startup replies and forwards strip receipts and preserve signatures and inline images', async () => {
   const { electronApp, configDir } = await launchApp(profileWithSignature());
   try {
     await electronApp.context().addInitScript(holdDeferredPackages);
@@ -67,12 +82,13 @@ test('replies carry the default signature from the moment the workspace opens', 
     await startup.reload();
     await startup.locator('.item-compose').waitFor();
 
-    expect(await replyTo(startup, 0)).toContain('<signature id="startup">');
+    await quoteThread(startup, 0, 'r');
+    await quoteThread(startup, 1, 'f');
     expect(await deferredPackagesActive(startup)).toBe(false);
 
     await startup.evaluate(() => (window as any).activateDeferredPackages());
-    expect(await deferredPackagesActive(startup)).toBe(true);
-    expect(await replyTo(startup, 1)).toContain('<signature id="startup">');
+    await expect.poll(() => deferredPackagesActive(startup)).toBe(true);
+    await quoteThread(startup, 2, 'r');
   } finally {
     await closeComposerWindows(electronApp);
     await closeApp(electronApp, configDir);
