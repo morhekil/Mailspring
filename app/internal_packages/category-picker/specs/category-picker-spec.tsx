@@ -115,6 +115,85 @@ describe('MovePickerPopover', function () {
     });
   });
 
+  it("lists the other inbox when moving one account's message from All Inboxes", function () {
+    setupFor.call(this);
+    const otherInbox = new Folder({
+      id: 'foreign-inbox',
+      accountId: 'foreign',
+      role: 'inbox',
+      path: 'INBOX',
+    });
+    const observable = MailspringTestUtils.mockObservable([this.inboxCategory, otherInbox], {});
+    (observable as any).sort = () => observable;
+    (Categories.forAccount as any).andReturn(observable);
+    (FocusedPerspectiveStore.current as any).andReturn(
+      MailboxPerspective.forCategories([this.inboxCategory, otherInbox])
+    );
+    spyOn(AccountStore, 'accountForId').andCallFake((id) => ({
+      id,
+      emailAddress: `${id}@example.test`,
+    }));
+    spyOn(CategoryStore, 'getTrashCategory').andReturn(
+      new Folder({ role: 'trash', path: 'Trash' })
+    );
+    let picker: MovePickerPopover;
+    ReactTestUtils.renderIntoDocument(
+      <MovePickerPopover
+        ref={(component) => {
+          picker = component;
+        }}
+        threads={[new Thread({ id: 't1', accountId: TEST_ACCOUNT_ID })]}
+        account={this.account}
+      />
+    );
+    const ids = picker.state.categoryData.map((row) => row.category?.id);
+    expect(ids).toContain(otherInbox.id);
+    expect(ids).not.toContain(this.inboxCategory.id);
+  });
+
+  it('finds nested destinations by account and path even when the folder names match', function () {
+    setupFor.call(this);
+    const foreign = new Label({
+      id: 'foreign-2026',
+      path: 'Clients/Travel/2026',
+      accountId: 'foreign',
+    });
+    const local = new Folder({
+      id: 'local-2026',
+      path: 'Clients/Travel/2026',
+      accountId: TEST_ACCOUNT_ID,
+    });
+    const observable = MailspringTestUtils.mockObservable([local, foreign], {});
+    (observable as any).sort = () => observable;
+    (Categories.forAccount as any).andReturn(observable);
+    spyOn(AccountStore, 'accountForId').andCallFake((id) => ({
+      label: id === 'foreign' ? 'Work Mail' : 'Personal Mail',
+      emailAddress: `${id}@example.test`,
+    }));
+    spyOn(CategoryStore, 'getTrashCategory').andReturn(
+      new Folder({ role: 'trash', path: 'Trash' })
+    );
+    const thread = new Thread({ id: 't1', accountId: TEST_ACCOUNT_ID });
+    let picker: MovePickerPopover;
+    ReactTestUtils.renderIntoDocument(
+      <MovePickerPopover
+        threads={[thread]}
+        account={this.account}
+        ref={(component) => {
+          picker = component;
+        }}
+      />
+    );
+    const view = ReactDOM.findDOMNode(picker) as Element;
+    expect(view.textContent).toContain('Work Mail');
+    expect(view.textContent).toContain('Personal Mail');
+    const input = view.querySelector('input');
+    ReactTestUtils.Simulate.change(input, { target: { value: 'Work Clients 2026' } } as any);
+    expect(view.textContent).toContain('Clients/Travel/2026');
+    expect(view.textContent).toContain('Work Mail');
+    expect(view.textContent).not.toContain('Personal Mail');
+  });
+
   describe("'create new' item", function () {
     beforeEach(function () {
       setupForCreateNew.call(this);

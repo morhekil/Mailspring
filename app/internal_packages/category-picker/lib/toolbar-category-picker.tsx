@@ -41,14 +41,14 @@ const MovePicker: React.FC<{ items: Thread[] }> & { containerRequired?: boolean 
     });
   }, [items, account, sheetDepth]);
 
-  if (!account) {
+  if (!items.length) {
     return <span />;
   }
 
   const handlers: Record<string, () => void> = {
     'core:change-folders': onOpenMovePopover,
   };
-  if (account.usesLabels()) {
+  if (account?.usesLabels()) {
     handlers['core:change-labels'] = onOpenLabelsPopover;
   }
 
@@ -73,7 +73,7 @@ const MovePicker: React.FC<{ items: Thread[] }> & { containerRequired?: boolean 
             aria-hidden="true"
           />
         </button>
-        {account.usesLabels() && (
+        {account?.usesLabels() && (
           <button
             tabIndex={-1}
             ref={labelEl}

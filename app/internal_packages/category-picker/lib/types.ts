@@ -7,6 +7,7 @@ export type CategoryData = {
   searchValue?: string;
   category?: Category;
   displayName?: string;
+  accountName?: string;
   backgroundColor?: string;
   usage?: number;
   numThreads?: number;
