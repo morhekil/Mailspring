@@ -1,8 +1,8 @@
 import _str from 'underscore.string';
 import MailspringStore from 'mailspring-store';
-import * as Actions from '../actions';
 import { Message } from '../models/message';
 import { SendDraftTask } from '../tasks/send-draft-task';
+import TaskQueue from './task-queue';
 import * as ExtensionRegistry from '../../registries/extension-registry';
 
 export interface ISendAction {
@@ -10,7 +10,7 @@ export interface ISendAction {
   iconUrl: string | null;
   configKey: string;
   isAvailableForDraft: ({ draft }: { draft: Message }) => boolean;
-  performSendAction: ({ draft }: { draft: Message }) => void;
+  performSendAction: ({ draft }: { draft: Message }) => void | Promise<void>;
 }
 
 const ACTION_CONFIG_KEY = 'core.sending.defaultSendType';
@@ -20,7 +20,9 @@ const DefaultSendAction: ISendAction = {
   iconUrl: null,
   configKey: DefaultSendActionKey,
   isAvailableForDraft: () => true,
-  performSendAction: ({ draft }) => Actions.queueTask(SendDraftTask.forSending(draft)),
+  async performSendAction({ draft }) {
+    await TaskQueue.queueAndWaitForLocal(SendDraftTask.forSending(draft));
+  },
 };
 
 function verifySendAction(sendAction: ISendAction, extension: { name?: string } = {}) {

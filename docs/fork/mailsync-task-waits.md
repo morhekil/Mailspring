@@ -14,6 +14,8 @@ Email export checks the task result and the output file before opening or attach
 
 Mailspring leaves unsaved draft edits in the open composer when a save is interrupted. When changing the From account, it reads back the draft in the selected account before removing the original. A redirect whose outcome is uncertain keeps its staged attachments. Check Sent before trying the redirect again.
 
+With Undo Send off, **Send** waits for Mailsync to confirm that it saved the send task before closing a pop-out. If submission is lost or unconfirmed, Mailspring clears the sending indicator and leaves the draft and its attachments available. A lost submission can be sent again from the draft. Check Sent before trying again after an unconfirmed submission. Mailspring never creates a second send task automatically.
+
 Interrupted cross-account moves stop at the failed step. Repeat the same move after checking the source and destination. Mailspring uses the existing transfer checkpoints to verify copies already made. [Cross-account message transfers](move-between-accounts.md)
 
 General tasks are never requeued by this check. Send Later [recovers the latest schedule metadata](scheduled-delivery.md) from the current draft and holds delivery of that draft until the schedule is saved. It uses the saved schedule for other drafts.
