@@ -8,7 +8,7 @@ To start in rich text instead, turn off **Use Markdown for new drafts** in **Pre
 
 The [editor's key list](../../markdown-editor/README.md#keys) covers lists, quotes, formatting shortcuts and undo. The clipboard holds Markdown as plain text. Pasting or dropping a file attaches it. Click the empty space below the message to put the cursor at the end.
 
-Your signature and any quoted message appear in a separate frame under the editor. You cannot edit them there. Change the signature from the From row. Scroll within the frame to read a long quote.
+Your signature and any quoted message appear in a read-only frame under the editor. When the body has focus, the border surrounds the text, signature and quote together. The inline composer also shows a faint blue outline. High-contrast mode uses the system highlight color to show body focus. Change the signature from the From row. Scroll within the frame to read a long quote.
 
 When you press **Send**, the message body becomes read-only and hides Markdown markers. The button shows **Attaching…** while files are still being added. If Mailspring cannot prepare the message, you can edit the draft and try again.
 

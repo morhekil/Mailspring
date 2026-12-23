@@ -147,6 +147,65 @@ test('Tab leaves the editor in both directions without changing the source', asy
   }
 });
 
+for (const withSignature of [true, false]) {
+  test(`an inline reply shows body focus around the composer ${withSignature ? 'with' : 'without'} a signature`, async ({}, testInfo) => {
+    const dir = profile(() => {});
+    seedMessageBodies(dir, '<p>Original message</p>');
+    const app = await launchApp(dir);
+    const { mainWindow } = app;
+    let bodyOutline: string;
+    let forcedColorsOutline: string;
+    try {
+      await mainWindow.evaluate((withSignature) => {
+        const config = (window as any).AppEnv.config;
+        config.set(
+          'signatures',
+          withSignature
+            ? { test: { id: 'test', title: 'Test', body: '<div>Test signature</div>' } }
+            : {}
+        );
+        config.set('defaultSignatures', withSignature ? { 'account1@example.test': 'test' } : {});
+      }, withSignature);
+      await openThread(mainWindow, 0);
+      await mainWindow.keyboard.press('r');
+      const editor = markdownEditor(mainWindow);
+      await expect(editor).toBeFocused();
+      await mainWindow.keyboard.type('Reply text');
+
+      const frame = quoteFrame(mainWindow);
+      await expect(frame.getByText('Original message')).toBeVisible();
+      await expect(frame.locator('signature')).toHaveCount(withSignature ? 1 : 0);
+      if (withSignature) {
+        await expect(frame.getByText('Test signature')).toBeVisible();
+      }
+
+      const composer = mainWindow.locator('#message-list .composer-outer-wrap');
+      const body = composer.locator('.composer-editor-markdown');
+      await mainWindow.keyboard.press('Tab');
+      await expect(editor).not.toBeFocused();
+      const blurredBorder = await body.evaluate((el) => getComputedStyle(el).borderTopColor);
+      await mainWindow.keyboard.press('Shift+Tab');
+      await expect(editor).toBeFocused();
+      await composer.screenshot({ path: testInfo.outputPath('keyboard-focused-reply.png') });
+      await expect(composer).not.toHaveCSS('box-shadow', 'none');
+      await expect(body).not.toHaveCSS('border-top-color', blurredBorder);
+      bodyOutline = await editor.evaluate((el) => getComputedStyle(el).outlineStyle);
+
+      await mainWindow.keyboard.type('!');
+      await expect(editor).toHaveText('Reply text!');
+      await mainWindow.emulateMedia({ forcedColors: 'active' });
+      forcedColorsOutline = await body.evaluate((el) => getComputedStyle(el).outlineStyle);
+      await mainWindow.emulateMedia({ forcedColors: 'none' });
+      await mainWindow.keyboard.press('Shift+Tab');
+      await expect(editor).not.toBeFocused();
+    } finally {
+      await quit(app);
+    }
+    expect(bodyOutline).toBe('none');
+    expect(forcedColorsOutline).toBe('solid');
+  });
+}
+
 test('a pasted or dropped file is attached once and inserts no text', async () => {
   const dir = profile(() => {});
   const image = path.join(dir, 'pasted.png');
