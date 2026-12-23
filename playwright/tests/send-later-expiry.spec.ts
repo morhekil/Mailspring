@@ -1,5 +1,5 @@
 import { ElectronApplication, expect, Page, test } from '@playwright/test';
-import { closeApp, closeComposerWindows, launchApp, openThread } from '../helpers';
+import { closeApp, closeComposerWindows, findComposer, launchApp, openThread } from '../helpers';
 import { markdownEditor, profile, setSource, waitForPopout } from '../markdown-helpers';
 
 /**
@@ -211,3 +211,136 @@ for (const undo of [true, false]) {
     }
   });
 }
+
+test('an Undo written to a stopped Mailsync process survives its replacement', async () => {
+  test.skip(process.platform === 'win32', 'Requires POSIX process suspension');
+  const { electronApp, mainWindow, configDir } = await launchApp(profile(() => {}));
+  try {
+    const toast = mainWindow.locator('.undo-redo-toast');
+    await toast.waitFor({ state: 'attached' });
+    await mainWindow.evaluate(async () => {
+      const app = window as any;
+      const { AccountStore, Actions, TaskQueue } = app.$m;
+      const bridge = app.AppEnv.mailsyncBridge;
+      const account = AccountStore.accounts()[0];
+      const { resourcePath } = app.AppEnv.getLoadSettings();
+      const keyManager = require(`${resourcePath}/src/key-manager`).default;
+      keyManager.insertAccountSecrets = async (input) => {
+        const account = input.clone();
+        Object.assign(account.settings, {
+          imap_allow_insecure_ssl: false,
+          smtp_allow_insecure_ssl: false,
+          imap_password: 'synthetic',
+          smtp_password: 'synthetic',
+        });
+        return account;
+      };
+      const waitForPerformLocal = TaskQueue.waitForPerformLocal;
+      TaskQueue.waitForPerformLocal = (task) => {
+        const playwright = process.env.PLAYWRIGHT;
+        delete process.env.PLAYWRIGHT;
+        try {
+          return waitForPerformLocal(task);
+        } finally {
+          process.env.PLAYWRIGHT = playwright;
+        }
+      };
+      const send = bridge.sendMessageToAccount.bind(bridge);
+      app.sent = [];
+      app.engineTrace = [];
+      Actions.mailsyncProcessReady?.listen((id) =>
+        app.engineTrace.push(['ready', id, bridge.clients()[id]._proc.pid])
+      );
+      bridge.sendMessageToAccount = (id, command) => {
+        if (command.task?.constructor.name === 'SendDraftTask') {
+          app.sent.push(command.task.toJSON());
+          return;
+        }
+        if (command.task?.pluginId === 'send-later') {
+          app.engineTrace.push([
+            'schedule',
+            bridge.clients()[id]._proc.pid,
+            command.task.modelId,
+            command.task.value.expiration,
+          ]);
+        }
+        send(id, command);
+        if (command.task?.pluginId === 'send-later' && command.task.value.expiration === null) {
+          app.undoWritten ||= command.task.modelId;
+        }
+      };
+      const old = bridge.clients()[account.id];
+      await bridge.forceRelaunchClient(account);
+      old?.kill();
+      await new Promise<void>((resolve, reject) => {
+        const client = bridge.clients()[account.id];
+        client.on('deltas', (lines) => {
+          if (lines.some((line) => line.includes('"modelClass":"ProcessState"'))) resolve();
+        });
+        client.once('close', ({ error }) =>
+          reject(error || new Error('Mailsync exited before startup'))
+        );
+      });
+      app.AppEnv.config.set('core.sending.undoSend', 15000);
+    });
+
+    await mainWindow.locator('.item-compose').click();
+    const composer = (await findComposer(electronApp))!;
+    const recipient = composer.locator('.composer-participant-field.to-field input');
+    await recipient.fill('recipient@example.test');
+    await recipient.press('Comma');
+    await composer.getByPlaceholder('Subject').fill('Restart verification');
+    await setSource(composer, 'Undo during Mailsync restart');
+    await composer.locator('.btn-send').click();
+    await expect(toast.getByText('Send now instead')).toBeVisible();
+
+    const oldPid = await mainWindow.evaluate(() => {
+      const app = window as any;
+      const account = app.$m.AccountStore.accounts()[0];
+      app.stoppedEngine = app.AppEnv.mailsyncBridge.clients()[account.id]._proc;
+      app.stoppedEngine.kill('SIGSTOP');
+      return app.stoppedEngine.pid;
+    });
+    await toast.getByText('Undo', { exact: true }).click();
+    await expect
+      .poll(async () => Boolean(await mainWindow.evaluate(() => (window as any).undoWritten)))
+      .toBe(true);
+    await mainWindow.evaluate(() => {
+      const app = window as any;
+      app.stoppedEngine.kill('SIGKILL');
+      app.stoppedEngine = null;
+    });
+    await expect
+      .poll(() =>
+        mainWindow.evaluate((oldPid) => {
+          const app = window as any;
+          const pid =
+            app.AppEnv.mailsyncBridge.clients()[app.$m.AccountStore.accounts()[0].id]?._proc?.pid;
+          return Boolean(pid && pid !== oldPid);
+        }, oldPid)
+      )
+      .toBe(true);
+    await expect
+      .poll(() =>
+        mainWindow.evaluate(async () => {
+          const app = window as any;
+          const { DatabaseStore, Message } = app.$m;
+          const draft = await DatabaseStore.find(Message, app.undoWritten);
+          return draft?.metadataForPluginId('send-later')?.expiration;
+        })
+      )
+      .toBe(null);
+    expect(await sent(mainWindow)).toBe(0);
+  } finally {
+    const trace = await mainWindow.evaluate(() => (window as any).engineTrace).catch(() => null);
+    if (trace) {
+      await test.info().attach('Mailsync restart trace', {
+        body: JSON.stringify(trace),
+        contentType: 'application/json',
+      });
+    }
+    await mainWindow.evaluate(() => (window as any).stoppedEngine?.kill('SIGKILL')).catch(() => {});
+    await closeComposerWindows(electronApp);
+    await closeApp(electronApp, configDir);
+  }
+});

@@ -246,6 +246,8 @@ export class MailsyncProcess extends EventEmitter {
         rs.push(`${JSON.stringify(this.account)}\n${JSON.stringify(this.identity)}\n`);
         rs.push(null);
         rs.pipe(this._proc.stdin, { end: false });
+        // The engine reads the account and identity before accepting stdin commands.
+        rs.once('end', () => this.emit('ready'));
       });
     }
   }

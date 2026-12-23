@@ -27,6 +27,7 @@ const settle = async () => {
 describe('Send Later expiration', () => {
   // The row the sync engine holds, and the action key of each message handed over for delivery.
   let saved: Message;
+  let otherDraftWithSameHeader: Message;
   let deliveries: string[];
 
   // Mailsync applies queued tasks in order. While it is busy they wait in `heldTasks`.
@@ -46,7 +47,10 @@ describe('Send Later expiration', () => {
     heldTasks = [];
     for (const task of tasks) {
       if (task instanceof SyncbackDraftTask) saved = task.draft.clone();
-      if (task instanceof SyncbackMetadataTask) save(task.value);
+      if (task instanceof SyncbackMetadataTask) {
+        const expiration = task.value.expiration && new Date(task.value.expiration * 1000);
+        save({ ...task.value, expiration });
+      }
       task.status = Task.Status.Remote;
     }
     const ready = localWaiters.filter(({ task }) => task.hasRunLocally());
@@ -89,6 +93,7 @@ describe('Send Later expiration', () => {
       from: [new Contact({ email: 'sender@example.test' })],
     });
     save({ expiration: past(), actionKey: 'send-and-archive' });
+    otherDraftWithSameHeader = null;
     deliveries = [];
     engineIsBusy = false;
     heldTasks = [];
@@ -101,8 +106,11 @@ describe('Send Later expiration', () => {
     spyOn(AppEnv, 'reportError');
     spyOn(AccountStore, 'accountForEmail').andReturn({ id: 'account-1' } as any);
     spyOn(MessageBodyProcessor, 'updateCacheForMessage').andReturn(Promise.resolve());
+    spyOn(DatabaseStore, 'find').andCallFake((_model, id) =>
+      Promise.resolve(saved?.id === id ? saved.clone() : null)
+    );
     spyOn(DatabaseStore, 'findBy').andCallFake(() => {
-      const row = Promise.resolve(saved && saved.clone());
+      const row = Promise.resolve((otherDraftWithSameHeader || saved)?.clone());
       return Object.assign(row, { include: () => row }) as any;
     });
     spyOn(SendActionsStore, 'sendActionForKey').andCallFake(
@@ -226,6 +234,93 @@ describe('Send Later expiration', () => {
     it('still delivers when the engine restarts without the change', async () => {
       engineIsBusy = true;
       Actions.queueTask(new SyncbackDraftTask({ draft: saved.clone() }));
+      heldTasks = [];
+      engineIsBusy = false;
+      snapshotEvent()();
+      await settle();
+      advanceClock(65 * 1000);
+      await settle();
+      expect(deliveries).toEqual(['send-and-archive']);
+    });
+
+    for (const choice of ['undo', 'unschedule', 'reschedule']) {
+      it(`recovers a lost ${choice} after the engine restarts`, async () => {
+        const deliverEvent = snapshotEvent();
+        const expiration = choice === 'reschedule' ? future() : null;
+        engineIsBusy = true;
+        if (choice === 'undo') {
+          Actions.queueUndoOnlyTask(
+            SyncbackMetadataTask.forSaving({
+              model: saved,
+              pluginId: PLUGIN_ID,
+              value: { ...schedule(), isUndoSend: true },
+              undoValue: { expiration: null, isUndoSend: true },
+            })
+          );
+          UndoRedoStore.undo();
+        } else {
+          const session = await DraftStore.sessionForClientId(headerMessageId);
+          session.changes.addPluginMetadata(PLUGIN_ID, { expiration });
+          Actions.queueTask(new SyncbackDraftTask({ draft: session.draft() }), {
+            preserveSendSchedule: true,
+          });
+          session.teardown();
+          delete DraftStore._draftSessions[headerMessageId];
+        }
+        await settle();
+        expect(heldTasks).toHaveLength(1);
+        heldTasks = [];
+
+        deliverEvent();
+        advanceClock(65 * 1000);
+        await settle();
+        expect(deliveries).toEqual([]);
+
+        engineIsBusy = false;
+        Actions.mailsyncProcessReady(saved.accountId, () => true);
+        await settle();
+        expect(Number(schedule().expiration)).toBe(Math.round(Number(expiration) / 1000) * 1000);
+        expect(queuedTasks.slice(1).map((task) => task.constructor.name)).toEqual([
+          'SyncbackMetadataTask',
+        ]);
+        deliverEvent();
+        deliverEvent();
+        await settle();
+        expect(deliveries).toEqual([]);
+      });
+    }
+
+    it('restores the schedule of the addressed draft when a second draft shares its header', async () => {
+      engineIsBusy = true;
+      Actions.queueTask(
+        SyncbackMetadataTask.forSaving({
+          model: saved,
+          pluginId: PLUGIN_ID,
+          value: { expiration: null, isUndoSend: true },
+        })
+      );
+      heldTasks = [];
+      otherDraftWithSameHeader = saved.clone();
+      otherDraftWithSameHeader.id = 'another-draft';
+      engineIsBusy = false;
+      Actions.mailsyncProcessReady(saved.accountId, () => true);
+      await settle();
+      expect(schedule().expiration).toBe(null);
+      expect(otherDraftWithSameHeader.metadataForPluginId(PLUGIN_ID).expiration).not.toBe(null);
+    });
+
+    it('lets another draft on the same account expire while a lost Undo is still pending', async () => {
+      const otherDraft = saved.clone();
+      otherDraft.id = 'other-scheduled-draft';
+      otherDraft.headerMessageId = 'other-scheduled-header';
+      engineIsBusy = true;
+      Actions.queueTask(
+        SyncbackMetadataTask.forSaving({
+          model: otherDraft,
+          pluginId: PLUGIN_ID,
+          value: { expiration: null, isUndoSend: true },
+        })
+      );
       heldTasks = [];
       engineIsBusy = false;
       snapshotEvent()();
