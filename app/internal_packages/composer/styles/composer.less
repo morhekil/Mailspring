@@ -23,6 +23,12 @@
     border-color: @text-color-link;
   }
 
+  @media (forced-colors: active) {
+    &:has(.md-editor:focus-visible) {
+      outline: 2px solid Highlight;
+    }
+  }
+
   .md-editor {
     // The scroll region sets `none` while it scrolls. Inheriting it would restyle the whole draft,
     // about 47 ms in a 150 KB one, and send clicks to what is behind the editor.
@@ -93,7 +99,6 @@
     margin-bottom: @spacing-half + 1;
   }
 
-  .md-editor:focus-visible,
   iframe:focus-visible {
     outline: 2px solid @text-color-link;
     outline-offset: -2px;
