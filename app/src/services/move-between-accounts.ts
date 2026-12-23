@@ -1,0 +1,166 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import {
+  AccountStore,
+  Category,
+  CategoryStore,
+  ChangeFolderTask,
+  DatabaseStore,
+  Folder,
+  GetMessageRFC2822Task,
+  Message,
+  Task,
+  TaskQueue,
+  Thread,
+  localized,
+} from 'mailspring-exports';
+import { ImportMessagesTask } from '../flux/tasks/import-messages-task';
+
+export function canMoveBetweenAccounts(
+  accountIds: string[],
+  destination: Category,
+  sourceCategories: Category[]
+) {
+  return (
+    accountIds.length > 0 &&
+    !accountIds.includes(destination.accountId) &&
+    !!AccountStore.accountForId(destination.accountId) &&
+    !destination.isLockedCategory() &&
+    destination.role !== 'snoozed' &&
+    accountIds.every(
+      (id) =>
+        !!AccountStore.accountForId(id) &&
+        CategoryStore.getTrashCategory(id) instanceof Folder &&
+        !sourceCategories.some(
+          (category) =>
+            category.accountId === id && (category.isLockedCategory() || category.role === 'trash')
+        )
+    )
+  );
+}
+
+async function performRemotely<T extends Task>(task: T, failureMessage: string): Promise<T> {
+  const local = await TaskQueue.queueAndWaitForLocal(task);
+  const result =
+    local.status === Task.Status.Remote ? await TaskQueue.waitForPerformRemote(task) : local;
+  if (!result || result.status !== Task.Status.Complete || result.error) {
+    throw new Error(failureMessage);
+  }
+  return result;
+}
+
+const inFlight = new Set<string>();
+
+export async function moveBetweenAccounts(
+  selection: Thread[],
+  destination: Category,
+  sourceCategories: Category[]
+) {
+  const accountIds = [...new Set(selection.map((item) => item.accountId))];
+  if (!canMoveBetweenAccounts(accountIds, destination, sourceCategories)) {
+    throw new Error(
+      localized(
+        'Choose an available folder in another account, and select messages outside Drafts, Sent, and Trash.'
+      )
+    );
+  }
+
+  const selectedMessageIds = selection.flatMap((item) =>
+    item.listMessage ? [item.listMessage.id] : []
+  );
+  const threadIds = selection.filter((item) => !item.listMessage).map((item) => item.id);
+  const selectedMessages = await DatabaseStore.modelify<Message>(Message, selectedMessageIds);
+  const threadMessages = threadIds.length
+    ? await DatabaseStore.findAll<Message>(Message, { threadId: threadIds, draft: false })
+    : [];
+  const messages = [
+    ...new Map([...selectedMessages, ...threadMessages].map((m) => [m.id, m])).values(),
+  ];
+  if (
+    selectedMessages.length !== selectedMessageIds.length ||
+    threadIds.some((id) => !threadMessages.some((message) => message.threadId === id)) ||
+    messages.some((message) => message.draft || !accountIds.includes(message.accountId))
+  ) {
+    throw new Error(
+      localized(
+        'Some selected messages are no longer available. Refresh the source folder and try again.'
+      )
+    );
+  }
+  if (messages.some((message) => inFlight.has(message.id))) {
+    throw new Error(
+      localized('A selected message is already being moved. Wait for the move to finish.')
+    );
+  }
+
+  messages.forEach((message) => inFlight.add(message.id));
+  let directory: string;
+  try {
+    directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mailspring-transfer-'));
+    const items = [];
+    for (const [index, message] of messages.entries()) {
+      const filepath = path.join(directory, `${index}.eml`);
+      const failure = localized(
+        'Could not fetch a complete message from the source account. Check that the source account is online and try again.'
+      );
+      await performRemotely(
+        new GetMessageRFC2822Task({
+          accountId: message.accountId,
+          messageId: message.id,
+          filepath,
+        }),
+        failure
+      );
+      if (!(await fs.promises.stat(filepath).catch(() => null))?.size) {
+        throw new Error(failure);
+      }
+      items.push({
+        filepath,
+        date: message.date ? Math.floor(+message.date / 1000) : -1,
+        unread: !!message.unread,
+        starred: !!message.starred,
+      });
+    }
+
+    const failure = localized(
+      'Could not verify the complete message in the destination. The source messages were kept. Check the destination before retrying.'
+    );
+    const imported = await performRemotely(
+      new ImportMessagesTask({
+        accountId: destination.accountId,
+        categoryId: destination.id,
+        items,
+      }),
+      failure
+    );
+    if (!imported.verified) throw new Error(failure);
+
+    for (const accountId of accountIds) {
+      const folder = CategoryStore.getTrashCategory(accountId);
+      if (!(folder instanceof Folder)) {
+        throw new Error(
+          localized(
+            'The destination copy was verified, but the source Trash folder is unavailable. Check the source account.'
+          )
+        );
+      }
+      await performRemotely(
+        new ChangeFolderTask({
+          accountId,
+          folder,
+          messages: messages.filter((message) => message.accountId === accountId),
+          canBeUndone: false,
+        }),
+        localized(
+          'The destination copy was verified, but Mailspring could not move the original to Trash. Check the source account.'
+        )
+      );
+    }
+  } finally {
+    messages.forEach((message) => inFlight.delete(message.id));
+    if (directory) {
+      await fs.promises.rm(directory, { recursive: true, force: true }).catch(AppEnv.reportError);
+    }
+  }
+}
