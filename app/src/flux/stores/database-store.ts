@@ -155,6 +155,14 @@ class DatabaseStore extends MailspringStore {
     this.setupEmitter();
 
     if (!AppEnv.inSpecMode()) {
+      AppEnv.onBeforeUnload((readyToUnload: () => void) => {
+        const agent = this._agent;
+        if (!agent) return true;
+        // Keep the renderer alive until Node has reaped its child and closed the pipes.
+        agent.once('close', readyToUnload);
+        agent.kill();
+        return false;
+      });
       this.open();
     }
   }
@@ -384,9 +392,7 @@ class DatabaseStore extends MailspringStore {
         agent.on('close', (code) => {
           debug(`Query Agent: exited with code ${code}`);
           if (this._agent === agent) this._agent = null;
-          // The agent exits after 5s idle, which can race a query sent just before, and when
-          // it can't open the database (database-agent.js). Its unanswered queries run in this
-          // process instead of waiting forever; if the database can't be opened, they fail.
+          // Run unanswered queries locally if the agent exits before replying.
           for (const id of Object.keys(openQueries)) {
             const { query, values, resolve } = openQueries[id];
             delete openQueries[id];

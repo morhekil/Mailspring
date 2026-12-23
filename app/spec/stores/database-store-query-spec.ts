@@ -1,5 +1,9 @@
-import { EventEmitter } from 'events';
+import { EventEmitter, once } from 'events';
 import childProcess from 'child_process';
+import fs from 'fs';
+import path from 'path';
+import { clearTimeout, setTimeout } from 'timers';
+import Sqlite3 from 'better-sqlite3';
 import DatabaseStore from '../../src/flux/stores/database-store';
 
 describe('DatabaseStore._query', () => {
@@ -41,7 +45,7 @@ describe('DatabaseStore._query', () => {
     const pending = DatabaseStore._query('SELECT * FROM Thread', [], true);
     await Promise.resolve();
     expect(agent.send).toHaveBeenCalled();
-    agent.emit('close', 0); // the agent's 5s idle exit, racing the query
+    agent.emit('close', 0);
 
     expect(await pending).toEqual([{ id: 't1' }]);
     expect(DatabaseStore._agent).toBe(null);
@@ -60,5 +64,31 @@ describe('DatabaseStore._query', () => {
     let error = null;
     await pending.catch((e) => (error = e));
     expect(error.message).toContain('unable to open database file');
+  });
+
+  it('exits when its parent disconnects after a query', async () => {
+    const dir = fs.mkdtempSync(path.join(AppEnv.getConfigDirPath(), 'database-agent-'));
+    const previousPath = DatabaseStore._databasePath;
+    DatabaseStore._databasePath = path.join(dir, 'edgehill.db');
+    try {
+      new Sqlite3(DatabaseStore._databasePath).close();
+      const response = await DatabaseStore._executeInBackground('SELECT 1 AS result', []);
+      expect(response.results).toEqual([{ result: 1 }]);
+      expect(response.agentTime).toBeGreaterThan(-1);
+      const agent = DatabaseStore._agent;
+      const exited = once(agent, 'exit');
+      agent.disconnect();
+      let timer;
+      try {
+        const deadline = new Promise((resolve) => (timer = setTimeout(resolve, 1500, ['timeout'])));
+        expect((await Promise.race([exited, deadline]))[0]).toBe(0);
+      } finally {
+        clearTimeout(timer);
+        if (agent.exitCode === null && agent.signalCode === null) agent.kill();
+      }
+    } finally {
+      DatabaseStore._databasePath = previousPath;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -37,6 +37,11 @@ and sidebar counts keep their existing behavior.
 Turn on **Preferences > Mail > Reading > Group messages by conversation in folders**
 to restore one row per conversation.
 
+Each window starts a read-only SQLite process on its first background query.
+The process stays open while the window is idle so the next folder refresh can
+reuse it. Reloading or closing the window stops the process and releases its
+database handles.
+
 ## Verify
 
 Run `npm run test:e2e -- folder-messages.spec.ts` against an isolated synthetic
@@ -51,3 +56,7 @@ Run `MAILSPRING_E2E_BACKGROUND=1 npm run test:e2e -- reply-send-order.spec.ts`
 against source to check reply order with a hidden Electron window. The test
 holds the intercepted send until it has checked the spinner's position, then
 feeds the app a synthetic sent message and completion event.
+
+Run `MAILSPRING_E2E_BACKGROUND=1 npm run test:e2e -- database-query-agent.spec.ts`
+to check that a read after idle reuses the query process and both reload and
+quit release it.
