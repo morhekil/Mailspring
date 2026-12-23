@@ -1,8 +1,7 @@
 const Sqlite3 = require('better-sqlite3');
 const dbs = {};
 
-const deathDelay = 5000;
-let deathTimer = setTimeout(() => process.exit(0), deathDelay);
+process.on('disconnect', () => process.exit(0));
 
 function getDatabase(dbpath) {
   if (dbs[dbpath]) {
@@ -19,13 +18,11 @@ function getDatabase(dbpath) {
   return Promise.resolve(dbs[dbpath]);
 }
 
-process.on('message', m => {
-  clearTimeout(deathTimer);
+process.on('message', (m) => {
   const { query, values, id, dbpath } = m;
   const start = Date.now();
 
-  getDatabase(dbpath).then(db => {
-    clearTimeout(deathTimer);
+  getDatabase(dbpath).then((db) => {
     const fn = query.startsWith('SELECT') ? 'all' : 'run';
     try {
       const stmt = db.prepare(query);
@@ -35,8 +32,5 @@ process.on('message', m => {
       // Without a reply the caller's promise would never settle.
       process.send({ type: 'error', error: err.toString(), id, agentTime: Date.now() - start });
     }
-
-    clearTimeout(deathTimer);
-    deathTimer = setTimeout(() => process.exit(0), deathDelay);
   });
 });
