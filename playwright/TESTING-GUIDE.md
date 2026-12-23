@@ -112,8 +112,27 @@ signature that follows them.
 
 Key points:
 - The `PLAYWRIGHT=1` env var is set at launch. App code checks `process.env.PLAYWRIGHT` to enable test-specific behavior.
-- **Mailsync (the C++ sync engine) is not running.** The app launches with a golden SQLite database snapshot, but no sync process is writing to it. All writes happen via Tasks, which are intercepted at the Flux action layer.
-- The test config directory is a temp copy of a fixture directory, isolated per test run, and cleaned up in `afterAll`.
+- Mailsync creates the database schema. The helper seeds a temporary profile with synthetic accounts, folders and messages. The seeded accounts point to loopback. Specs can intercept Tasks at the Flux action layer or exercise Mailsync with a loopback server.
+- The test helper removes the temporary profile during teardown.
+
+### Visual snapshots on macOS
+
+`visual-snapshots.spec.ts` opens the first synthetic Inbox message in each light and
+dark theme and all three layouts. It shows a self-contained HTML booking email
+and opens the Participants picker. The split layouts show the loopback account's
+sync error. In the stacked layout, the test scrolls to the subject and hovers
+over the selected row to show its quick actions. It uses the themes'
+default accent colors so the macOS accent preference does not affect the result.
+
+Run the focused comparison with a hidden Electron window on macOS.
+
+```sh
+MAILSPRING_E2E_BACKGROUND=1 npm run test:e2e -- visual-snapshots.spec.ts
+```
+
+For an intentional visual change, review each expected, actual and diff image.
+Add `--update-snapshots` to the command to produce candidate macOS references,
+inspect all six images, and repeat the comparison without that flag.
 
 ### Shutdown on macOS
 
@@ -682,11 +701,12 @@ Reports #275, #9120, #9603, #8922, #9727.
 Tests implemented:
 - Reply-All (`a`) includes original recipients as `.token` elements in To field
 
-**P2: Dark mode / theme rendering** — NOT TESTABLE in PLAYWRIGHT environment
+**P2: Dark mode / theme rendering** – covered by the macOS visual snapshots
 
 Reports #14065, #682, #9027, #448, #225, #13963.
 
-The ThemeManager's `updateThemePackageAndRecomputeLESS()` (which recompiles all LESS stylesheets at runtime) doesn't work reliably in the PLAYWRIGHT test environment. Calling `AppEnv.themes.setActiveTheme('ui-dark')` or `AppEnv.config.set('core.theme', 'ui-dark')` doesn't trigger the expected body class changes, likely due to LESS compilation path issues in dev mode. Testing dark mode would require either fixing the theme pipeline in PLAYWRIGHT mode or using screenshot comparison.
+The [visual snapshots](#visual-snapshots-on-macos) check the light and dark themes
+in the main window and confirm that the message iframe uses the selected color scheme.
 
 **Not testable in PLAYWRIGHT mode** (no mailsync, no network, no OS integration):
 - Attachment drag-and-drop (file system interaction)
