@@ -4,6 +4,67 @@
 @message-max-width: 800px;
 @message-spacing: 6px;
 
+.redirect-message-dialog {
+  width: 420px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  padding: 16px;
+  color: @text-color;
+  background: @background-primary;
+  border: 1px solid @border-color-primary;
+  border-radius: @border-radius-base;
+  overflow-wrap: anywhere;
+
+  &::backdrop {
+    background: @modal-backdrop-color;
+  }
+
+  form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  h2 {
+    margin: 0;
+  }
+
+  p {
+    margin: 4px 0 0;
+  }
+
+  select,
+  textarea {
+    display: block;
+    width: 100%;
+    margin: 4px 0;
+    padding: 4px;
+    color: @text-color;
+    background: @input-bg;
+    border: 1px solid @input-border-color;
+    border-radius: @border-radius-base;
+
+    &:focus-visible {
+      outline: 2px solid @accent-primary;
+    }
+  }
+
+  textarea {
+    resize: vertical;
+  }
+
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  button[type='submit'] {
+    font-weight: @font-weight-medium;
+  }
+}
+
 .tag-picker {
   .menu {
     .content-container {

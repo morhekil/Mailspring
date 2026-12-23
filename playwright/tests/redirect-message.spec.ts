@@ -1,0 +1,209 @@
+import { expect, test } from '@playwright/test';
+import fs from 'fs';
+import path from 'path';
+import Database from 'better-sqlite3';
+import type { Menu } from 'electron';
+import { clickSidebarFolder, closeApp, launchApp, prepareTestConfigDir, threads } from '../helpers';
+
+type TestAccount = { id: string };
+type CapturedTask = { status: string; toJSON(): object };
+
+test('Redirect confirms the selected envelope and sends the original content without a composer', async ({}, testInfo) => {
+  const configDir = prepareTestConfigDir({ accountCount: 2 });
+  const id = 'message-000001';
+  const subject = 'Test conversation thread-000001';
+  const body =
+    "<P style='color: red'><strong>Original</strong><img src='cid:photo@example.test'></P>";
+  const files = [
+    {
+      id: 'aabbphoto',
+      filename: 'photo.png',
+      contentType: 'image/png',
+      contentId: 'photo@example.test',
+    },
+    { id: 'aabbnote', filename: 'note.txt', contentType: 'text/plain' },
+  ].map((file) => ({ ...file, messageId: id, aid: 'mail1' }));
+  const bytes = [
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6C3sAAAAASUVORK5CYII=',
+      'base64'
+    ),
+    Buffer.from('Original attachment contents'),
+  ];
+  const filePath = (file: { id: string; filename: string; localFilename?: string }) =>
+    path.join(
+      configDir,
+      'files',
+      file.id.slice(0, 2),
+      file.id.slice(2, 4),
+      file.id,
+      file.localFilename || file.filename
+    );
+  files.forEach((file, index) => {
+    const originalPath = filePath(file);
+    fs.mkdirSync(path.dirname(originalPath), { recursive: true });
+    fs.writeFileSync(originalPath, bytes[index]);
+  });
+
+  const configPath = path.join(configDir, 'config.json');
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  config['*'].accounts[1].autoaddress = { type: 'bcc', value: 'auto@example.test' };
+  config['*'].accounts[1].aliases = ['Redirect Alias <alias@example.test>'];
+  config['*'].accounts[1].defaultAlias = 'Redirect Alias <alias@example.test>';
+  fs.writeFileSync(configPath, JSON.stringify(config));
+
+  const db = new Database(path.join(configDir, 'edgehill.db'), { fileMustExist: true });
+  const source = db.prepare('SELECT data FROM Message WHERE id = ?').pluck();
+  const sourceBody = db.prepare('SELECT value FROM MessageBody WHERE id = ?').pluck();
+  const original = JSON.stringify({
+    ...JSON.parse(source.get(id) as string),
+    bcc: [{ email: 'private@example.test', name: 'Private recipient' }],
+    files: files.map((file, index) => ({ ...file, size: bytes[index].length })),
+  });
+  db.prepare('UPDATE Message SET data = ? WHERE id = ?').run(original, id);
+  db.prepare('UPDATE MessageBody SET value = ? WHERE id = ?').run(body, id);
+
+  let electronApp: Awaited<ReturnType<typeof launchApp>>['electronApp'] | undefined;
+  try {
+    const { electronApp: app, mainWindow } = await launchApp(configDir);
+    electronApp = app;
+    await app.evaluate(({ Menu }) => {
+      Menu.prototype.popup = function () {
+        Object.assign(globalThis, { redirectMenu: this });
+      };
+    });
+    const capturePath = path.join(configDir, 'redirect-send.json');
+    await mainWindow.evaluate((output) => {
+      const app = window as unknown as {
+        AppEnv: {
+          mailsyncBridge: {
+            clients(): Record<
+              string,
+              {
+                account: TestAccount;
+                spawned: boolean;
+                kill(): void;
+                sendMessage(message: { type: string; task?: CapturedTask }): void;
+              }
+            >;
+          };
+        };
+        $m: {
+          AccountStore: { accountForId(id: string): TestAccount | undefined };
+          TaskQueue: { _onQueueChangedDebounced(tasks: CapturedTask[]): void };
+        };
+      };
+      const { AccountStore, TaskQueue } = app.$m;
+      const account = AccountStore.accountForId('mail2');
+      if (!account) throw new Error('The synthetic sending account did not load');
+      // Capture the request after the bridge validates the task and routes it to this account.
+      app.AppEnv.mailsyncBridge.clients()[account.id] = {
+        account,
+        spawned: true,
+        kill() {},
+        sendMessage({ type, task }) {
+          if (type !== 'queue-task' || task?.constructor.name !== 'SendDraftTask') return;
+          require('fs').appendFileSync(output, `${JSON.stringify(task.toJSON())}\n`);
+          task.status = 'remote';
+          TaskQueue._onQueueChangedDebounced([task]);
+        },
+      };
+    }, capturePath);
+
+    await clickSidebarFolder(mainWindow, 'Inbox');
+    await threads(mainWindow).filter({ hasText: subject }).click();
+    const more = mainWindow.getByRole('button', { name: 'More message actions' });
+    const dialog = mainWindow.getByRole('dialog', { name: 'Redirect message' });
+    const openRedirect = async () => {
+      await more.press('Enter');
+      const opened = await app.evaluate(({ BrowserWindow }) => {
+        const { redirectMenu } = globalThis as typeof globalThis & { redirectMenu: Menu };
+        const item = redirectMenu.items.find((entry) => entry.label === 'Redirect');
+        if (!item) return false;
+        item.click({}, BrowserWindow.getAllWindows()[0], {});
+        return true;
+      });
+      expect(opened).toBe(true);
+      await expect(dialog).toBeVisible();
+    };
+
+    await openRedirect();
+    const to = dialog.getByRole('textbox', { name: 'To', exact: true });
+    const from = dialog.getByRole('combobox', { name: 'From', exact: true });
+    const send = dialog.getByRole('button', { name: 'Send redirect' });
+    await expect(from).toHaveValue('mail1');
+    await expect(to).toHaveValue('');
+    await expect(to).toBeFocused();
+    await expect(dialog.getByText(subject, { exact: true })).toBeVisible();
+    await expect(dialog.locator('[contenteditable], input')).toHaveCount(0);
+    await expect(send).toBeDisabled();
+    await to.fill('new@example.test, invalid');
+    await send.click();
+    await expect(dialog.getByRole('alert')).toContainText('Enter valid recipient email addresses.');
+    expect(fs.existsSync(capturePath)).toBe(false);
+    await to.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(more).toBeFocused();
+
+    await openRedirect();
+    await expect(to).toHaveValue('');
+    await from.selectOption('mail2');
+    await expect(from.locator('option:checked')).toContainText('account2@example.test');
+    await expect(from).toHaveAccessibleDescription('alias@example.test');
+    await to.fill('new@example.test\nother@example.test');
+    await dialog.screenshot({ path: testInfo.outputPath('redirect-confirmation.png') });
+
+    const cdp = await mainWindow.context().newCDPSession(mainWindow);
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 320,
+      height: 640,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await expect(from).toBeInViewport({ ratio: 1 });
+    await expect(to).toBeInViewport({ ratio: 1 });
+    await dialog.screenshot({ path: testInfo.outputPath('redirect-confirmation-320px.png') });
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+    await cdp.detach();
+
+    await send.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    const sends = fs.readFileSync(capturePath, 'utf8').trim().split('\n');
+    expect(sends).toHaveLength(1);
+    const { draft } = JSON.parse(sends[0]);
+    expect(draft).toMatchObject({
+      aid: 'mail2',
+      from: [{ name: 'Redirect Alias', email: 'alias@example.test' }],
+      to: [{ email: 'new@example.test' }, { email: 'other@example.test' }],
+      cc: [],
+      bcc: [],
+      replyTo: [],
+      subject,
+      body,
+      plaintext: false,
+    });
+    expect(draft.hMsgId).not.toBe(`${id}@example.test`);
+    expect(draft.threadId).toBeFalsy();
+    expect(draft.files).toHaveLength(files.length);
+    for (const [index, file] of draft.files.entries()) {
+      expect(file.id).not.toBe(files[index].id);
+      expect(file).toMatchObject({
+        filename: files[index].filename,
+        contentType: files[index].contentType,
+      });
+      expect(file.contentId).toBe(files[index].contentId);
+      expect(fs.readFileSync(filePath(file))).toEqual(bytes[index]);
+      expect(fs.readFileSync(filePath(files[index]))).toEqual(bytes[index]);
+    }
+    expect(source.get(id)).toBe(original);
+    expect(sourceBody.get(id)).toBe(body);
+    expect(app.windows().some((page) => /windowType%22%3A%22composer/.test(page.url()))).toBe(
+      false
+    );
+  } finally {
+    db.close();
+    if (electronApp) await closeApp(electronApp, configDir);
+    else fs.rmSync(configDir, { recursive: true, force: true });
+  }
+});
