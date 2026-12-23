@@ -126,6 +126,17 @@ ActionBridge uses elapsed time to give recent IPC messages a chance to reach
 other windows before closing. Its unload callback can finish even while the
 test holds the wall clock still.
 
+The interrupted Send smoke also exercises unload with a composer still open.
+In the unconfirmed-submission case, the composer can defer unload until its
+background query process exits, then retry closing that window. Each renderer
+retries only its own close after its callbacks finish. Electron can cancel
+an app-wide quit when a window defers close. Mailspring completes the quit
+when all windows have closed. The
+[query-agent smoke](tests/database-query-agent.spec.ts) verifies that reload
+and quit both retire the agent. See the
+[Jasmine process exit notes](../docs/fork/jasmine-runner-exit.md) for the spec
+runner's shutdown path.
+
 ## Key Concepts
 
 ### Pages and Windows

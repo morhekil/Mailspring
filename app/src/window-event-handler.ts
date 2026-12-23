@@ -333,9 +333,10 @@ export default class WindowEventHandler {
       callback();
     }
     setTimeout(() => {
-      if (require('@electron/remote').getGlobal('application').isQuitting()) {
-        require('@electron/remote').app.quit();
-      } else if (AppEnv.isReloading) {
+      if (
+        AppEnv.isReloading &&
+        !require('@electron/remote').getGlobal('application').isQuitting()
+      ) {
         AppEnv.isReloading = false;
         AppEnv.reload();
       } else {

@@ -394,7 +394,21 @@ for (const [action, mode] of [
         }
       }
       try {
+        const quitLog = path.join(directory, 'quit.jsonl');
+        const electronProcess = electronApp?.process();
+        await electronApp?.evaluate(({ app, BrowserWindow }, file) => {
+          const fs = process.getBuiltinModule('node:fs') as typeof import('node:fs');
+          app.on('before-quit', () => {
+            const windows = BrowserWindow.getAllWindows().map((win) => win.id);
+            fs.appendFileSync(file, `${JSON.stringify(windows)}\n`);
+          });
+        }, quitLog);
         await closeApp(electronApp, configDir);
+        if (electronProcess) {
+          expect(electronProcess).toMatchObject({ exitCode: 0, signalCode: null });
+          const attempts = fs.readFileSync(quitLog, 'utf8').trim().split('\n');
+          expect(attempts.filter((attempt) => attempt !== '[]')).toHaveLength(1);
+        }
       } finally {
         fs.writeFileSync(path.join(directory, 'stop'), '');
         await serverExited;
