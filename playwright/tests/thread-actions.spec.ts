@@ -2,7 +2,6 @@ import { test, expect, ElectronApplication, Page } from '@playwright/test';
 import {
   launchApp,
   closeApp,
-  threads,
   focusThread,
   clickSidebarFolder,
   installTaskCapture,
@@ -40,15 +39,25 @@ test('s creates a ChangeStarredTask', async () => {
 // --- Mark as read/unread ---
 
 test('Shift+u creates a ChangeUnreadTask', async () => {
-  await focusThread(mainWindow, 0);
+  // The toolbar binds Mark as Unread only when the selected message is read.
+  const readMessage = mainWindow
+    .locator('.thread-list [id^="list-item-message-"]:not(.unread)')
+    .first();
+  const messageId = await readMessage.evaluate((row) => row.id.slice('list-item-'.length));
+  await readMessage.click();
+  await expect(mainWindow.getByRole('button', { name: 'Mark as Unread', exact: true })).toBeEnabled();
   await clearCapturedTasks(electronApp);
 
   await mainWindow.keyboard.press('Shift+u');
 
-  const task = await waitForCapturedTask(mainWindow, (t) => t.__cls === 'ChangeUnreadTask');
+  const task = await waitForCapturedTask(
+    mainWindow,
+    (t) => t.__cls === 'ChangeUnreadTask' && t.unread === true
+  );
   expect(task).not.toBeNull();
+  expect(task.unread).toBe(true);
   expect(task.threadIds).toEqual([]);
-  expect(task.messageIds).toHaveLength(1);
+  expect(task.messageIds).toEqual([messageId]);
 });
 
 // --- Archive ---
