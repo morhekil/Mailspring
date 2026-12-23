@@ -36,6 +36,8 @@ The same smoke exercises **Send and Archive** on a reply to a loopback message. 
 
 The remote cases stop the child after the delivery marker is durable. The first stops before SMTP accepts the message. The second stops after SMTP confirms acceptance and files its Sent copy, while the engine looks up that copy over IMAP. Both read back the original terminal task, the restored composer, the draft and the attachment bytes. The first leaves the SMTP queue and Sent empty. The second leaves exactly one message in each, with the original attachment bytes.
 
+All six cases passed with Electron 45.6.1 and Mailsync `233eb0ef` on macOS 26.6.2. Each run reached ordinary process exit with status zero. The plain unconfirmed Send and Undo Send archive-error cases also passed three fresh-profile repetitions each. See the [Playwright shutdown checks](../../playwright/TESTING-GUIDE.md#shutdown-on-macos).
+
 Run this smoke with Python 3, the pinned engine and ICU data, and the engine checkout's `mailsync/test/fakeimap` fixture. A Release engine requires `mailspring` in its executable path. Use a separate output directory and a background Electron launch.
 
 ```sh
