@@ -989,7 +989,7 @@ export default class Application extends EventEmitter {
       sourceWindow.setSize(params.width, params.height);
     });
 
-    registerQuickpreviewIPCHandlers(ipcMain);
+    registerQuickpreviewIPCHandlers(ipcMain, app);
     registerNotificationIPCHandlers(ipcMain);
     registerViewSessionIPCHandlers(ipcMain);
     registerLocalAIIPCHandlers(ipcMain, {
