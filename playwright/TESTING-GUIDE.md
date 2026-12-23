@@ -94,6 +94,20 @@ Key points:
 - **Mailsync (the C++ sync engine) is not running.** The app launches with a golden SQLite database snapshot, but no sync process is writing to it. All writes happen via Tasks, which are intercepted at the Flux action layer.
 - The test config directory is a temp copy of a fixture directory, isolated per test run, and cleaned up in `afterAll`.
 
+### Shutdown on macOS
+
+On macOS, Mailspring reads `PLAYWRIGHT=1` at startup and adds `DIPS` to Chromium's
+disabled features after Playwright sets its switches. This skips Chromium's
+bounce-tracking database for synthetic profiles. The composer handoff reached
+Electron's `quit` event while the browser process waited for this database in
+Chromium's thread-pool shutdown. [Electron issue #55647](https://github.com/electron/electron/issues/55647)
+describes the native shutdown wait.
+
+The handoff smoke test waits for ordinary Electron shutdown and checks that the
+child process exits with code zero and no signal. If a quit stalls, record the
+window close events, `before-quit`, `will-quit`, `quit`, and the child exit status.
+Sample the Electron main process while it is still alive.
+
 ## Key Concepts
 
 ### Pages and Windows

@@ -93,6 +93,15 @@ test('returning from a pop-out refreshes equivalent Markdown without overwriting
     await expect(inline).toContainText('**draft**');
   } finally {
     await closeComposerWindows(electronApp);
-    await closeApp(electronApp, configDir);
+    await test.step(
+      'quit normally after the composer handoff',
+      async () => {
+        const applicationProcess = electronApp.process();
+        await closeApp(electronApp, configDir);
+        expect(applicationProcess.exitCode).toBe(0);
+        expect(applicationProcess.signalCode).toBeNull();
+      },
+      { timeout: 20_000 }
+    );
   }
 });
