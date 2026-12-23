@@ -344,8 +344,14 @@ const start = () => {
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
   app.commandLine.appendSwitch('js-flags', '--harmony');
 
+  // Since Chromium 146 (Electron 41), spellcheck ignores edits made by script, to stop pages
+  // probing the user's dictionary (crbug.com/415712674, chromium 291d50cbac). Slate inserts
+  // every keystroke itself, so without this the composer body is never spellchecked.
+  app.commandLine.appendSwitch('enable-features', 'UnrestrictSpellingAndGrammarForTesting');
+
+  const options = parseCommandLine(process.argv);
   // Chromium can wait on its bounce-tracking database after quit (electron/electron#55647).
-  if (process.platform === 'darwin' && process.env.PLAYWRIGHT === '1') {
+  if (process.platform === 'darwin' && (options.specMode || process.env.PLAYWRIGHT === '1')) {
     const disabledFeatures = app.commandLine.getSwitchValue('disable-features');
     app.commandLine.appendSwitch(
       'disable-features',
@@ -353,12 +359,6 @@ const start = () => {
     );
   }
 
-  // Since Chromium 146 (Electron 41), spellcheck ignores edits made by script, to stop pages
-  // probing the user's dictionary (crbug.com/415712674, chromium 291d50cbac). Slate inserts
-  // every keystroke itself, so without this the composer body is never spellchecked.
-  app.commandLine.appendSwitch('enable-features', 'UnrestrictSpellingAndGrammarForTesting');
-
-  const options = parseCommandLine(process.argv);
   const configDirPath = getConfigDirPath(options);
   const crashDumpsPath =
     options.specMode || process.env.PLAYWRIGHT === '1'
