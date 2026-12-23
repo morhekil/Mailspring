@@ -6,6 +6,9 @@ import path from 'path';
 
 import {
   File,
+  Folder,
+  CategoryStore,
+  Label,
   Account,
   Actions,
   Thread,
@@ -340,6 +343,58 @@ describe('DraftFactory', function draftFactory() {
     });
 
     describe('createDraftForReply', () => {
+      for (const Destination of [Folder, Label]) {
+        it(`files only the delivered reply in the selected ${Destination.name}`, () => {
+          waitsForPromise(async () => {
+            const inbox = new Destination({
+              id: 'in',
+              role: 'inbox',
+              path: 'INBOX',
+              accountId: account.id,
+            });
+            const sent = new Destination({
+              id: 'sent',
+              role: 'sent',
+              path: 'Sent',
+              accountId: account.id,
+            });
+            spyOn(FocusedPerspectiveStore, 'current').andReturn(
+              MailboxPerspective.forCategories([inbox])
+            );
+            spyOn(CategoryStore, 'byId').andCallFake((aid, id) => (id === 'in' ? inbox : sent));
+            spyOn(CategoryStore, 'categories').andReturn([inbox, sent]);
+            fakeMessage1.folders = Destination === Folder ? { sent: 0, in: 0 } : { all: 0 };
+            fakeMessage1.labels = Destination === Label ? ['\\Inbox'] : [];
+            const draft = await DraftFactory.createDraftForReply({
+              thread: fakeThread,
+              message: fakeMessage1,
+              type: 'reply-all',
+            });
+            const task = SendDraftTask.forSending(draft.clone());
+            const delivered = new Message({
+              id: 'out',
+              accountId: account.id,
+              folders: { sent: 0 },
+              headerMessageId: draft.headerMessageId,
+            });
+            spyOn(DatabaseStore, 'findAll').andReturn(Promise.resolve([delivered]));
+            spyOn(Actions, 'draftDeliverySucceeded');
+            const queue = spyOn(Actions, 'queueTask');
+            await task.onSuccess();
+            expect(queue.callCount).toBe(1);
+            const move = queue.mostRecentCall.args[0];
+            expect(move.messageIds).toEqual(['out']);
+            if (Destination === Folder) {
+              expect(move.folder.id).toBe('in');
+              expect(move.sourceFolderIds).toEqual(['sent']);
+            } else {
+              expect(move.labelsToAdd).toEqual([inbox]);
+              expect(move.labelsToRemove).toEqual([]);
+            }
+          });
+        });
+      }
+
       it('should include a quoted text block', () => {
         waitsForPromise(() => {
           return DraftFactory.createDraftForReply({

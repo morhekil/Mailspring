@@ -123,6 +123,7 @@ async function armFault(page: Page, mode: Interruption) {
 }
 
 for (const [action, mode] of [
+  ['Send', 'reply'],
   ['Send', 'lost'],
   ['Send', 'unconfirmed'],
   ['Send', 'pre-acceptance'],
@@ -130,8 +131,13 @@ for (const [action, mode] of [
   ['Send and Archive', 'lost'],
   ['Send and Archive', 'unconfirmed'],
 ] as const) {
-  test(`immediate ${action} keeps the draft when submission is ${mode}`, async ({}, testInfo) => {
+  const title =
+    mode === 'reply'
+      ? 'files a delivered reply alongside the original in Inbox'
+      : `immediate ${action} keeps the draft when submission is ${mode}`;
+  test(title, async ({}, testInfo) => {
     const archive = action === 'Send and Archive';
+    const reply = archive || mode === 'reply';
     test.skip(process.platform === 'win32', 'Requires POSIX child process signals');
     test.setTimeout(90_000);
     const directory = testInfo.outputPath('loopback');
@@ -142,7 +148,7 @@ for (const [action, mode] of [
         path.join(REPO_ROOT, 'playwright/fixtures/immediate-send-server.py'),
         directory,
         mode,
-        ...(archive ? ['seed-inbox'] : []),
+        ...(reply ? ['seed-inbox'] : []),
       ],
       {
         env: { ...process.env, PYTHONPATH: path.join(REPO_ROOT, 'mailsync/test') },
@@ -206,7 +212,7 @@ for (const [action, mode] of [
       await expect.poll(() => pid(main, true)).toBeGreaterThan(0);
 
       await useRealDraftSaves(main);
-      if (archive) {
+      if (reply) {
         await openThread(main);
         await main.keyboard.press('r');
         await main.locator('.show-popout').click();
@@ -221,9 +227,9 @@ for (const [action, mode] of [
           app.sendFeedback = message;
         };
       });
-      const subject = archive ? 'Re: Send and Archive smoke' : 'Immediate Send smoke';
-      const recipient = archive ? 'sender@example.test' : 'account1@example.test';
-      if (!archive) {
+      const subject = reply ? 'Re: Send and Archive smoke' : 'Immediate Send smoke';
+      const recipient = reply ? 'sender@example.test' : 'account1@example.test';
+      if (!reply) {
         const to = composer.locator('.composer-participant-field.to-field');
         await to.locator('input').fill(recipient);
         await to.locator('input').press('Comma');
@@ -259,6 +265,19 @@ for (const [action, mode] of [
       };
       await expect.poll(persistedDraft).toEqual({ subject, recipient });
       const send = composer.locator(`.btn-send [title="${action}"]`);
+      if (mode === 'reply') {
+        await send.click();
+        await expect
+          .poll(() => mail(), { timeout: 30000 })
+          .toMatchObject({
+            attempts: 1,
+            inbox: true,
+            inboxIds: expect.arrayContaining([`<${saved.id}>`]),
+            sent: [],
+          });
+        expect(mail().smtp).toHaveLength(1);
+        return;
+      }
       const trace = () => main.evaluate(() => window.sendTrace);
       const inRemotePhase = mode === 'pre-acceptance' || mode === 'post-acceptance';
 

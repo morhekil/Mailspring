@@ -18,7 +18,9 @@ export function sendActions() {
         return draft.threadId;
       },
       async performSendAction({ draft }) {
-        await SendActionsStore.DefaultSendAction.performSendAction({ draft });
+        const outgoing = draft.clone();
+        outgoing.replyCategoryId = undefined;
+        await SendActionsStore.DefaultSendAction.performSendAction({ draft: outgoing });
 
         if (!draft.threadId) return;
 

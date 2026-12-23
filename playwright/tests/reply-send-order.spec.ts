@@ -1,7 +1,14 @@
 import { expect, test } from '@playwright/test';
 import Database from 'better-sqlite3';
 import path from 'path';
-import { closeApp, launchApp, prepareTestConfigDir, threads } from '../helpers';
+import {
+  installTaskCapture,
+  waitForCapturedTask,
+  closeApp,
+  launchApp,
+  prepareTestConfigDir,
+  threads,
+} from '../helpers';
 import { captureSends, sendTasks } from '../markdown-helpers';
 import type { QueuedTask } from '../renderer-types';
 
@@ -25,6 +32,7 @@ test('a reply to an older message appears newest during and after delivery', asy
     electronApp = app.electronApp;
     const { mainWindow } = app;
     await captureSends(mainWindow);
+    await installTaskCapture(electronApp);
     await mainWindow.evaluate(() => {
       const app = window as any;
       app.AppEnv.config.set('core.sending.defaultReplyType', 'reply');
@@ -109,6 +117,8 @@ test('a reply to an older message appears newest during and after delivery', asy
       (window as any).heldReplySend.onSuccess();
     });
 
+    const move = await waitForCapturedTask(mainWindow, (task) => task.__cls === 'ChangeFolderTask');
+    expect(move).toMatchObject({ messageIds: [delivered.id], folder: { role: 'inbox' } });
     await expect(pending).toHaveCount(0);
     await expect(rows).toHaveCount(3);
     await expect(sentReply).toBeVisible();

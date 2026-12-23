@@ -224,6 +224,11 @@ export default {
                 'plain-text draft, hold Alt or Option while clicking Compose or Reply.'
             ),
           },
+          fileReplies: {
+            type: 'boolean',
+            default: true,
+            title: localized("Save sent replies in the original message's folder"),
+          },
           markdown: {
             type: 'boolean',
             default: true,

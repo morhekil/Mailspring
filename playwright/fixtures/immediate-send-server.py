@@ -79,6 +79,9 @@ with FakeImapServer(credentials=credentials, log_path=directory / "imap.log") as
                     for item in imap.store.get("INBOX").messages
                 ),
             }
+            if mode == "reply":
+                state["inboxIds"] = [message_from_bytes(item.raw, policy=policy.default)["Message-ID"]
+                                     for item in imap.store.get("INBOX").messages]
             snapshot = directory / "mail.tmp"
             snapshot.write_text(json.dumps(state))
             snapshot.replace(directory / "mail.json")
