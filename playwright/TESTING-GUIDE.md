@@ -120,6 +120,12 @@ child process exits with code zero and no signal. If a quit stalls, record the
 window close events, `before-quit`, `will-quit`, `quit`, and the child exit status.
 Sample the Electron main process while it is still alive.
 
+The [Undo Send smoke](tests/compose-markdown-send-lock.spec.ts) fixes the wall
+clock to exercise schedule expiry and checks the process exit status. The
+ActionBridge uses elapsed time to give recent IPC messages a chance to reach
+other windows before closing. Its unload callback can finish even while the
+test holds the wall clock still.
+
 ## Key Concepts
 
 ### Pages and Windows

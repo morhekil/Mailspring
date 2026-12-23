@@ -113,7 +113,7 @@ class ActionBridge {
       `ActionBridge: ${this.initiatorId} Action Bridge Broadcasting: ${name}`
     );
     this.ipc.send(`action-bridge-rebroadcast-to-${target}`, this.initiatorId, name, json);
-    this.ipcLastSendTime = Date.now();
+    this.ipcLastSendTime = performance.now();
   };
 
   onBeforeUnload = (readyToUnload: () => void) => {
@@ -121,7 +121,7 @@ class ActionBridge {
     // Electron won't actually send the message. To work around this, we wait an
     // arbitrary amount of time before closing the window after the last IPC event
     // was sent. https://github.com/atom/electron/issues/4366
-    if (this.ipcLastSendTime && Date.now() - this.ipcLastSendTime < 100) {
+    if (this.ipcLastSendTime !== null && performance.now() - this.ipcLastSendTime < 100) {
       setTimeout(readyToUnload, 100);
       return false;
     }
