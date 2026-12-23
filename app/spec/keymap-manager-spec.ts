@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { setTimeout as delay } from 'timers/promises';
 import mousetrap from 'mousetrap';
 import KeymapManager, { isCharacterKeyShortcut } from '../src/keymap-manager';
 
@@ -134,6 +135,7 @@ describe('KeymapManager', function () {
     beforeEach(function () {
       configDirPath = fs.mkdtempSync(path.join(os.tmpdir(), 'keymap-spec-'));
       spyOn(fs, 'watch').andReturn({ on: () => {} } as any);
+      spyOn(fs, 'watchFile');
       spyOn(AppEnv.config, 'observe').andCallFake((key, callback) => {
         callback('Gmail');
         return { dispose: () => {} };
@@ -228,7 +230,9 @@ describe('KeymapManager', function () {
       });
     });
 
-    describe('when the file changes', function () {
+    describe('when the directory watcher receives file changes', function () {
+      if (process.platform === 'darwin') return;
+
       const archiveCommand = 'core:archive-item';
       const keymapWith = (key: string) => ({ [archiveCommand]: [key] });
       let keymapPath: string;
@@ -278,6 +282,44 @@ describe('KeymapManager', function () {
         }
       });
     });
+
+    if (process.platform === 'darwin') {
+      for (const linked of [false, true]) {
+        it(`reloads consecutive replacements without directory events (${linked ? 'symlink' : 'file'})`, function () {
+          waitsForPromise(async () => {
+            const keymapPath = path.join(configDirPath, 'keymap.json');
+            const targetDir = linked
+              ? fs.mkdtempSync(path.join(os.tmpdir(), 'keymap-linked-'))
+              : configDirPath;
+            const targetPath = linked ? path.join(targetDir, 'my-keys.json') : keymapPath;
+            if (linked) {
+              fs.writeFileSync(targetPath, '{}');
+              fs.symlinkSync(targetPath, keymapPath);
+            }
+            (fs.watchFile as jasmine.Spy).andCallThrough();
+            const command = 'core:archive-item';
+
+            try {
+              const user = loadWithUserKeymap({ [command]: ['a'] });
+              await delay(250);
+              for (const key of ['b', 'c']) {
+                const tempPath = `${targetPath}.tmp`;
+                fs.writeFileSync(tempPath, JSON.stringify({ [command]: [key] }));
+                fs.renameSync(tempPath, targetPath);
+                const deadline = Date.now() + 1500;
+                while (user.getBindingsForCommand(command)[0] !== key && Date.now() < deadline) {
+                  await delay(25);
+                }
+                expect(user.getBindingsForCommand(command)).toEqual([key]);
+              }
+            } finally {
+              fs.unwatchFile(keymapPath);
+              if (linked) fs.rmSync(targetDir, { recursive: true, force: true });
+            }
+          });
+        });
+      }
+    }
 
     it("still knows a command's keys from before the user keymap", function () {
       const user = loadWithUserKeymap({ 'core:archive-item': ['y'] });
