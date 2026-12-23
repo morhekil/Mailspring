@@ -338,6 +338,16 @@ class DraftStore extends MailspringStore {
     }
   };
 
+  async redirectMessage(message: Message, accountId: string, to: Contact[]) {
+    const draft = await DraftFactory.createDraftForRedirect(message, accountId, to);
+    try {
+      await TaskQueue.queueAndWaitForLocal(SendDraftTask.forRedirecting(draft));
+    } catch (error) {
+      AttachmentStore.deleteFilesOwnedByDraft(draft.files);
+      throw error;
+    }
+  }
+
   _composeForward = async (
     {
       thread,

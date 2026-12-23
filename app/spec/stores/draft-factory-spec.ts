@@ -14,6 +14,8 @@ import {
   AccountStore,
   DatabaseStore,
   AttachmentStore,
+  SendDraftTask,
+  TaskQueue,
   MailboxPerspective,
   SanitizeTransformer,
   FocusedContentStore,
@@ -64,7 +66,7 @@ const expectOwnCopiesOfFiles = (draftFiles: File[], originals: File[]) => {
     const original = originals[idx];
     expect(copy).not.toBe(original);
     expect(copy.id).not.toEqual(original.id);
-    expect(copy.messageId).toBe(null);
+    expect(copy.messageId).toBeFalsy();
     expect(copy.filename).toEqual(original.filename);
     expect(copy.size).toEqual(original.size);
     expect(copy.contentType).toEqual(original.contentType);
@@ -206,6 +208,68 @@ describe('DraftFactory', function draftFactory() {
   });
 
   describe('creating drafts', () => {
+    describe('redirecting a message', () => {
+      useTemporaryFilesDirectory(() => fakeMessageWithFiles.files);
+
+      it('queues the original content with independent files and only the chosen envelope', async () => {
+        const original = fakeMessageWithFiles;
+        original.body = "<P style='color: red'>Hello <img src='cid:inline-image@mailspring'></P>";
+        const before = original.toJSON();
+        const sender = AccountStore.accounts()[1];
+        const to = [new Contact({ email: 'new@example.test' })];
+        const queue = spyOn(TaskQueue, 'queueAndWaitForLocal').andCallFake(async (task) => {
+          task.willBeQueued();
+          return task;
+        });
+
+        await DraftStore.redirectMessage(original, sender.id, to);
+
+        expect(queue.callCount).toBe(1);
+        const task = queue.mostRecentCall.args[0] as SendDraftTask;
+        expect(task instanceof SendDraftTask).toBe(true);
+        expect(task.accountId).toBe(sender.id);
+        expect(task.draft.from.map((contact) => contact.toString())).toEqual([
+          sender.defaultMe().toString(),
+        ]);
+        expectContactsEqual(task.draft.to, to);
+        expect(task.draft.cc).toEqual([]);
+        expect(task.draft.bcc).toEqual([]);
+        expect(task.draft.replyTo).toEqual([]);
+        expect(task.draft.subject).toBe(original.subject);
+        expect(task.draft.body).toBe(original.body);
+        expect(task.toJSON().draft.plaintext).toBe(false);
+        expect(task.draft.headerMessageId).not.toBe(original.headerMessageId);
+        expect(task.draft.threadId).toBeFalsy();
+        expectOwnCopiesOfFiles(task.draft.files, original.files);
+        expect(original.toJSON()).toEqual(before);
+      });
+
+      it('removes the copied files when the sending account refuses the task', async () => {
+        let task: SendDraftTask;
+        spyOn(TaskQueue, 'queueAndWaitForLocal').andCallFake(async (queued) => {
+          task = queued;
+          throw new Error('Account unavailable');
+        });
+        let failure: Error;
+        try {
+          await DraftStore.redirectMessage(fakeMessageWithFiles, account.id, [
+            new Contact({ email: 'new@example.test' }),
+          ]);
+        } catch (error) {
+          failure = error;
+        }
+
+        expect(failure?.message).toBe('Account unavailable');
+        expect(task?.draft.files.length).toBe(fakeMessageWithFiles.files.length);
+        for (const file of task?.draft.files || []) {
+          expect(fs.existsSync(AttachmentStore.pathForFile(file))).toBe(false);
+        }
+        for (const file of fakeMessageWithFiles.files) {
+          expect(fs.existsSync(AttachmentStore.pathForFile(file))).toBe(true);
+        }
+      });
+    });
+
     describe('createDraftForSendAgain', () => {
       useTemporaryFilesDirectory(() => fakeMessageWithFiles.files);
 
