@@ -1,15 +1,32 @@
+import { once } from 'events';
+import fs from 'fs';
+import Database from 'better-sqlite3';
+import path from 'path';
 import { expect, test } from '@playwright/test';
-import { clickSidebarFolder, closeApp, launchApp, prepareTestConfigDir, threads } from '../helpers';
+import { clickSidebarFolder, launchApp, prepareTestConfigDir, threads } from '../helpers';
 
 const selectedId = 'message-000001';
 const source = 'mail1';
 const destination = 'mail2';
+const nestedPath =
+  'Travel/Spain/Trips and receipts/2026/International reservations/Last-minute changes';
 
 for (const entry of ['picker', 'sidebar'] as const) {
   test(`moves the selected message to a different account through the ${entry}`, async () => {
-    const { electronApp, mainWindow, configDir } = await launchApp(
-      prepareTestConfigDir({ accountCount: 2, threadCount: 12, groupByConversation: false })
-    );
+    const profile = prepareTestConfigDir({
+      accountCount: 2,
+      threadCount: 12,
+      groupByConversation: false,
+    });
+    const db = new Database(path.join(profile, 'edgehill.db'));
+    try {
+      db.prepare(
+        "UPDATE Folder SET path = ?, data = json_set(data, '$.path', ?) WHERE id IN ('mail1-spain', 'mail2-spain')"
+      ).run(nestedPath, nestedPath);
+    } finally {
+      db.close();
+    }
+    const { electronApp, mainWindow, configDir } = await launchApp(profile);
     try {
       await mainWindow.evaluate(() => {
         const { TaskQueue } = require('mailspring-exports');
@@ -38,20 +55,33 @@ for (const entry of ['picker', 'sidebar'] as const) {
       const row = threads(mainWindow).filter({ hasText: 'thread-000001' });
       await row.click();
       if (entry === 'picker') {
-        await mainWindow.keyboard.press('v');
+        await mainWindow.getByRole('button', { name: 'Move to Folder' }).click();
         const picker = mainWindow.locator('.category-picker-popover');
         const input = picker.getByRole('combobox');
         await expect(input).toBeFocused();
-        await input.fill('Travel Spain');
-        await expect(picker.getByRole('option').filter({ hasText: 'Travel/Spain' })).toHaveCount(2);
-        await input.fill('account2 Travel Spain');
-        await expect(picker.getByRole('option').filter({ hasText: 'Travel/Spain' })).toHaveCount(1);
+        await input.fill('Travel reservations changes');
+        await expect(picker.getByRole('option').filter({ hasText: nestedPath })).toHaveCount(2);
+        await input.fill('account2 Travel reservations changes');
+        await expect(picker.getByRole('option').filter({ hasText: nestedPath })).toHaveCount(1);
         await input.press('ArrowUp');
-        const option = picker.getByRole('option').filter({ hasText: 'Travel/Spain' });
+        const option = picker.getByRole('option').filter({ hasText: nestedPath });
         await expect(input).toHaveAttribute(
           'aria-activedescendant',
           await option.getAttribute('id')
         );
+        const textStartsAfterSearchIcon = await input.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return (
+            parseFloat(style.paddingInlineStart) >=
+            parseFloat(style.backgroundPositionX) + parseFloat(style.backgroundSize)
+          );
+        });
+        expect(textStartsAfterSearchIcon).toBe(true);
+        const label = option.locator('.category-display-name');
+        expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+          true
+        );
+        await picker.screenshot({ path: test.info().outputPath('move-picker.png') });
         await input.press('Enter');
       } else {
         const target = mainWindow.locator(
@@ -84,7 +114,14 @@ for (const entry of ['picker', 'sidebar'] as const) {
           folder: { id: 'mail1-trash' },
         });
     } finally {
-      await closeApp(electronApp, configDir);
+      const process = electronApp.process();
+      if (process.exitCode === null && process.signalCode === null) {
+        // This test verifies intercepted tasks. Quitting Electron is covered separately.
+        const exited = once(process, 'exit');
+        process.kill('SIGKILL');
+        await exited;
+      }
+      fs.rmSync(configDir, { recursive: true, force: true });
     }
   });
 }

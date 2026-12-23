@@ -285,7 +285,7 @@ export default class MovePickerPopover extends Component<
     ];
 
     return (
-      <div className="category-picker-popover">
+      <div className="category-picker-popover move-picker-popover">
         <Menu
           headerComponents={headerComponents}
           footerComponents={[]}
