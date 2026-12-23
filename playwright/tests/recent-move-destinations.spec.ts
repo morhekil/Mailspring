@@ -35,7 +35,7 @@ test('reuses the last successful Move to destination by keyboard', async ({}, te
     await input.fill('Travel Spain');
     await expect(options.filter({ hasText: 'Travel/Spain' })).toHaveCount(2);
     await input.fill('account1 Archived');
-    await picker.getByRole('option', { name: 'Archived account1@example.test', exact: true }).click();
+    await picker.getByRole('option', { name: 'Archived', exact: true }).click();
     await expect.poll(queuedMoves).toMatchObject([
       { messageIds: ['message-000001'], folder: { id: 'mail1-archived' } },
     ]);
@@ -43,7 +43,7 @@ test('reuses the last successful Move to destination by keyboard', async ({}, te
     await openPicker('thread-000002');
     const recent = options.first();
     await expect(recent).toContainText('Archived');
-    await expect(recent).toContainText('account1@example.test');
+    await expect(recent).toHaveText('Archived');
     await expect(options.filter({ hasText: 'Archived' })).toHaveCount(2);
     await expect(input).not.toHaveAttribute('aria-activedescendant', /.+/);
     await input.press('ArrowDown');
