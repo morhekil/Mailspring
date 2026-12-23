@@ -42,7 +42,7 @@ if (typeof process.setFdLimit === 'function') {
   process.setFdLimit(1024);
 }
 
-const setupConfigDir = args => {
+const getConfigDirPath = args => {
   let dirname = 'Mailspring';
   if (args.devMode) {
     dirname = 'Mailspring-dev';
@@ -59,12 +59,6 @@ const setupConfigDir = args => {
     configDirPath = args.configDirPath || process.env.SNAP_USER_COMMON;
   }
 
-  // crete the directory
-  fs.mkdirSync(configDirPath, { recursive: true });
-
-  // tell Electron to use this folder for local storage, etc. as well
-  app.setPath('userData', configDirPath);
-
   return configDirPath;
 };
 
@@ -76,12 +70,13 @@ const setupCompileCache = (configDirPath, devMode) => {
   }
 };
 
-const setupErrorLogger = (args = {}) => {
+const setupErrorLogger = (args, crashDumpsPath) => {
   const ErrorLogger = require('../error-logger');
   const errorLogger = new ErrorLogger({
     inSpecMode: args.specMode,
     inDevMode: args.devMode,
     resourcePath: args.resourcePath,
+    crashDumpsPath,
   });
   process.on('uncaughtException', (error, origin) => errorLogger.reportError(error, { origin }));
   process.on('unhandledRejection', reason => errorLogger.reportError(reason));
@@ -355,8 +350,15 @@ const start = () => {
   app.commandLine.appendSwitch('enable-features', 'UnrestrictSpellingAndGrammarForTesting');
 
   const options = parseCommandLine(process.argv);
-  global.errorLogger = setupErrorLogger(options);
-  const configDirPath = setupConfigDir(options);
+  const configDirPath = getConfigDirPath(options);
+  const crashDumpsPath =
+    options.specMode || process.env.PLAYWRIGHT === '1'
+      ? path.resolve(configDirPath, 'Crashpad')
+      : undefined;
+  // Ordinary launches inherit Electron's crash path before userData changes.
+  global.errorLogger = setupErrorLogger(options, crashDumpsPath);
+  fs.mkdirSync(configDirPath, { recursive: true });
+  app.setPath('userData', configDirPath);
   options.configDirPath = configDirPath;
 
   // On macOS, setLoginItemSettings doesn't support passing custom args, so we

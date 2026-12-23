@@ -13,6 +13,7 @@ Follow the [repository instructions](../../AGENTS.md) for coding, tests and docu
 - Match the user's settings, starting state and actions in a synthetic profile. Drive the normal UI and assert the state the user can see. For timing bugs, capture the event sequence. For performance work, match the workload and compare before and after on equivalent fixtures. Small mailboxes can miss problems that appear with multiple accounts, different sort orders or pending sync updates.
 - Verify each boundary involved in the bug. A UI update, a sync-engine acknowledgement, persistence after restart and process exit each need their own evidence when they matter to the user flow. For a quit hang, capture lifecycle events and sample the process while it is still running.
 - Give every test worker the same desktop and profile instructions. Prefer headless Chromium. Launch visible browser windows in the background and keep Electron windows hidden or non-focusable where possible. Use separate synthetic profiles and output directories, leave existing windows and the daily profile untouched, and route test mail through loopback or intercepted delivery.
+- Electron stores Jasmine (`--test`) and Playwright (`PLAYWRIGHT=1`) crash reports in `Crashpad` inside the launch profile and keeps them local. For Jasmine, use a temporary home and pass `--config-dir-path` to keep the launch profile temporary too. Playwright supplies a temporary launch profile through its test helper and removes it at teardown.
 
 ## Verify and release
 
