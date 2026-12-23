@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -114,6 +115,8 @@ export async function moveBetweenAccounts(
   messages.forEach((message) => inFlight.add(message.id));
   let directory: string;
   try {
+    const checkpoints = path.join(AppEnv.getConfigDirPath(), 'cross-account-transfers');
+    await fs.promises.mkdir(checkpoints, { recursive: true, mode: 0o700 });
     directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mailspring-transfer-'));
     const items = [];
     for (const [index, message] of messages.entries()) {
@@ -132,8 +135,14 @@ export async function moveBetweenAccounts(
       if (!(await fs.promises.stat(filepath).catch(() => null))?.size) {
         throw new Error(failure);
       }
+      const checkpointId = createHash('sha256')
+        .update(
+          JSON.stringify([message.accountId, message.id, destination.accountId, destination.id])
+        )
+        .digest('hex');
       items.push({
         filepath,
+        checkpointPath: path.join(checkpoints, checkpointId),
         date: message.date ? Math.floor(+message.date / 1000) : -1,
         unread: !!message.unread,
         starred: !!message.starred,
@@ -141,7 +150,7 @@ export async function moveBetweenAccounts(
     }
 
     const failure = localized(
-      'Could not verify the complete message in the destination. The source messages were kept. Check the destination before retrying.'
+      'Could not verify the complete destination copies. The source messages were kept. Try the same move again to check the destination.'
     );
     const imported = await performRemotely(
       new ImportMessagesTask({
@@ -162,16 +171,24 @@ export async function moveBetweenAccounts(
           )
         );
       }
+      const sourceMessages = messages.filter((message) => message.accountId === accountId);
       await performRemotely(
         new ChangeFolderTask({
           accountId,
           folder,
-          messages: messages.filter((message) => message.accountId === accountId),
+          messages: sourceMessages,
           canBeUndone: false,
         }),
         localized(
           'The destination copy was verified, but Mailspring could not move the original to Trash. Check the source account.'
         )
+      );
+      await Promise.all(
+        items
+          .filter((_, index) => messages[index].accountId === accountId)
+          .map(({ checkpointPath }) =>
+            fs.promises.rm(checkpointPath, { force: true }).catch(AppEnv.reportError)
+          )
       );
     }
   } finally {
