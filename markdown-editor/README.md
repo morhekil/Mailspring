@@ -142,6 +142,25 @@ The browser tests need Playwright's Chromium. Install it once with `npx playwrig
 
 Browser tests of the editor use `/harness.html`, a bare page that provides `window.harness` with `mount`, `parse` and `renderEmail`, and mounts nothing.
 
+### Enter in a long draft
+
+Run the Enter measurement on its own with `npm run test:browser -- tests/performance.spec.ts -g 'measures Enter' --workers=1 --trace=off`. When comparing revisions, give each checkout its own `PORT` so Playwright starts the server for that checkout. The test times 40 presses at the start of the same 150,510-byte draft, from `keydown` to a callback after the next frame. It checks the exact source after each Enter and restores the source and caret with Undo before the next sample. The printable-key, cursor and scroll limits apply in their own tests.
+
+Measured on an Apple M1 Max with macOS 26.6.2 and headless Chromium 147.0.7727.15. All times are in milliseconds. A slash separates two runs of the same revision.
+
+| Standalone code | Median | p95 | Max |
+|---|---:|---:|---:|
+| `d34fcec51` | 23.7 / 23.8 | 31.9 / 29.5 | 43.3 / 38.9 |
+| `13922d875`, before persistent blank lines | 26.5 | 43.2 | 50.3 |
+| `9a34b56d0`, where blank lines start taking space | 42.3 | 46.6 | 61.1 |
+| `0e03d3d9c`, the reported slow build | 43.5 | 60.3 | 72.5 |
+| `a44a9c4cd`, the integrated editor | 37.2 / 35.1 | 51.6 / 43.9 | 62.0 / 51.2 |
+| `a44a9c4cd` with blank lines positioned out of flow for diagnosis | 23.1 | 31.5 | 41.5 |
+
+The 15.8 ms median increase at `9a34b56d0` comes from the blank-line stylesheet change. At the start of a draft, Enter inserts a line that takes up vertical space and moves the blocks below it. Separate measurements inside the key handler put median parsing at 7.4–7.7 ms, DOM updates at 4.1–4.2 ms, and selection and scroll at 0.3–0.5 ms each across the baseline, integrated editor and out-of-flow control. The slower build spends the extra time getting the changed layout to the next frame.
+
+`4355ac891` simplified the spacing so each blank line has the same height, and integration added layout containment for most groups. Taking blank lines out of flow recovered the baseline timing and removed the line's space. The editor keeps that space so the caret moves down on Enter and the line stays visible when the caret moves away. That spacing also matches the email. Printable-key latency in the composer has its own [open task](../.tasks/20261222T2345-check-long-draft-typing-latency.md).
+
 ## Modules
 
 | File | Public API | Responsibility |

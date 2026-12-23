@@ -51,4 +51,4 @@ Per key, the profile before the fixes showed parsing at 9 ms, setting the select
   `MAILSPRING_E2E_BACKGROUND=1 npm run test:e2e -- compose-markdown-perf -g '150 KB draft' --repeat-each=10`
 - T10.3 passes 10 of 10, or the reason for the waits is known.
 
-[Enter in long drafts](20261222T1809-slower-enter-in-long-drafts.md) is a separate task.
+The [standalone Enter measurement](../markdown-editor/README.md#enter-in-a-long-draft) records the cost of laying out blank lines. The gates above cover scrolling and printable keys.

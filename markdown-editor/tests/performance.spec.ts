@@ -151,15 +151,15 @@ async function injectLongtaskObserver(page: Page) {
 }
 
 /**
- * T10.4: measures keydown-to-painted-frame latency for printable characters.
+ * Measures keydown-to-painted-frame latency for printable characters or Enter.
  * Uses rAF + MessageChannel so the timer stops after the browser has committed
  * the frame (a plain rAF fires before layout and paint, reading too low).
  *
  * window.__setGroup('start'|'middle'|'end') buckets timings by cursor position.
  * All timings also accumulate in __timings.
  */
-async function injectTypingObserver(page: Page) {
-  await page.evaluate(() => {
+async function injectTypingObserver(page: Page, key?: 'Enter') {
+  await page.evaluate((key) => {
     (window as any).__timings = [];
     (window as any).__timingsByGroup = {} as Record<string, number[]>;
     (window as any).__group = null as string | null;
@@ -174,7 +174,8 @@ async function injectTypingObserver(page: Page) {
     document.addEventListener(
       'keydown',
       (event) => {
-        if (event.key.length !== 1 || event.metaKey || event.ctrlKey) return;
+        if (event.metaKey || event.ctrlKey || (key ? event.key !== key : event.key.length !== 1))
+          return;
         const start = performance.now();
         const group = (window as any).__group as string | null;
         requestAnimationFrame(() => {
@@ -189,7 +190,7 @@ async function injectTypingObserver(page: Page) {
       },
       { capture: true }
     );
-  });
+  }, key);
 }
 
 async function collectTimings(page: Page) {
@@ -364,5 +365,40 @@ test.describe('T10.4', () => {
     expect(midP95, 'middle-of-document p95').toBeLessThan(50);
     expect(endP95, 'end-of-document p95').toBeLessThan(50);
     expect(over100, 'tasks over 100 ms during typing').toEqual([]);
+  });
+});
+
+test.describe('Enter latency', () => {
+  test.describe.configure({ mode: 'serial' });
+  test('measures Enter in a 150 KB document', async ({ page }) => {
+    const sampleCount = 40;
+    await mountLarge(page);
+    await page.keyboard.press(`${mod}+ArrowUp`);
+    await injectTypingObserver(page, 'Enter');
+
+    const source = () =>
+      page.evaluate<string>(() => (window as any).testEditor.getDocument().source);
+    for (let i = 0; i < sampleCount; i++) {
+      await page.keyboard.press('Enter');
+      await expect
+        .poll(() => page.evaluate<number>(() => (window as any).__timings.length))
+        .toBe(i + 1);
+      expect(await source()).toBe(`\n${large}`);
+      // Each Enter starts from the same source and caret position.
+      await page.keyboard.press(`${mod}+z`);
+      expect(await source()).toBe(large);
+      await page.evaluate(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      );
+    }
+
+    const { timings } = await collectTimings(page);
+    expect(timings).toHaveLength(sampleCount);
+    const sorted = [...timings].sort((a, b) => a - b);
+    const median = (sorted[sampleCount / 2 - 1] + sorted[sampleCount / 2]) / 2;
+    console.log(
+      `Enter: median ${median.toFixed(1)} ms, p95 ${p95(timings).toFixed(1)} ms, ` +
+        `max ${sorted.at(-1)!.toFixed(1)} ms (${sampleCount} samples)`
+    );
   });
 });
