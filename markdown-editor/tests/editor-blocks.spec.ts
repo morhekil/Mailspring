@@ -73,6 +73,28 @@ test('lists draw bullets and computed ordinals', async ({ page }) => {
   ]);
 });
 
+test('an ordered list resumes below an unindented paragraph', async ({ page }) => {
+  await mountEditor(page, '1. First item that wraps\nonto this line.\n2. Second item.');
+  const editor = body(page);
+  await expect(editor.locator('ol > li')).toHaveText([
+    '1. First item that wraps',
+    '2. Second item.',
+  ]);
+  await expect(editor.locator('p').filter({ hasText: 'onto this line.' })).toHaveText(
+    'onto this line.'
+  );
+  expect(
+    await editor
+      .locator('ol > li .md-bullet')
+      .last()
+      .evaluate((marker) => {
+        const { listStyleType, counterSet } = getComputedStyle(marker, '::before');
+        return [listStyleType, counterSet];
+      })
+  ).toEqual(['decimal', 'list-item 2']);
+  await expectFaithful(page);
+});
+
 test('Windows line endings in a draft are kept and draw one break each', async ({ page }) => {
   await mountEditor(page, 'one\ntwo\n\nthree');
   const expected = await shown(page);

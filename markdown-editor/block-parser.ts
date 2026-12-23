@@ -56,6 +56,7 @@ export class BlockParser {
   /** Containers from this index on have a blank line above the current line. */
   private blankAbove = Infinity;
   private paragraph: Block | null = null;
+  private listBeforeParagraph: Block | null = null;
   private fence: Fence | null = null;
   private indentedCode: IndentedCode | null = null;
   private table: Block | null = null;
@@ -195,6 +196,7 @@ export class BlockParser {
     this.takeDefinitions();
     this.containers.length = this.continued;
     this.paragraph = null;
+    this.listBeforeParagraph = null;
     this.fence = null;
     this.indentedCode = null;
     this.table = null;
@@ -284,9 +286,13 @@ export class BlockParser {
       padding = this.skipSpace(1);
     }
     const number = digits ? Number(digits) : 1;
-    if (this.paragraph && (isEmpty || number !== 1)) return null;
+    const delimiter = text[text.length - 1];
+    const list = this.listBeforeParagraph;
+    const resumesList =
+      list?.delimiter === delimiter && list.children.at(-1)?.attributes?.number === number - 1;
+    if (this.paragraph && (isEmpty || (number !== 1 && !resumesList))) return null;
     return {
-      delimiter: text[text.length - 1],
+      delimiter,
       ordered: !!digits,
       number,
       end: markerEnd.position,
@@ -308,7 +314,12 @@ export class BlockParser {
 
   private addParagraphLine(indent: number) {
     this.take('indent');
-    this.paragraph ??= this.open('paragraph');
+    if (!this.paragraph) {
+      const parent = this.containers[this.continued - 1];
+      const followsList = parent.kind === 'list' && this.blankAbove === Infinity;
+      this.paragraph = this.open('paragraph');
+      this.listBeforeParagraph = followsList ? parent : null;
+    }
     this.takeSegment(this.paragraph, this.lineTo);
     this.extend([this.paragraph, ...this.containers]);
     this.hasHeaderLine = indent < codeIndent;

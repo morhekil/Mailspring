@@ -130,6 +130,38 @@ test('the Apple Mail send key sends the last character typed, with its generated
   }
 });
 
+test('a pasted ordered list resumes below unindented text in the editor and outgoing HTML', async () => {
+  const dir = profile((core) => (core.keymapTemplate = 'Apple Mail'));
+  const app = await launchApp(dir);
+  const { mainWindow, configDir } = app;
+  try {
+    await captureSends(mainWindow);
+    await openThread(mainWindow, 0);
+    await mainWindow.keyboard.press('Meta+r');
+    const editor = markdownEditor(mainWindow);
+    await expect(editor).toBeFocused();
+    const source = '1. First item that wraps\nonto this line.\n2. Second item.';
+    await paste(editor, { 'text/plain': source });
+    await expect.poll(() => sessionSource(mainWindow)).toBe(source);
+    await expect(editor.locator('ol > li')).toHaveText([
+      '1. First item that wraps',
+      '2. Second item.',
+    ]);
+    await mainWindow.keyboard.press('Meta+Shift+D');
+
+    await expect.poll(() => sendTasks(configDir)).toHaveLength(1);
+    const [{ sent }] = sendTasks(configDir);
+    await test.info().attach('outgoing.html', { body: sent.draft.body, contentType: 'text/html' });
+    expect(sent.draft.body).toContain(
+      '<ol style="margin:0">\n<li>First item that wraps</li>\n</ol>\n' +
+        '<p style="margin:0">onto this line.</p>\n' +
+        '<ol start="2" style="margin:0">\n<li>Second item.</li>\n</ol>'
+    );
+  } finally {
+    await quit(app);
+  }
+});
+
 test('Tab leaves the editor in both directions without changing the source', async () => {
   const app = await launchReply();
   const { mainWindow, editor } = app;

@@ -18,6 +18,8 @@ A single line break is a line break in the sent message, including in hard-wrapp
 
 The renderer supports paragraphs, headings, emphasis, lists, blockquotes, inline and fenced code, tables, strikethrough and explicit links. Raw HTML and image syntax stay as typed. Links accept HTTP, HTTPS and mailto destinations. [The parser notes](../../markdown-editor/PARSER.md) list the details.
 
+Unindented text after a list item becomes a paragraph. If the next marker uses the expected number and delimiter, numbering resumes below the paragraph in both the editor and the outgoing HTML. [List continuation examples](../../markdown-editor/README.md#how-lists-continue) show which lines belong to an item.
+
 ## Drafts saved by the earlier renderer
 
 Earlier versions joined single line breaks into one line and put margins between blocks. Opening such a draft does not rewrite it. Until you change the text, Mailspring saves and sends the existing message text as HTML, even after you change the subject or signature. The same automatic signature spacing applies when sending.

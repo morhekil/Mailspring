@@ -83,6 +83,28 @@ sends('lists that number and nest their items', {
   '- a\n  # b\n  c': '<ul style="margin:0">\n<li>a\n<h1 style="margin:0">b</h1>\nc</li>\n</ul>\n',
 });
 
+const orderedItem = (number: number, text: string) =>
+  `<ol${number === 1 ? '' : ` start="${number}"`} style="margin:0">\n<li>${text}</li>\n</ol>\n`;
+
+sends('resumes the numbering after unindented text', {
+  '1. First item that wraps\nonto this line.\n2. Second item.':
+    orderedItem(1, 'First item that wraps') +
+    `${p}onto this line.</p>\n` +
+    orderedItem(2, 'Second item.'),
+  '> 9) a\n> 9) b\n> c\n> d\n> 11) e':
+    `${quote}\n<ol start="9" style="margin:0">\n<li>a</li>\n<li>b</li>\n</ol>\n` +
+    `${p}c<br>\nd</p>\n${orderedItem(11, 'e')}</blockquote>\n`,
+});
+
+sends('keeps ordinary numbers in paragraphs', {
+  'The answer is\n14. is the number': `${p}The answer is<br>\n14. is the number</p>\n`,
+  '1. a\nb\n14. c': orderedItem(1, 'a') + `${p}b<br>\n14. c</p>\n`,
+  '1. a\nb\n2) c': orderedItem(1, 'a') + `${p}b<br>\n2) c</p>\n`,
+  '1. a\n\nb\n2. c': orderedItem(1, 'a') + `${emptyLine}${p}b<br>\n2. c</p>\n`,
+  '1. a\nb\n2.': orderedItem(1, 'a') + `${p}b<br>\n2.</p>\n`,
+  '> 1. a\nb\n2. c': `${quote}\n${orderedItem(1, 'a')}</blockquote>\n${p}b<br>\n2. c</p>\n`,
+});
+
 sends('indented code', {
   '    <a>\n\n     b\n\nc': `<pre style="margin:0;white-space:pre-wrap"><code>&lt;a&gt;\n\n b\n</code></pre>\n${emptyLine}${p}c</p>\n`,
 });
