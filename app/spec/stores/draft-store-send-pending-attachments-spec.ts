@@ -4,6 +4,7 @@ import {
   DraftStore,
   AttachmentStore,
   DatabaseStore,
+  File,
   SendDraftTask,
   SyncbackMetadataTask,
   TaskQueue,
@@ -263,6 +264,50 @@ describe('DraftStore._onSendDraft with attachments still being added', () => {
     beforeEach(() => {
       (AttachmentStore.hasPendingAdds as jasmine.Spy).andReturn(false);
     });
+
+    for (const [code, message] of [
+      [
+        'task-lost',
+        'This message was not sent. Your draft is still available. Try sending it again.',
+      ],
+      [
+        'task-unconfirmed',
+        'Delivery could not be confirmed. Your draft is still available. Check Sent before trying again.',
+      ],
+    ]) {
+      it(`keeps the draft open and clears Sending when immediate Send reports ${code}`, async () => {
+        (SendActionsStore.sendActionForKey as jasmine.Spy).andReturn(
+          SendActionsStore.DefaultSendAction
+        );
+        (TaskQueue.queueAndWaitForLocal as jasmine.Spy).andCallThrough();
+        (AppEnv.isComposerWindow as jasmine.Spy).andReturn(true);
+        const attachment = new File({ id: 'test-attachment', filename: 'note.txt' });
+        draft.files = [attachment];
+        const queue = spyOn(Actions, 'queueTask');
+        spyOn(AppEnv, 'showErrorDialog');
+        spyOn(AppEnv, 'reportError');
+        spyOn(AppEnv, 'close');
+        const removeFiles = spyOn(AttachmentStore, 'deleteFilesOwnedByDraft');
+
+        const sending = DraftStore._onSendDraft(headerMessageId);
+        await flushPromises();
+        const [task] = queue.argsForCall[0] as [SendDraftTask];
+        expect(task.draft.files[0].id).toBe(attachment.id);
+        expect(DraftStore.isSendingDraft(headerMessageId)).toBe(true);
+
+        Actions.taskLocalResult(task.accountId, task.id, code);
+        await sending;
+
+        expect(AppEnv.showErrorDialog).toHaveBeenCalledWith(message);
+        expect(DraftStore.isSendingDraft(headerMessageId)).toBe(false);
+        expect(DraftStore.isAwaitingAddsToSend(headerMessageId)).toBe(false);
+        expect(DraftStore._draftSessions[headerMessageId]).toBe(session);
+        expect(AppEnv.close).not.toHaveBeenCalled();
+        expect(removeFiles).not.toHaveBeenCalled();
+        expect(draft.files).toEqual([attachment]);
+        expect(queue.callCount).toBe(1);
+      });
+    }
 
     it('publishes the editor lock immediately and the sending state after the body is ready', async () => {
       let finishLookup: (draft: Message) => void;

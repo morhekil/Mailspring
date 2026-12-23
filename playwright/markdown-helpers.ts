@@ -181,6 +181,8 @@ export async function captureSends(page: Page, heldFile: string | null = null) {
     const file = require('path').join(app.AppEnv.getConfigDirPath(), 'e2e-send-tasks.json');
     Actions.queueTask.listen(
       (task: {
+        id: string;
+        accountId: string;
         headerMessageId: string;
         draft: DraftModel;
         toJSON(): CapturedSend['sent'];
@@ -192,6 +194,7 @@ export async function captureSends(page: Page, heldFile: string | null = null) {
           tasks.push({ saved: saved.get(task.headerMessageId), sent: task.toJSON() });
           // A file, because a pop-out composer closes itself as soon as it has sent.
           require('fs').writeFileSync(file, JSON.stringify(tasks));
+          Actions.taskLocalResult(task.accountId, task.id, task);
         }
       }
     );

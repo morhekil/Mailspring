@@ -638,6 +638,7 @@ class DraftStore extends MailspringStore {
     this._sendPreparation.set(headerMessageId, preparation);
     this._draftsAwaitingAddsToSend.add(headerMessageId);
     this.trigger({ headerMessageId });
+    let submitting = false;
     try {
       if (AttachmentStore.hasPendingAdds(headerMessageId)) {
         if (!(await this._waitForAddsToSend(headerMessageId))) return;
@@ -679,7 +680,7 @@ class DraftStore extends MailspringStore {
       this.trigger({ headerMessageId });
 
       if (delay <= 0) {
-        // Immediately send the draft
+        submitting = true;
         await sendAction.performSendAction({ draft });
       }
 
@@ -690,8 +691,22 @@ class DraftStore extends MailspringStore {
       }
     } catch (err) {
       delete this._draftsSending[headerMessageId];
-      AppEnv.showErrorDialog(localized('Sorry, this message could not be sent. %@', err.message));
-      AppEnv.reportError(err, { headerMessageId });
+      if (submitting && err instanceof TaskLocalError && err.code === 'task-unconfirmed') {
+        AppEnv.showErrorDialog(
+          localized(
+            'Delivery could not be confirmed. Your draft is still available. Check Sent before trying again.'
+          )
+        );
+      } else if (submitting && err instanceof TaskLocalError && err.code === 'task-lost') {
+        AppEnv.showErrorDialog(
+          localized(
+            'This message was not sent. Your draft is still available. Try sending it again.'
+          )
+        );
+      } else {
+        AppEnv.showErrorDialog(localized('Sorry, this message could not be sent. %@', err.message));
+        AppEnv.reportError(err, { headerMessageId });
+      }
     } finally {
       if (this._sendPreparation.get(headerMessageId) === preparation) {
         this._sendPreparation.delete(headerMessageId);

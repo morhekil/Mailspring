@@ -1,0 +1,313 @@
+import { expect, test, type Page } from '@playwright/test';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { closeApp, launchApp, openTestDB, REPO_ROOT } from '../helpers';
+import { deliverFile, markdownEditor, profile, waitForPopout } from '../markdown-helpers';
+import type { QueuedTask } from '../renderer-types';
+
+type Account = { id: string; settings: Record<string, unknown>; clone(): Account };
+type Client = {
+  _proc?: ChildProcessWithoutNullStreams;
+  _startupMessages: string[] | null;
+  sync(): void;
+};
+type DraftFile = { filename: string };
+type DraftSession = {
+  changes: { commit(): Promise<void> };
+  draft(): { files: DraftFile[] };
+};
+type Command = { task?: QueuedTask };
+type Trace = { queued: string[]; written: string[] };
+type Bridge = {
+  clients(): Record<string, Client>;
+  forceRelaunchClient(account: Account): Promise<void>;
+  sendMessageToAccount(id: string, command: Command): void;
+};
+declare const window: Window & {
+  AppEnv: {
+    getLoadSettings(): { resourcePath: string };
+    getWindowProps(): { headerMessageId: string };
+    mailsyncBridge: Bridge;
+    showErrorDialog(message: string): void;
+  };
+  $m: {
+    AccountStore: { accounts(): Account[] };
+    AttachmentStore: { pathForFile(file: DraftFile): string };
+    DraftStore: {
+      sessionForClientId(id: string): Promise<DraftSession>;
+      isSendingDraft(id: string): boolean;
+    };
+  };
+  sendTrace: Trace;
+  sendFeedback?: string;
+  interruptedChild?: ChildProcessWithoutNullStreams;
+};
+
+function readJson<T>(file: string): T {
+  return JSON.parse(fs.readFileSync(file, 'utf8')) as T;
+}
+
+async function useRealDraftSaves(page: Page) {
+  await page.evaluate(() => {
+    // This renderer has a real engine, so draft creation must use the ID it saves.
+    delete process.env.PLAYWRIGHT;
+  });
+}
+
+async function pid(page: Page, ready: boolean) {
+  return page.evaluate((ready) => {
+    const app = window;
+    const client = app.AppEnv.mailsyncBridge.clients()[app.$m.AccountStore.accounts()[0].id];
+    if (ready && client?._startupMessages !== null) return 0;
+    return client?._proc?.pid ?? 0;
+  }, ready);
+}
+
+async function armFault(page: Page, mode: 'lost' | 'unconfirmed') {
+  await page.evaluate(async (mode) => {
+    const app = window;
+    const bridge = app.AppEnv.mailsyncBridge;
+    const account = app.$m.AccountStore.accounts()[0];
+    const { resourcePath } = app.AppEnv.getLoadSettings();
+    const { MailsyncProcess } = require(`${resourcePath}/src/mailsync-process`) as {
+      MailsyncProcess: { prototype: Client };
+    };
+    const trace = { queued: [], written: [] } as Trace;
+    app.sendTrace = trace;
+    const sync = MailsyncProcess.prototype.sync;
+    const watch = (child: ChildProcessWithoutNullStreams) => {
+      const write = child.stdin.write.bind(child.stdin);
+      child.stdin.write = (chunk: unknown, ...args: unknown[]) => {
+        const lines = String(chunk).trim().split('\n');
+        for (const line of lines) {
+          const command = JSON.parse(line) as { task?: { id: string; __cls: string } };
+          if (command.task?.__cls === 'SendDraftTask') trace.written.push(command.task.id);
+        }
+        return Reflect.apply(write, child.stdin, [chunk, ...args]) as boolean;
+      };
+    };
+    if (mode === 'lost') {
+      MailsyncProcess.prototype.sync = function (this: Client) {
+        MailsyncProcess.prototype.sync = sync;
+        sync.call(this);
+        if (!this._proc) throw new Error('Missing Mailsync child');
+        this._proc.stdout.pause();
+        app.interruptedChild = this._proc;
+        watch(this._proc);
+      };
+      await bridge.forceRelaunchClient(account);
+    }
+    const send = bridge.sendMessageToAccount.bind(bridge);
+    bridge.sendMessageToAccount = (id, command) => {
+      if (command.task?.constructor.name === 'SendDraftTask') {
+        trace.queued.push(command.task.id);
+        if (mode === 'unconfirmed' && trace.queued.length === 1) {
+          const child = bridge.clients()[id]._proc;
+          if (!child?.pid) throw new Error('Missing Mailsync child');
+          process.kill(child.pid, 'SIGSTOP');
+          app.interruptedChild = child;
+          watch(child);
+        }
+      }
+      send(id, command);
+    };
+  }, mode);
+}
+
+for (const mode of ['lost', 'unconfirmed'] as const) {
+  test(`immediate Send keeps the draft when submission is ${mode}`, async ({}, testInfo) => {
+    test.skip(process.platform === 'win32', 'Requires POSIX child process signals');
+    test.setTimeout(90_000);
+    const directory = testInfo.outputPath('loopback');
+    fs.mkdirSync(directory, { recursive: true });
+    const server = spawn(
+      'python3',
+      [path.join(REPO_ROOT, 'playwright/fixtures/immediate-send-server.py'), directory],
+      {
+        env: { ...process.env, PYTHONPATH: path.join(REPO_ROOT, 'mailsync/test') },
+      }
+    );
+    server.stderr.pipe(fs.createWriteStream(path.join(directory, 'server.log')));
+    const serverExited = new Promise<void>((resolve) => server.once('close', () => resolve()));
+    let configDir = '';
+    let electronApp: Awaited<ReturnType<typeof launchApp>>['electronApp'] | undefined;
+    try {
+      const portsFile = path.join(directory, 'ports.json');
+      await expect.poll(() => fs.existsSync(portsFile)).toBe(true);
+      const ports = readJson<{ imap: number; smtp: number }>(portsFile);
+      const mailFile = path.join(directory, 'mail.json');
+      const mail = () =>
+        readJson<{
+          smtp: { id: string; subject: string; files: Record<string, string> }[];
+          sent: string[];
+        }>(mailFile);
+      configDir = profile(
+        (core: { sending?: { undoSend: number; sounds: boolean } }) => {
+          core.sending = { undoSend: 0, sounds: false };
+        },
+        { threadCount: 0 }
+      );
+      const configFile = path.join(configDir, 'config.json');
+      const config = readJson<{ '*': { accounts: Account[]; addedToDock?: boolean } }>(configFile);
+      Object.assign(config['*'].accounts[0].settings, {
+        imap_port: ports.imap,
+        smtp_port: ports.smtp,
+        imap_allow_insecure_ssl: false,
+        smtp_allow_insecure_ssl: false,
+      });
+      config['*'].addedToDock = true;
+      fs.writeFileSync(configFile, JSON.stringify(config));
+      const app = await launchApp(configDir);
+      electronApp = app.electronApp;
+      const main = app.mainWindow;
+      await main.evaluate(async () => {
+        const app = window;
+        const { resourcePath } = app.AppEnv.getLoadSettings();
+        const keyManager = (
+          require(`${resourcePath}/src/key-manager`) as {
+            default: { insertAccountSecrets(account: Account): Promise<Account> };
+          }
+        ).default;
+        keyManager.insertAccountSecrets = async (account) => {
+          const copy = account.clone();
+          Object.assign(copy.settings, { imap_password: 'synthetic', smtp_password: 'synthetic' });
+          return copy;
+        };
+        await app.AppEnv.mailsyncBridge.forceRelaunchClient(app.$m.AccountStore.accounts()[0]);
+      });
+      await expect.poll(() => pid(main, true)).toBeGreaterThan(0);
+
+      await useRealDraftSaves(main);
+      await main.locator('.item-compose').click();
+      const composer = await waitForPopout(electronApp, main);
+      await useRealDraftSaves(composer);
+      await composer.evaluate(() => {
+        const app = window;
+        app.AppEnv.showErrorDialog = (message) => {
+          app.sendFeedback = message;
+        };
+      });
+      const subject = 'Immediate Send smoke';
+      const to = composer.locator('.composer-participant-field.to-field');
+      await to.locator('input').fill('account1@example.test');
+      await to.locator('input').press('Comma');
+      await expect(to.locator('.token')).toHaveCount(1);
+      await composer.locator('.composer-subject input').pressSequentially(subject);
+      const editor = markdownEditor(composer);
+      await editor.pressSequentially('Synthetic message body.');
+      const filename = 'note.txt';
+      const contents = 'Synthetic attachment bytes';
+      const file = path.join(directory, filename);
+      fs.writeFileSync(file, contents);
+      await deliverFile(editor, 'drop', file);
+      await expect(composer.getByText(filename, { exact: true })).toBeVisible();
+      const saved = await composer.evaluate(async () => {
+        const app = window;
+        const id = app.AppEnv.getWindowProps().headerMessageId;
+        const session = await app.$m.DraftStore.sessionForClientId(id);
+        await session.changes.commit();
+        return { id, file: app.$m.AttachmentStore.pathForFile(session.draft().files[0]) };
+      });
+      const persistedDraft = () => {
+        const db = openTestDB(configDir);
+        try {
+          return db
+            .prepare(
+              "SELECT subject, json_extract(data, '$.to[0].email') AS recipient FROM Message WHERE draft = 1 AND headerMessageId = ?"
+            )
+            .get(saved.id);
+        } finally {
+          db.close();
+        }
+      };
+      await expect.poll(persistedDraft).toEqual({ subject, recipient: 'account1@example.test' });
+      const send = composer.locator('.btn-send').first();
+      const trace = () => main.evaluate(() => window.sendTrace);
+
+      const originalPid = await pid(main, true);
+      await armFault(main, mode);
+      if (mode === 'lost') {
+        await expect.poll(() => pid(main, false)).toBeGreaterThan(0);
+        expect(await pid(main, true)).toBe(0);
+      }
+      await send.click();
+      await expect.poll(async () => (await trace()).queued.length).toBe(1);
+      await expect(editor).toHaveAttribute('contenteditable', 'false');
+      await expect
+        .poll(() => composer.evaluate((id) => window.$m.DraftStore.isSendingDraft(id), saved.id))
+        .toBe(true);
+      const before = await trace();
+      expect(before.written).toEqual(mode === 'lost' ? [] : before.queued);
+      const interruptedPid = await pid(main, false);
+      expect(interruptedPid).toBeGreaterThan(0);
+      expect(interruptedPid === originalPid).toBe(mode === 'unconfirmed');
+
+      await main.evaluate(async (mode) => {
+        const app = window;
+        const child = app.interruptedChild;
+        if (!child) throw new Error('Missing interrupted Mailsync process');
+        if (mode === 'unconfirmed') {
+          await app.AppEnv.mailsyncBridge.forceRelaunchClient(app.$m.AccountStore.accounts()[0]);
+        }
+        child.stdout.resume();
+        if (!child.kill('SIGKILL')) throw new Error('Could not terminate interrupted Mailsync');
+      }, mode);
+      await expect
+        .poll(() => composer.evaluate(() => window.sendFeedback))
+        .toContain(
+          mode === 'lost' ? 'This message was not sent' : 'Check Sent before trying again'
+        );
+      await expect(editor).toHaveAttribute('contenteditable', 'true');
+      expect(
+        await composer.evaluate((id) => window.$m.DraftStore.isSendingDraft(id), saved.id)
+      ).toBe(false);
+      await expect(editor).toContainText('Synthetic message body.');
+      await expect(composer.getByText(filename, { exact: true })).toBeVisible();
+      expect(fs.readFileSync(saved.file, 'utf8')).toBe(contents);
+      expect(persistedDraft()).toBeTruthy();
+      await expect
+        .poll(async () => {
+          const current = await pid(main, true);
+          return current > 0 && current !== interruptedPid;
+        })
+        .toBe(true);
+      const db = openTestDB(configDir);
+      try {
+        expect(
+          db.prepare('SELECT id FROM Task WHERE id = ?').get(before.queued[0])
+        ).toBeUndefined();
+      } finally {
+        db.close();
+      }
+      expect(await trace()).toEqual(before);
+      expect(mail()).toEqual({ smtp: [], sent: [] });
+
+      if (mode === 'lost') {
+        await send.click();
+        await expect.poll(async () => (await trace()).queued.length).toBe(2);
+        await expect.poll(() => composer.isClosed()).toBe(true);
+        await expect.poll(() => mail().sent.length).toBe(1);
+        const { smtp, sent } = mail();
+        expect(smtp).toEqual([{ id: sent[0], subject, files: { [filename]: contents } }]);
+        await expect.poll(persistedDraft).toBeUndefined();
+      }
+      await testInfo.attach('send-trace', {
+        body: JSON.stringify({ before, after: await trace(), mail: mail() }),
+        contentType: 'application/json',
+      });
+    } finally {
+      if (electronApp) {
+        for (const page of electronApp.windows()) {
+          await page.evaluate(() => window.interruptedChild?.kill('SIGKILL')).catch(() => {});
+        }
+      }
+      try {
+        await closeApp(electronApp, configDir);
+      } finally {
+        fs.writeFileSync(path.join(directory, 'stop'), '');
+        await serverExited;
+      }
+    }
+  });
+}
