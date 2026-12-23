@@ -1,5 +1,9 @@
 import { EventEmitter } from 'events';
+import { PassThrough, Writable } from 'stream';
+import { Account } from 'mailspring-exports';
 import { lastJSONResponse, lastLoggedException, MailsyncProcess } from '../src/mailsync-process';
+
+const childProcess = require('child_process') as typeof import('child_process');
 
 describe('lastJSONResponse', function () {
   it('reads a result that has no trailing newline', function () {
@@ -84,6 +88,67 @@ describe('accumulating mailsync stdout', function () {
     const joined = Buffer.concat(chunks).toString('utf-8');
     expect(joined).toEqual(payload);
     expect(lastJSONResponse(joined)).toEqual({ error: 'Café serveur' });
+  });
+});
+
+describe('Mailsync command startup', function () {
+  let client: MailsyncProcess;
+  let child;
+  let lines: string[];
+
+  beforeEach(function () {
+    lines = [];
+    child = Object.assign(new EventEmitter(), {
+      stdout: new PassThrough(),
+      stdin: new Writable({
+        write(chunk, _encoding, done) {
+          lines.push(...chunk.toString().trim().split('\n'));
+          done();
+        },
+      }),
+      pid: 123,
+      killed: false,
+      exitCode: null,
+      signalCode: null,
+      kill() {
+        child.killed = true;
+      },
+    });
+    spyOn(childProcess, 'spawn').andReturn(child);
+    client = new MailsyncProcess({ configDirPath: '/tmp', resourcePath: '/tmp', verbose: false });
+    client.account = new Account({ id: 'synthetic' });
+    client.sync();
+  });
+
+  it('submits each command after the account and identity, in queue order', async function () {
+    client.sendMessage({ type: 'queue-task', task: { id: 'early' } });
+    client.sendMessage({ type: 'cancel-task', taskId: 'early' });
+    expect(lines).toEqual([]);
+
+    const ready = new Promise<void>((resolve) => client.once('ready', resolve));
+    child.stdout.write('Waiting for Account JSON:\n');
+    await ready;
+    client.sendMessage({ type: 'wake-workers' });
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      JSON.parse(JSON.stringify(client.account)),
+      null,
+      { type: 'queue-task', task: { id: 'early' } },
+      { type: 'cancel-task', taskId: 'early' },
+      { type: 'wake-workers' },
+    ]);
+  });
+
+  it('does not flush startup commands when stdout drains from a killed child', async function () {
+    const ready = jasmine.createSpy('ready');
+    client.on('ready', ready);
+    client.sendMessage({ type: 'queue-task', task: { id: 'lost' } });
+    client.kill();
+    child.stdout.write('Waiting for Account JSON:\n');
+    await new Promise((resolve) => setImmediate(resolve));
+    child.emit('close', null, 'SIGTERM');
+
+    expect(lines).toEqual([]);
+    expect(ready).not.toHaveBeenCalled();
   });
 });
 

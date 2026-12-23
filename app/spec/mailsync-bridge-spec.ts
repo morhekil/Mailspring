@@ -4,9 +4,12 @@ import {
   Account,
   AccountStore,
   Actions,
+  Contact,
   DatabaseStore,
+  Message,
   TaskQueue,
   ChangeStarredTask,
+  SendDraftTask,
 } from 'mailspring-exports';
 import MailsyncBridge from '../src/flux/mailsync-bridge';
 import { MailsyncProcess } from '../src/mailsync-process';
@@ -97,6 +100,7 @@ describe('MailsyncBridge account clients', function () {
     for (const client of Object.values(bridge.clients())) {
       Object.defineProperty(client, 'spawned', { value: true });
       spyOn(client, 'sendMessage');
+      client.emit('ready');
     }
     const makeTask = (accountId: string) =>
       new ChangeStarredTask({
@@ -173,11 +177,40 @@ describe('MailsyncBridge account clients', function () {
     expect(outcome).toBe('account-unavailable');
   });
 
+  it('settles an unsent draft when its starting child closes without replaying the send', async function () {
+    await bridge.ensureClients();
+    const client = bridge.clients()['acct-1'];
+    Object.defineProperty(client, 'spawned', { value: true });
+    spyOn(client, 'sendMessage');
+    const find = spyOn(DatabaseStore, 'findBy').andReturn(Promise.resolve(null));
+    spyOn(AccountStore, 'accountForEmail').andReturn(accounts[0]);
+    const task = new SendDraftTask({
+      draft: new Message({
+        accountId: 'acct-1',
+        from: [new Contact({ email: accounts[0].emailAddress })],
+      }),
+    });
+    const local = TaskQueue.waitForPerformLocal(task).catch((error) => error.code);
+    const remote = TaskQueue.waitForPerformRemote(task).catch((error) => error.code);
+    bridge._onQueueTask(task);
+    await bridge.forceRelaunchClient(accounts[0]);
+    expect(client.kill).toHaveBeenCalled();
+    const replacement = bridge.clients()['acct-1'];
+    const send = spyOn(replacement, 'sendMessage');
+    client.emit('close', { code: null, error: null, signal: 'SIGTERM' });
+    expect(await Promise.all([local, remote])).toEqual(['task-lost', 'task-lost']);
+    expect(find).not.toHaveBeenCalled();
+
+    replacement.emit('ready');
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('settles remote-only waits for lost and terminal tasks while a persisted task resumes', async function () {
     await bridge.ensureClients();
     const first = bridge.clients()['acct-1'];
     Object.defineProperty(first, 'spawned', { value: true });
     const send = spyOn(first, 'sendMessage');
+    first.emit('ready');
     const makeTask = () =>
       new ChangeStarredTask({ accountId: 'acct-1', threadIds: ['synthetic'], starred: true });
     const lost = makeTask();
@@ -230,6 +263,7 @@ describe('MailsyncBridge account clients', function () {
     const client = bridge.clients()['acct-1'];
     Object.defineProperty(client, 'spawned', { value: true });
     const send = spyOn(client, 'sendMessage');
+    client.emit('ready');
     const task = new ChangeStarredTask({
       accountId: 'acct-1',
       threadIds: ['synthetic'],
