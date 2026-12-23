@@ -10,7 +10,10 @@ import { LocalizedErrorStrings } from '../../mailsync-process';
 import { localized } from '../../intl';
 import { AttributeValues } from '../models/model';
 import { Contact } from '../models/contact';
-import { splitMarkdownBody } from '../../components/composer-editor/markdown-body';
+import {
+  markdownSignatureSpacing,
+  splitMarkdownBody,
+} from '../../components/composer-editor/markdown-body';
 import { ZERO_WIDTH_SPACE } from '../../components/composer-editor/plaintext';
 
 function applyExtensionTransforms(draft: Message, recipient: Contact) {
@@ -71,9 +74,7 @@ export class SendDraftTask extends Task {
     } else {
       const [authored, generated] = splitMarkdownBody(task.draft.body);
       if (authored) {
-        // The Markdown block already ends the last line, so the signature needs one blank line.
-        task.draft.body =
-          authored + generated.replace(/^(?:\s*<br\s*\/?>){2,}\s*(?=<signature\b)/i, '<br>');
+        task.draft.body = authored + markdownSignatureSpacing(generated);
       }
     }
 

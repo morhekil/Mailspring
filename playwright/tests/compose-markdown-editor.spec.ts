@@ -218,7 +218,7 @@ test('a click places the cursor while the draft is scrolling', async () => {
 /** The height the quote frame takes, the height of its content and its height limit. */
 const frameSizes = (frame: HTMLIFrameElement) => ({
   height: frame.getBoundingClientRect().height,
-  content: frame.contentDocument.body.scrollHeight,
+  content: frame.contentDocument.body.getBoundingClientRect().height,
   limit: 24 * parseFloat(getComputedStyle(frame).fontSize),
 });
 

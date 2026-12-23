@@ -80,6 +80,19 @@
     font-size: 14.5px;
   }
 
+  &:has(> .composer-markdown-suffix),
+  &:has(+ .attachments-area > .nylas-attachment-item) {
+    .md-editor {
+      min-height: 0;
+      padding-bottom: 0;
+    }
+  }
+
+  &:has(+ .attachments-area > .nylas-attachment-item) {
+    // The editor's border supplies the remaining pixel of the reader's attachment gap.
+    margin-bottom: @spacing-half + 1;
+  }
+
   .md-editor:focus-visible,
   iframe:focus-visible {
     outline: 2px solid @text-color-link;

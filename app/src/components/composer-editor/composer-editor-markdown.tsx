@@ -2,8 +2,9 @@ import React from 'react';
 import { localized } from 'mailspring-exports';
 import { mount, type Editor } from '../../../../markdown-editor/editor.ts';
 import type { MarkdownDocument } from '../../../../markdown-editor/parser.ts';
+import EmailFrameStylesStore from '../../../internal_packages/message-list/lib/email-frame-styles-store';
 import { localPathForEditorFile } from './composer-editor';
-import { splitMarkdownBody } from './markdown-body';
+import { markdownSignatureSpacing, splitMarkdownBody } from './markdown-body';
 
 interface MarkdownEditorProps {
   source: string;
@@ -15,14 +16,13 @@ interface MarkdownEditorProps {
 
 // The parent patches this script-free frame. Message HTML never enters the editable DOM.
 const frameDocument = `<!doctype html><meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src mailspring:; img-src data:; form-action 'none'; base-uri 'none'">
+  <style id="email-styles"></style>
   <style>
-    :root { color-scheme: light dark; font: 14.5px system-ui; line-height: 1.5; overflow-wrap: anywhere; }
-    body { margin: 0; }
+    html { overflow-y: auto; }
     .frame-content { display: flow-root; }
     img, table { max-width: 100%; }
     pre { white-space: pre-wrap; }
-    blockquote { margin-inline: 0; padding-inline-start: 1em; border-inline-start: 2px solid GrayText; }
   </style><div class="frame-content"></div>`;
 
 class MarkdownSuffix extends React.PureComponent<{
@@ -33,6 +33,8 @@ class MarkdownSuffix extends React.PureComponent<{
   private content: HTMLElement;
   private resize: ResizeObserver;
   private pendingResize = 0;
+  private unlisten: () => void;
+  private styles: HTMLElement;
 
   componentDidUpdate(previous: Readonly<MarkdownSuffix['props']>) {
     if (previous.colorScheme !== this.props.colorScheme) this.applyScheme();
@@ -42,7 +44,13 @@ class MarkdownSuffix extends React.PureComponent<{
   componentWillUnmount() {
     cancelAnimationFrame(this.pendingResize);
     this.resize?.disconnect();
+    this.unlisten?.();
   }
+
+  private applyStyles = () => {
+    const { themeStyles, renderModeStyles } = EmailFrameStylesStore.styles();
+    this.styles.textContent = themeStyles + renderModeStyles;
+  };
 
   private applyScheme() {
     this.content?.ownerDocument.documentElement.style.setProperty(
@@ -66,20 +74,26 @@ class MarkdownSuffix extends React.PureComponent<{
     // Cache the container before quoted HTML can shadow named document properties.
     this.content = doc.querySelector('.frame-content');
     if (!this.content) return;
-    this.content.id = 'generated';
+    this.styles = doc.getElementById('email-styles');
+    this.content.id = 'inbox-html-wrapper';
+    this.content.classList.add(process.platform);
     for (const type of ['click', 'auxclick']) {
       doc.addEventListener(type, (event) => event.preventDefault(), true);
     }
     this.applyScheme();
+    this.applyStyles();
+    this.unlisten?.();
+    this.unlisten = EmailFrameStylesStore.listen(this.applyStyles);
     this.updateContent();
     this.resize?.disconnect();
     this.resize = new ResizeObserver(() => {
       if (this.pendingResize) return;
       this.pendingResize = requestAnimationFrame(() => {
         this.pendingResize = 0;
-        const height = this.content.scrollHeight;
+        const height = this.content.getBoundingClientRect().height;
         frame.style.height = `${height}px`;
-        frame.tabIndex = height > frame.clientHeight ? 0 : -1;
+        frame.tabIndex =
+          Math.ceil(height) > Math.ceil(frame.getBoundingClientRect().height) ? 0 : -1;
       });
     });
     this.resize.observe(this.content);
@@ -176,13 +190,18 @@ export class ComposerEditorMarkdown extends React.Component<MarkdownEditorProps>
 
   render() {
     const { colorScheme } = this.state;
-    const [, generated] = splitMarkdownBody(this.props.body);
+    const [authored, generated] = splitMarkdownBody(this.props.body);
     // DraftFactory seeds an empty rich body with a line break.
     const hasGenerated = !/^(?:\s|<br\s*\/?>)*$/i.test(generated);
     return (
       <div className="composer-editor-markdown" style={{ colorScheme }}>
         <div ref={this.host} />
-        {hasGenerated && <MarkdownSuffix html={generated} colorScheme={colorScheme} />}
+        {hasGenerated && (
+          <MarkdownSuffix
+            html={authored ? markdownSignatureSpacing(generated) : generated}
+            colorScheme={colorScheme}
+          />
+        )}
       </div>
     );
   }
