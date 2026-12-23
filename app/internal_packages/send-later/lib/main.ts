@@ -1,3 +1,4 @@
+import { isEqual } from 'underscore';
 import {
   ComponentRegistry,
   DatabaseStore,
@@ -6,6 +7,7 @@ import {
   SyncbackMetadataTask,
   SendActionsStore,
   Actions,
+  SyncbackDraftTask,
   Task,
   TaskQueue,
   localized,
@@ -28,19 +30,78 @@ const SendLaterButtonWithTip = HasTutorialTip(SendLaterButton, {
 // Mailsync applies the tasks of an account in the order they were queued, so once the last one is
 // applied they all are.
 const lastTaskApplied = new Map<string, Promise<unknown>>();
+const pendingScheduleChanges = new Map<
+  string,
+  { accountId: string; value: Record<string, unknown> }
+>();
 
 // A change that never gets applied must not hold back a scheduled send forever. Mailsync waits 60
 // seconds for a locked database (MailStore.cpp), then exits and restarts without the change.
 const ApplyLimitMSec = 65 * 1000;
 
-function trackQueuedTasks(tasks: Task | Task[]) {
+function trackQueuedTasks(
+  tasks: Task | Task[],
+  { preserveSendSchedule = false, requireLocalAck = false } = {}
+) {
   for (const task of [].concat(tasks) as Task[]) {
+    const applied = TaskQueue.waitForPerformLocal(task);
     lastTaskApplied.set(
       task.accountId,
-      Promise.race([
-        TaskQueue.waitForPerformLocal(task),
-        new Promise((resolve) => setTimeout(resolve, ApplyLimitMSec)),
-      ])
+      Promise.race([applied, new Promise((resolve) => setTimeout(resolve, ApplyLimitMSec))])
+    );
+    const change =
+      task instanceof SyncbackDraftTask && preserveSendSchedule
+        ? {
+            modelId: task.draft.id,
+            value: task.draft.metadataObjectForPluginId(PLUGIN_ID)?.value,
+          }
+        : task instanceof SyncbackMetadataTask &&
+            task.pluginId === PLUGIN_ID &&
+            (preserveSendSchedule || (task.value?.isUndoSend && !requireLocalAck))
+          ? {
+              modelId: task.modelId,
+              value: task.value,
+            }
+          : null;
+    if (!change?.modelId || !change.value) continue;
+
+    const { modelId, value } = change;
+    const intent = { accountId: task.accountId, value };
+    pendingScheduleChanges.set(modelId, intent);
+    applied.then((result) => {
+      if (
+        result &&
+        !result.error &&
+        result.status !== Task.Status.Cancelled &&
+        pendingScheduleChanges.get(modelId) === intent
+      ) {
+        pendingScheduleChanges.delete(modelId);
+      }
+    });
+  }
+}
+
+async function restoreScheduleChanges(accountId: string, isCurrent: () => boolean) {
+  for (const [modelId, intent] of [...pendingScheduleChanges]) {
+    if (intent.accountId !== accountId) continue;
+    const { value } = intent;
+    const model = await DatabaseStore.find<Message>(Message, modelId);
+    if (!isCurrent()) return;
+    if (pendingScheduleChanges.get(modelId) !== intent) continue;
+    if (
+      !model?.draft ||
+      model.accountId !== accountId ||
+      isEqual(model.metadataObjectForPluginId(PLUGIN_ID)?.value, value)
+    ) {
+      pendingScheduleChanges.delete(modelId);
+      continue;
+    }
+    // A draft save can carry stale body, recipients or attachments after a restart.
+    Actions.queueTask(
+      SyncbackMetadataTask.forSaving({ model, pluginId: PLUGIN_ID, value: { ...value } }),
+      {
+        preserveSendSchedule: true,
+      }
     );
   }
 }
@@ -86,13 +147,17 @@ async function sendIfStillExpired({ accountId, headerMessageId }: Message) {
   await DraftStore.waitForSendPreparation(headerMessageId);
   await lastTaskApplied.get(accountId);
 
-  const saved = await DatabaseStore.findBy<Message>(Message, { headerMessageId, draft: true });
+  const saved = await DatabaseStore.findBy<Message>(Message, {
+    accountId,
+    headerMessageId,
+    draft: true,
+  });
   if (!expiredScheduleOf(saved)) {
     return;
   }
   const session = await DraftStore.sessionForClientId(headerMessageId);
   const schedule = expiredScheduleOf(session.draft());
-  if (!schedule) {
+  if (!schedule || pendingScheduleChanges.has(saved.id)) {
     return;
   }
 
@@ -112,6 +177,9 @@ export function activate() {
     unlisteners = [
       Actions.queueTask.listen(trackQueuedTasks),
       Actions.queueTasks.listen(trackQueuedTasks),
+      Actions.mailsyncProcessReady.listen((accountId, isCurrent) =>
+        restoreScheduleChanges(accountId, isCurrent).catch((error) => AppEnv.reportError(error))
+      ),
       DatabaseStore.listen(handleMetadataExpiration),
     ];
   }
@@ -122,6 +190,8 @@ export function deactivate() {
   ComponentRegistry.unregister(SendLaterStatus);
   unlisteners.forEach((unlisten) => unlisten());
   unlisteners = [];
+  pendingScheduleChanges.clear();
+  lastTaskApplied.clear();
 }
 
 export function serialize() {}

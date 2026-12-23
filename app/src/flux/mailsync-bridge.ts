@@ -398,6 +398,10 @@ export default class MailsyncBridge {
 
     client.account = fullAccountJSON;
     client.identity = IdentityStore.identity();
+    client.once('ready', () => {
+      const isCurrent = () => this._clients[account.id] === client;
+      if (isCurrent()) Actions.mailsyncProcessReady(account.id, isCurrent);
+    });
     client.sync();
     client.on('deltas', this._onIncomingMessages);
     client.on('close', ({ code, error, signal }: MailsyncProcessExit) => {

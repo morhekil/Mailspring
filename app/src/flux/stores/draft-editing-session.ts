@@ -586,13 +586,14 @@ export class DraftEditingSession extends MailspringStore {
     return saved;
   }
 
-  async changeSetCommit() {
+  async changeSetCommit(options?: { preserveSendSchedule: boolean }) {
     if (this._destroyed || !this._draft) {
       return;
     }
     const saved = this._saveMarkdownChanges();
     const task = new SyncbackDraftTask({ draft: this._draft });
-    Actions.queueTask(task);
+    if (options) Actions.queueTask(task, options);
+    else Actions.queueTask(task);
     await TaskQueue.waitForPerformLocal(task);
     return saved;
   }
