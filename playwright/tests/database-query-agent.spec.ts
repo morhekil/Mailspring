@@ -2,6 +2,8 @@ import { expect, Page, test } from '@playwright/test';
 import fs from 'node:fs';
 import { launchApp, prepareTestConfigDir, threads } from '../helpers';
 
+declare const AppEnv: { reload(): void };
+
 const readOffRenderer = (page: Page) =>
   page.evaluate(async () => {
     const { DatabaseStore } = (window as any).$m;
