@@ -1,5 +1,6 @@
 import { BlockParser } from './block-parser.ts';
 import { TreeBuilder } from './tree-builder.ts';
+import type { InlineParseCache } from './inline.ts';
 
 /**
  * A lossless Markdown tree. Offsets are half-open UTF-16 ranges into `document.source`.
@@ -79,9 +80,10 @@ export type MarkdownElement =
   | ElementOf<'hardBreak'>;
 
 /** Parses any input. Unfinished or unsupported syntax becomes text. */
-export function parse(source: string): MarkdownDocument {
+export function parse(source: string, inlineCache?: InlineParseCache): MarkdownDocument {
   const blocks = new BlockParser(source);
   blocks.parse();
-  const children = new TreeBuilder(source, blocks).build();
+  inlineCache?.begin();
+  const children = new TreeBuilder(source, blocks, inlineCache).build();
   return { kind: 'document', source, from: 0, to: source.length, children };
 }

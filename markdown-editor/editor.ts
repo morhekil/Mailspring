@@ -19,6 +19,7 @@ import {
   type Selection,
 } from './edits.ts';
 import { History } from './history.ts';
+import { InlineParseCache } from './inline.ts';
 import { parse, type MarkdownDocument } from './parser.ts';
 import type { Range, RevealState } from './reveal.ts';
 import { View } from './view.ts';
@@ -104,7 +105,8 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   element.append(root);
 
   let view = new View(root);
-  let current = parse(options.source);
+  const inlineCache = new InlineParseCache();
+  let current = parse(options.source, inlineCache);
   let history = new History();
   let selection: Selection = { anchor: 0, head: 0 };
   let focused = false;
@@ -359,7 +361,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
 
   function change({ from, to, text, selection: next }: Edit) {
     const { source } = current;
-    current = parse(source.slice(0, from) + text + source.slice(to));
+    current = parse(source.slice(0, from) + text + source.slice(to), inlineCache);
     view.render(current);
     select(next);
     scrollToCursor();
@@ -653,7 +655,7 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
       if (source === current.source) return;
       endComposition(false);
       history = new History();
-      current = parse(source);
+      current = parse(source, inlineCache);
       view.render(current);
       const clamp = (offset: number) => Math.min(offset, source.length);
       const kept = { anchor: clamp(selection.anchor), head: clamp(selection.head) };

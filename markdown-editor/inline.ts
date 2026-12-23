@@ -59,6 +59,24 @@ export function parseInline(text: string, references: References): InlineNode[] 
   return new InlineParser(text, references).parse();
 }
 
+/** Keeps relative inline nodes from the last parse of one editor's draft. */
+export class InlineParseCache {
+  private previous = new Map<string, InlineNode[]>();
+  private current = new Map<string, InlineNode[]>();
+
+  begin() {
+    [this.previous, this.current] = [this.current, this.previous];
+    this.current.clear();
+  }
+
+  read(text: string, references: References): InlineNode[] {
+    const nodes =
+      this.current.get(text) ?? this.previous.get(text) ?? parseInline(text, references);
+    this.current.set(text, nodes);
+    return nodes;
+  }
+}
+
 /** The end of `text.slice(from, to)` without its trailing spaces and tabs. */
 export function trimSpace(text: string, from: number, to: number): number {
   while (to > from && (text[to - 1] === ' ' || text[to - 1] === '\t')) to--;

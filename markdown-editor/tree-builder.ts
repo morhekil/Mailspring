@@ -2,18 +2,20 @@ import type { BlockParser } from './block-parser.ts';
 import { blockText, hasLineEnding } from './blocks.ts';
 import type { Block, Segment } from './blocks.ts';
 import { parseInline } from './inline.ts';
-import type { InlineNode } from './inline.ts';
+import type { InlineNode, InlineParseCache } from './inline.ts';
 import type { LeafKind, MarkdownElement, MarkdownLeaf, MarkdownNode } from './parser.ts';
 
 /** Joins the blocks, their structural leaves and the inline nodes into one tree, in source order. */
 export class TreeBuilder {
   private source: string;
   private blocks: BlockParser;
+  private inlineCache?: InlineParseCache;
   private nextLeaf = 0;
 
-  constructor(source: string, blocks: BlockParser) {
+  constructor(source: string, blocks: BlockParser, inlineCache?: InlineParseCache) {
     this.source = source;
     this.blocks = blocks;
+    this.inlineCache = inlineCache;
   }
 
   build(): MarkdownNode[] {
@@ -42,14 +44,16 @@ export class TreeBuilder {
 
   private placeText({ kind, segments }: Block, nodes: MarkdownNode[]) {
     const text = blockText(this.source, segments);
+    // A reference link can change even when the text of this block is identical.
+    const cache = kind !== 'definition' && !text.includes('[') ? this.inlineCache : undefined;
     const inline: InlineNode[] =
       kind === 'definition'
         ? [{ kind: 'marker', from: 0, to: text.length }]
-        : parseInline(text, this.blocks.references);
+        : (cache?.read(text, this.blocks.references) ?? parseInline(text, this.blocks.references));
     if (segments.length === 1) {
       const { from } = segments[0];
       this.takeLeaves(from, nodes);
-      for (const node of inline) nodes.push(moveNode(node, from));
+      for (const node of inline) nodes.push(cache ? copyNode(node, from) : moveNode(node, from));
       return;
     }
     const position: TextPosition = { segments, index: 0, start: 0 };
@@ -108,6 +112,22 @@ function moveNode(node: InlineNode, by: number): MarkdownNode {
   node.to += by;
   if (node.children) for (const child of node.children) moveNode(child, by);
   return node as MarkdownNode;
+}
+
+function copyNode(node: InlineNode, by: number): MarkdownNode {
+  const from = node.from + by;
+  const to = node.to + by;
+  if (node.children) {
+    return {
+      ...node,
+      from,
+      to,
+      children: node.children.map((child) => copyNode(child, by)),
+    } as MarkdownElement;
+  }
+  const leaf: MarkdownLeaf = { kind: node.kind as LeafKind, from, to };
+  if (node.value !== undefined) leaf.value = node.value;
+  return leaf;
 }
 
 /** Assigning only existing attributes is measurably faster than spreading them into every node. */
