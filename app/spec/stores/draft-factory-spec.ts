@@ -251,7 +251,7 @@ describe('DraftFactory', function draftFactory() {
       });
 
       it('refuses Graph before fetching because it has no separate envelope', async () => {
-        spyOn(account, 'sendsViaGraph').andReturn(true);
+        spyOn(AccountStore.accountForId(account.id), 'sendsViaGraph').andReturn(true);
         const queue = spyOn(TaskQueue, 'queueAndWaitForLocal');
         const error = await DraftStore.redirectMessage(fakeMessageWithFiles, account.id, to).catch(
           (e) => e
