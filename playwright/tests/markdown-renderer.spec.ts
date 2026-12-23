@@ -1,8 +1,15 @@
 import { expect, test } from '@playwright/test';
 
+const markdownBody = () =>
+  require('../../app/src/components/composer-editor/markdown-body') as {
+    renderAuthoredMarkdown: (source: string) => string;
+    splitMarkdownBody: (body: string) => [string, string];
+    replaceMarkdownBody: (source: string, body: string) => string;
+  };
+
 test('renders email Markdown with safe links and literal HTML', () => {
-  const { renderMarkdown } = require('../../app/src/components/composer-editor/markdown-body');
-  const html = renderMarkdown(
+  const { renderAuthoredMarkdown } = markdownBody();
+  const html = renderAuthoredMarkdown(
     '# Heading\n\nFirst **bold** and *italic*  \nSecond `x < y`\n\n' +
       '- one\n- two\n\n1. ordered\n\n> quoted\n\n```js\n  code\n```\n\n' +
       '[Web](https://example.com) [Mail](mailto:test@example.com)\n\n' +
@@ -27,14 +34,8 @@ test('renders email Markdown with safe links and literal HTML', () => {
     expect(html).toContain(fragment);
   }
   expect(html).not.toMatch(/<img|href="(?:javascript|file):/i);
-  expect(renderMarkdown('')).toBe('');
+  expect(renderAuthoredMarkdown('')).toBe('');
 });
-
-const markdownBody = () =>
-  require('../../app/src/components/composer-editor/markdown-body') as {
-    splitMarkdownBody: (body: string) => [string, string];
-    replaceMarkdownBody: (source: string, body: string) => string;
-  };
 
 const suffix =
   '<br/><signature id="a"><div>Sam</div></signature>' +
