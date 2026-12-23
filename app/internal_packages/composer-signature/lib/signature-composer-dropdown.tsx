@@ -12,7 +12,6 @@ import {
 import { Menu, ButtonDropdown, SVGIcons } from 'mailspring-component-kit';
 
 import { applySignature, currentSignatureIdSlate, currentSignatureId } from './signature-utils';
-import { splitMarkdownBody } from '../../../src/components/composer-editor/markdown-body';
 
 const MenuItem = Menu.Item;
 
@@ -79,7 +78,7 @@ export default class SignatureComposerDropdown extends React.Component<
   _onChangeSignature = (sig: ISignature | null) => {
     const { draft, session } = this.props;
     if (typeof session.markdownSource === 'string') {
-      const [authored, generated] = splitMarkdownBody(session.draft().body);
+      const [authored, generated] = session.markdownBodyParts();
       session.setMarkdownSource(session.markdownSource, authored + applySignature(generated, sig));
       return;
     }
@@ -90,7 +89,7 @@ export default class SignatureComposerDropdown extends React.Component<
     // note: these are using onMouseDown to avoid clearing focus in the composer (I think)
     let currentId: string;
     if (typeof this.props.session.markdownSource === 'string') {
-      const [, generated] = splitMarkdownBody(this.props.draft.body);
+      const [, generated] = this.props.session.markdownBodyParts();
       currentId = currentSignatureId(generated);
     } else if (AppEnv.inSpecMode()) {
       currentId = currentSignatureId(this.props.draft.body);

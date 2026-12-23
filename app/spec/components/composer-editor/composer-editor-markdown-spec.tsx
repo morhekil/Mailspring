@@ -5,6 +5,7 @@ import { webUtils } from 'electron';
 import * as parser from '../../../../markdown-editor/parser.ts';
 import ComposerView from '../../../internal_packages/composer/lib/composer-view';
 import { ComposerEditorMarkdown } from '../../../src/components/composer-editor/composer-editor-markdown';
+import { splitMarkdownBody } from '../../../src/components/composer-editor/markdown-body';
 
 const editable = (container: HTMLElement) =>
   container.querySelector<HTMLElement>('[role="textbox"]');
@@ -44,7 +45,7 @@ describe('ComposerEditorMarkdown', () => {
           editor = component;
         }}
         source={source}
-        body={body}
+        bodyParts={splitMarkdownBody(body)}
         readOnly={readOnly}
         onChange={onChange}
         onFileReceived={onFileReceived}
@@ -66,7 +67,7 @@ describe('ComposerEditorMarkdown', () => {
     host.remove();
   });
 
-  it('parses an edit once while updating the saved source and HTML', () => {
+  it('passes one parsed document to the draft session for each edit', () => {
     const parse = spyOn(parser, 'parse').andCallThrough();
     const quote = '<blockquote>Quoted message</blockquote>';
     const draft = { body: quote };
@@ -74,7 +75,7 @@ describe('ComposerEditorMarkdown', () => {
       headerMessageId: 'markdown-parse-test',
       markdownSource: '',
       draft: () => draft,
-      setMarkdownSource: jasmine.createSpy('setMarkdownSource'),
+      setMarkdownDocument: jasmine.createSpy('setMarkdownDocument'),
     };
     const composer = new ComposerView({ draft, session } as any);
     onChange.andCallFake(composer._onChangeMarkdown);
@@ -85,11 +86,8 @@ describe('ComposerEditorMarkdown', () => {
     insert(editable(host), '**Hello**');
 
     expect(parse.callCount).toBe(1);
-    expect(session.setMarkdownSource).toHaveBeenCalledWith(
-      '**Hello**',
-      '<div class="mailspring-markdown-body"><p style="margin:0"><strong>Hello</strong></p>\n</div>' +
-        quote
-    );
+    expect(session.setMarkdownDocument.callCount).toBe(1);
+    expect(session.setMarkdownDocument.mostRecentCall.args[0].source).toBe('**Hello**');
   });
 
   it('reports source synchronously, keeps local undo through the host echo and clears undo on replacement', () => {

@@ -32,7 +32,6 @@ import { AttachmentsArea } from './attachments-area';
 import { QuotedTextControl } from './quoted-text-control';
 import Fields from './fields';
 import { ComposerEditorMarkdown } from '../../../src/components/composer-editor/composer-editor-markdown';
-import { replaceMarkdownBody } from '../../../src/components/composer-editor/markdown-body';
 import type { MarkdownDocument } from '../../../../markdown-editor/parser.ts';
 
 const { hasBlockquote, hasNonTrailingBlockquote, hideQuotedTextByDefault } =
@@ -215,7 +214,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
   _onChangeMarkdown = (markdown: MarkdownDocument) => {
     const { session } = this.props;
     if (this._sendHasStarted() || session.markdownSource === null) return;
-    session.setMarkdownSource(markdown.source, replaceMarkdownBody(markdown, session.draft().body));
+    session.setMarkdownDocument(markdown);
   };
 
   _renderFormatButton() {
@@ -261,7 +260,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
               <ComposerEditorMarkdown
                 ref={this.markdownEditor}
                 source={session.markdownSource}
-                body={session.draft().body}
+                bodyParts={session.markdownBodyParts()}
                 readOnly={locked}
                 onFileReceived={this._onFileReceived}
                 onChange={this._onChangeMarkdown}

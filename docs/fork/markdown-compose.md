@@ -16,6 +16,8 @@ When you press **Send**, the message body becomes read-only and hides Markdown m
 
 A single line break is a line break in the sent message, including in hard-wrapped text that you paste. Each blank line you type adds one empty line to the HTML. The signature and quoted message use the reader's typography and spacing in the composer. Mailspring limits the automatic gap before a signature to one blank line in both views. Blank lines you type at the end of the message still count. Attachments follow the body with the reader's spacing. [Known differences](../../markdown-editor/README.md#where-the-email-looks-different) between the editor and the sent message cover tabs, repeated spaces, right-to-left text and link colour.
 
+Each edit updates the draft source and HTML before the key handler returns. The draft session keeps the boundary between authored HTML and the signature or quote when it builds the body. The composer and signature picker reuse that boundary. A body received from outside the edit uses its own boundary.
+
 The renderer supports paragraphs, headings, emphasis, lists, blockquotes, inline and fenced code, tables, strikethrough and explicit links. Raw HTML and image syntax stay as typed. Links accept HTTP, HTTPS and mailto destinations. [The parser notes](../../markdown-editor/PARSER.md) list the details.
 
 Unindented text after a list item becomes a paragraph. If the next marker uses the expected number and delimiter, numbering resumes below the paragraph in both the editor and the outgoing HTML. [List continuation examples](../../markdown-editor/README.md#how-lists-continue) show which lines belong to an item.

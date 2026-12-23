@@ -20,7 +20,11 @@ import { DestroyDraftTask } from '../tasks/destroy-draft-task';
 import { Composer as ComposerExtensionRegistry } from '../../registries/extension-registry';
 import QuotedHTMLTransformer from '../../services/quoted-html-transformer';
 import { SyncbackDraftTask } from '../tasks/syncback-draft-task';
-import { splitMarkdownBody } from '../../components/composer-editor/markdown-body';
+import {
+  renderAuthoredMarkdown,
+  splitMarkdownBody,
+} from '../../components/composer-editor/markdown-body';
+import type { MarkdownDocument } from '../../../../markdown-editor/parser.ts';
 
 export type MessageWithEditorState = Message & { bodyEditorState: any };
 
@@ -211,6 +215,7 @@ export class DraftEditingSession extends MailspringStore {
   markdownSource: string | null = null;
   private _markdownChanged = false;
   private _savedMarkdown: { source: string; authored: string } | null = null;
+  private _markdownBody: { body: string; parts: readonly [string, string] } | null = null;
   changes = new DraftChangeSet({
     onAddChanges: (changes) => this.changeSetApplyChanges(changes),
     onCommit: () => this.changeSetCommit(), // for specs
@@ -582,6 +587,27 @@ export class DraftEditingSession extends MailspringStore {
   receiveMarkdownSource(source: string | null, body: string) {
     this.markdownSource = source;
     this._savedMarkdown = source === null ? null : { source, authored: splitMarkdownBody(body)[0] };
+  }
+
+  markdownBodyParts(): readonly [string, string] {
+    const { body } = this.draft();
+    if (this._markdownBody?.body !== body) {
+      this._markdownBody = { body, parts: splitMarkdownBody(body) };
+    }
+    return this._markdownBody.parts;
+  }
+
+  setMarkdownDocument(markdown: MarkdownDocument) {
+    const { source } = markdown;
+    const [, generated] = this.markdownBodyParts();
+    const authored =
+      source === this._savedMarkdown?.source
+        ? this._savedMarkdown.authored
+        : renderAuthoredMarkdown(markdown);
+    const body = authored + generated;
+    // The view reads the boundary during the synchronous notification from changes.add.
+    this._markdownBody = { body, parts: [authored, generated] };
+    this.changes.add({ body, plaintext: false, markdownSource: source });
   }
 
   // An earlier renderer may have written the saved HTML. Undoing every edit restores it, so the

@@ -4,11 +4,11 @@ import { mount, type Editor } from '../../../../markdown-editor/editor.ts';
 import type { MarkdownDocument } from '../../../../markdown-editor/parser.ts';
 import EmailFrameStylesStore from '../../../internal_packages/message-list/lib/email-frame-styles-store';
 import { localPathForEditorFile } from './composer-editor';
-import { markdownSignatureSpacing, splitMarkdownBody } from './markdown-body';
+import { markdownSignatureSpacing } from './markdown-body';
 
 interface MarkdownEditorProps {
   source: string;
-  body: string;
+  bodyParts: readonly [string, string];
   readOnly: boolean;
   onChange: (markdown: MarkdownDocument) => void;
   onFileReceived: (path: string | Promise<string>) => void;
@@ -190,7 +190,7 @@ export class ComposerEditorMarkdown extends React.Component<MarkdownEditorProps>
 
   render() {
     const { colorScheme } = this.state;
-    const [authored, generated] = splitMarkdownBody(this.props.body);
+    const [authored, generated] = this.props.bodyParts;
     // DraftFactory seeds an empty rich body with a line break.
     const hasGenerated = !/^(?:\s|<br\s*\/?>)*$/i.test(generated);
     return (
