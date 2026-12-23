@@ -111,6 +111,7 @@ export const downloadStateChanged = create('downloadStateChanged', ActionScopeGl
   */
 export const queueTask = create('queueTask', ActionScopeMainWindow);
 export const taskLocalResult = create('taskLocalResult', ActionScopeGlobal);
+export const recheckRemoteTaskWaits = create('recheckRemoteTaskWaits', ActionScopeGlobal);
 
 /*
   Public: Queue multiple {Task} objects to the {TaskQueue}, which should be

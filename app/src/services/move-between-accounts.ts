@@ -18,6 +18,7 @@ import {
   imapUtf7,
 } from 'mailspring-exports';
 import { ImportMessagesTask } from '../flux/tasks/import-messages-task';
+import { TaskLocalError } from '../flux/stores/task-queue';
 
 export function moveDestinationPath(category: Category) {
   return category.path === 'INBOX' ? category.displayName : imapUtf7.decode(category.path);
@@ -191,6 +192,12 @@ export async function moveBetweenAccounts(
           )
       );
     }
+  } catch (error) {
+    if (error instanceof TaskLocalError && error.code === 'task-unconfirmed') {
+      // A resumable import may still need the original files.
+      directory = undefined;
+    }
+    throw error;
   } finally {
     messages.forEach((message) => inFlight.delete(message.id));
     if (directory) {

@@ -2,15 +2,16 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
-import _ from 'underscore';
 
 import {
   Actions,
   DatabaseStore,
   Message,
+  Task,
   TaskQueue,
   GetMessageRFC2822Task,
 } from 'mailspring-exports';
+import { TaskLocalError } from '../flux/stores/task-queue';
 
 /**
  * Generate a safe default .eml filename from a message subject.
@@ -98,27 +99,34 @@ export async function stageMessagesAsEml(
     return { message, dir, filePath: path.join(dir, basename) };
   });
 
-  // Queue every fetch before awaiting any of them so a multi-message stage
-  // isn't serialized on the sync engine's round trips.
-  const tasks = staged.map(({ message, dir, filePath }) => {
-    fs.mkdirSync(dir, { recursive: true });
-    const task = new GetMessageRFC2822Task({
-      messageId: message.id,
-      accountId: message.accountId,
-      filepath: filePath,
-    });
-    Actions.queueTask(task);
-    return task;
-  });
-
-  await Promise.all(tasks.map((task) => TaskQueue.waitForPerformRemote(task)));
-
-  // Directories whose file never arrived are dead weight — drop them now, and
-  // leave the rest to discardStagedEml once the caller is done with the file.
-  const [written, missing] = _.partition(staged, ({ filePath }) => fs.existsSync(filePath));
-  missing.forEach(({ dir }) => removeStagingDirectory(dir));
-
-  return written.map(({ message, filePath }) => ({ message, filePath }));
+  const results = await Promise.all(
+    staged.map(async ({ message, dir, filePath }) => {
+      fs.mkdirSync(dir, { recursive: true });
+      const task = new GetMessageRFC2822Task({
+        messageId: message.id,
+        accountId: message.accountId,
+        filepath: filePath,
+      });
+      try {
+        Actions.queueTask(task);
+        const finished = await TaskQueue.waitForPerformRemote(task);
+        if (
+          finished.status === Task.Status.Complete &&
+          !finished.error &&
+          fs.existsSync(filePath)
+        ) {
+          return { message, filePath };
+        }
+      } catch (error) {
+        if (!(error instanceof TaskLocalError)) throw error;
+        // If the engine can still resume the export, it needs this directory.
+        if (error.code === 'task-unconfirmed') return null;
+      }
+      removeStagingDirectory(dir);
+      return null;
+    })
+  );
+  return results.filter((result) => result !== null);
 }
 
 /**

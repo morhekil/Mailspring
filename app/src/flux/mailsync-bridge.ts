@@ -415,6 +415,7 @@ export default class MailsyncBridge {
       }
       // Exit listeners can queue work synchronously. Stop routing it to this client first.
       if (!replaced) delete this._clients[account.id];
+      Actions.recheckRemoteTaskWaits(account.id);
       Actions.mailsyncProcessExited(client);
       if (replaced) return;
 

@@ -173,6 +173,98 @@ describe('MailsyncBridge account clients', function () {
     expect(outcome).toBe('account-unavailable');
   });
 
+  it('settles remote-only waits for lost and terminal tasks while a persisted task resumes', async function () {
+    await bridge.ensureClients();
+    const first = bridge.clients()['acct-1'];
+    Object.defineProperty(first, 'spawned', { value: true });
+    const send = spyOn(first, 'sendMessage');
+    const makeTask = () =>
+      new ChangeStarredTask({ accountId: 'acct-1', threadIds: ['synthetic'], starred: true });
+    const lost = makeTask();
+    const pending = makeTask();
+    const cancelled = makeTask();
+    const terminal = makeTask();
+    const saved = pending.clone();
+    saved.status = 'remote';
+    const stopped = cancelled.clone();
+    stopped.status = 'cancelled';
+    const complete = terminal.clone();
+    complete.status = 'complete';
+    spyOn(DatabaseStore, 'findBy').andCallFake(async (_model, { id }) => {
+      if (id === pending.id) return saved;
+      if (id === cancelled.id) return stopped;
+      if (id === terminal.id) return complete;
+      return null;
+    });
+
+    const outcomes = {};
+    for (const [name, task] of Object.entries({ lost, pending, cancelled, terminal })) {
+      TaskQueue.waitForPerformRemote(task).then(
+        (row) => (outcomes[name] = row.status),
+        (error) => (outcomes[name] = error.code)
+      );
+      bridge._onQueueTask(task);
+    }
+    first.emit('close', { code: null, error: null, signal: 'SIGTERM' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(outcomes).toEqual({ lost: 'task-lost', cancelled: 'cancelled', terminal: 'complete' });
+
+    await bridge.ensureClients();
+    const replacement = bridge.clients()['acct-1'];
+    const replacementSend = spyOn(replacement, 'sendMessage');
+    replacement.emit('ready');
+    expect(outcomes['pending']).toBeUndefined();
+    expect(send.calls.length).toBe(4);
+    expect(replacementSend).not.toHaveBeenCalled();
+
+    const finished = saved.clone();
+    finished.status = 'complete';
+    TaskQueue._onQueueChangedDebounced([...TaskQueue.allTasks(), finished]);
+    await new Promise((resolve) => require('timers').setTimeout(resolve, 160));
+    expect(outcomes['pending']).toBe('complete');
+    expect(replacementSend).not.toHaveBeenCalled();
+  });
+
+  it('reads a terminal row on exit after the engine already acknowledged the remote phase', async function () {
+    await bridge.ensureClients();
+    const client = bridge.clients()['acct-1'];
+    Object.defineProperty(client, 'spawned', { value: true });
+    const send = spyOn(client, 'sendMessage');
+    const task = new ChangeStarredTask({
+      accountId: 'acct-1',
+      threadIds: ['synthetic'],
+      starred: true,
+    });
+    let outcome: string;
+    TaskQueue.waitForPerformRemote(task).then(
+      (row) => (outcome = row.status),
+      (error) => (outcome = error.code)
+    );
+    bridge._onQueueTask(task);
+
+    const acknowledged = task.clone();
+    acknowledged.status = 'remote';
+    client.emit('deltas', [
+      JSON.stringify({
+        type: 'persist',
+        modelClass: 'Task',
+        modelJSONs: [acknowledged.toJSON()],
+      }),
+    ]);
+    const stored = task.clone();
+    stored.status = 'cancelled';
+    spyOn(DatabaseStore, 'findAll').andCallFake(async (_model, { accountId, id }) => {
+      expect(accountId).toBe(task.accountId);
+      expect(id).toContain(task.id);
+      return [stored];
+    });
+
+    client.emit('close', { code: null, error: null, signal: 'SIGTERM' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(outcome).toBe('cancelled');
+    expect(send.calls.length).toBe(1);
+  });
+
   describe('isResettingCache', function () {
     let endReset: (error?: Error) => void;
 

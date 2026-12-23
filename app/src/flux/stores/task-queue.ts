@@ -67,6 +67,8 @@ export class TaskLocalError extends Error {
   }
 }
 
+const terminalStatuses = [Task.Status.Complete, Task.Status.Cancelled];
+
 class TaskQueue extends MailspringStore {
   _queue: Task[] = [];
   _completed: Task[] = [];
@@ -78,7 +80,11 @@ class TaskQueue extends MailspringStore {
     reject?: (error: Error) => void;
   }> = [];
   _interruptedTasks = new WeakMap<Task, Task | TaskLocalError>();
-  _waitingForRemote: Array<{ task: Task; resolve: (arg: any) => void }> = [];
+  _waitingForRemote: Array<{
+    task: Task;
+    resolve: (arg: any) => void;
+    reject: (error: TaskLocalError) => void;
+  }> = [];
 
   constructor() {
     super();
@@ -88,22 +94,46 @@ class TaskQueue extends MailspringStore {
     this.listenTo(
       Actions.taskLocalResult,
       (accountId: string, id: string, result: Task | TaskLocalError['code']) => {
+        const outcome = typeof result === 'string' ? new TaskLocalError(result) : result;
         this._waitingForLocal = this._waitingForLocal.filter(({ task, resolve, reject }) => {
           if (task.accountId !== accountId || task.id !== id) return true;
-          const outcome = typeof result === 'string' ? new TaskLocalError(result) : result;
           this._interruptedTasks.set(task, outcome);
           if (outcome instanceof TaskLocalError) reject?.(outcome);
           else resolve(outcome);
           return false;
         });
+        this._waitingForRemote = this._waitingForRemote.filter(({ task, resolve, reject }) => {
+          if (task.accountId !== accountId || task.id !== id) return true;
+          this._interruptedTasks.set(task, outcome);
+          if (outcome instanceof TaskLocalError) reject(outcome);
+          else if (terminalStatuses.includes(outcome.status)) resolve(outcome);
+          else return true;
+          return false;
+        });
       }
     );
+    this.listenTo(Actions.recheckRemoteTaskWaits, async (accountId: string) => {
+      const id = this._waitingForRemote
+        .filter(({ task }) => task.accountId === accountId)
+        .map(({ task }) => task.id);
+      if (!id.length) return;
+      // A task can commit its terminal row after the local ack and before the last delta.
+      try {
+        const finished = await DatabaseStore.findAll<Task>(Task, {
+          accountId,
+          id,
+          status: terminalStatuses,
+        });
+        this._resolveRemoteWaits(finished);
+      } catch (error) {
+        AppEnv.reportError(error);
+      }
+    });
   }
 
   _onQueueChangedDebounced = _.throttle((tasks: Task[]) => {
-    const finished = [Task.Status.Complete, Task.Status.Cancelled];
-    this._queue = tasks.filter((t) => !finished.includes(t.status));
-    this._completed = tasks.filter((t) => finished.includes(t.status));
+    this._queue = tasks.filter((t) => !terminalStatuses.includes(t.status));
+    this._completed = tasks.filter((t) => terminalStatuses.includes(t.status));
     const all = [...this._queue, ...this._completed];
 
     this._waitingForLocal = this._waitingForLocal.filter(({ task, resolve }) => {
@@ -115,17 +145,21 @@ class TaskQueue extends MailspringStore {
       return true;
     });
 
+    this._resolveRemoteWaits(this._completed);
+    this.trigger();
+  }, 150);
+
+  _resolveRemoteWaits(finished: Task[]) {
     this._waitingForRemote = this._waitingForRemote.filter(({ task, resolve }) => {
-      const match = this._completed.find((t) => task.id === t.id && task.accountId === t.accountId);
+      const match = finished.find((t) => task.id === t.id && task.accountId === t.accountId);
       if (match) {
+        this._interruptedTasks.set(task, match);
         resolve(match);
         return false;
       }
       return true;
     });
-
-    this.trigger();
-  }, 150);
+  }
 
   queue() {
     return this._queue;
@@ -198,15 +232,19 @@ class TaskQueue extends MailspringStore {
   }
 
   waitForPerformRemote = <T extends Task>(task: T) => {
-    const upToDateTask = [...this._queue, ...this._completed].find(
+    const finished = this._completed.find(
       (t) => t.id === task.id && t.accountId === task.accountId
     );
-    if (upToDateTask && upToDateTask.status === Task.Status.Complete) {
-      return Promise.resolve<T>(upToDateTask as T);
+    if (finished) return Promise.resolve(finished as T);
+
+    const interrupted = this._interruptedTasks.get(task);
+    if (interrupted instanceof TaskLocalError) return Promise.reject(interrupted);
+    if (interrupted && terminalStatuses.includes(interrupted.status)) {
+      return Promise.resolve(interrupted as T);
     }
 
-    return new Promise<T>((resolve) => {
-      this._waitingForRemote.push({ task, resolve });
+    return new Promise<T>((resolve, reject) => {
+      this._waitingForRemote.push({ task, resolve, reject });
     });
   };
 }
