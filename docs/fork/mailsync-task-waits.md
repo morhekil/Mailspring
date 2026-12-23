@@ -12,7 +12,7 @@ Remote waits also receive the result of this check. On exit, Mailspring checks f
 
 Email export checks the task result and the output file before opening or attaching it. In a batch, each export keeps its own staging directory until its task settles. An uncertain export or transfer keeps its temporary files for any work that can still resume.
 
-Mailspring leaves unsaved draft edits in the open composer when a save is interrupted. When changing the From account, it reads back the draft in the selected account before removing the original. A redirect whose outcome is uncertain keeps its staged attachments. Check Sent before trying the redirect again.
+Mailspring leaves unsaved draft edits in the open composer when a save is interrupted. When changing the From account, it reads back the draft in the selected account before removing the original. A queued redirect keeps the original message file until the task finishes. If delivery is uncertain, check with the recipient before trying again.
 
 With Undo Send off, **Send** waits for Mailsync to confirm that it saved the send task before closing a pop-out. If submission is lost or unconfirmed, Mailspring clears the sending indicator and leaves the draft and its attachments available. A lost submission can be sent again from the draft. Check Sent before trying again after an unconfirmed submission. Mailspring never creates a second send task automatically.
 

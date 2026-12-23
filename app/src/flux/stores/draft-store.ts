@@ -8,6 +8,9 @@ import { SendActionsStore } from './send-actions-store';
 import FocusedContentStore from './focused-content-store';
 import { SyncbackDraftTask } from '../tasks/syncback-draft-task';
 import { SyncbackMetadataTask } from '../tasks/syncback-metadata-task';
+import { AccountStore } from './account-store';
+import { stageMessageAsEml, discardStagedEml } from '../../services/eml-utils';
+import { RedirectMessageTask } from '../tasks/redirect-message-task';
 import { SendDraftTask } from '../tasks/send-draft-task';
 import { DestroyDraftTask } from '../tasks/destroy-draft-task';
 import { Thread } from '../models/thread';
@@ -371,12 +374,31 @@ class DraftStore extends MailspringStore {
   };
 
   async redirectMessage(message: Message, accountId: string, to: Contact[]) {
-    const draft = await DraftFactory.createDraftForRedirect(message, accountId, to);
+    const account = AccountStore.accountForId(accountId);
+    if (!account) throw new Error(localized('The account is unavailable. Please try again.'));
+    if (account.sendsViaGraph()) {
+      throw new Error(localized('Choose an SMTP account to preserve the original headers.'));
+    }
+    if (!to.length || to.some((contact) => !contact.isValid())) {
+      throw new Error(localized('Enter valid recipient email addresses.'));
+    }
+    const sender = account.defaultMe().email;
+    const staged = await stageMessageAsEml(message, { filename: 'original.eml' });
+    if (!staged) {
+      throw new Error(localized('Could not retrieve the original message. Please try again.'));
+    }
     try {
-      await TaskQueue.queueAndWaitForLocal(SendDraftTask.forRedirecting(draft));
+      await TaskQueue.queueAndWaitForLocal(
+        new RedirectMessageTask({
+          accountId,
+          sender,
+          recipients: to.map((contact) => contact.email),
+          filepath: staged.filePath,
+        })
+      );
     } catch (error) {
       if (!(error instanceof TaskLocalError && error.code === 'task-unconfirmed')) {
-        AttachmentStore.deleteFilesOwnedByDraft(draft.files);
+        discardStagedEml(staged.filePath);
       }
       throw error;
     }

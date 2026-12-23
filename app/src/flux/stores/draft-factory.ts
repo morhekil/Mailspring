@@ -353,36 +353,6 @@ class DraftFactory {
   }
 
   async createDraftForSendAgain(message: Message) {
-    const draft = await this._copyOriginalMessage(message, {
-      accountId: message.accountId,
-      from: message.from,
-      to: message.to,
-      cc: message.cc,
-      bcc: message.bcc,
-    });
-    if (!draft.body && !draft.plaintext) draft.body = '<br/>';
-    return draft;
-  }
-
-  async createDraftForRedirect(message: Message, accountId: string, to: Contact[]) {
-    const account = AccountStore.accountForId(accountId);
-    if (!account) throw new Error(localized('The account is unavailable. Please try again.'));
-    if (!to.length || to.some((contact) => !contact.isValid())) {
-      throw new Error(localized('Enter valid recipient email addresses.'));
-    }
-    return this._copyOriginalMessage(message, {
-      accountId,
-      from: [account.defaultMe()],
-      to,
-      cc: [],
-      bcc: [],
-    });
-  }
-
-  private async _copyOriginalMessage(
-    message: Message,
-    envelope: Pick<Message, 'accountId' | 'from' | 'to' | 'cc' | 'bcc'>
-  ) {
     if (typeof message.body !== 'string') {
       throw new Error(
         localized('Wait for the original message to finish loading, then try again.')
@@ -391,7 +361,7 @@ class DraftFactory {
 
     const draft = await this.createDraft({
       subject: message.subject,
-      accountId: envelope.accountId,
+      accountId: message.accountId,
       pristine: false,
     });
     const files = await AttachmentStore.copyFilesForDraft(message.files);
@@ -404,13 +374,14 @@ class DraftFactory {
     }
 
     // New-message defaults can add recipients and rewrap plain text.
-    draft.from = [...envelope.from];
-    draft.to = [...envelope.to];
-    draft.cc = [...envelope.cc];
-    draft.bcc = [...envelope.bcc];
+    draft.from = [...message.from];
+    draft.to = [...message.to];
+    draft.cc = [...message.cc];
+    draft.bcc = [...message.bcc];
     draft.body = message.body;
     draft.plaintext = !!message.plaintext;
     draft.files = files;
+    if (!draft.body && !draft.plaintext) draft.body = '<br/>';
     return draft;
   }
 

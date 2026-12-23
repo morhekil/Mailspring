@@ -15,12 +15,12 @@ describe('SendDraftTask interrupted delivery', function () {
     expect(succeeded).not.toHaveBeenCalled();
   });
 
-  it('keeps the staged attachments of a redirect whose delivery is uncertain', function () {
+  it('keeps the staged attachments of a legacy redirect whose delivery is uncertain', function () {
     const draft = new Message({ files: [new File({ id: 'local-test', filename: 'note.txt' })] });
     const remove = spyOn(AttachmentStore, 'deleteFilesOwnedByDraft');
     const dialog = spyOn(AppEnv, 'showErrorDialog');
 
-    SendDraftTask.forRedirecting(draft).onError(error);
+    new SendDraftTask({ draft, source: 'redirect' }).onError(error);
 
     expect(dialog.mostRecentCall.args[0]).toContain('Check Sent before trying again');
     expect(remove).not.toHaveBeenCalled();
