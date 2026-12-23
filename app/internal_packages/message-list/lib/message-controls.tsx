@@ -13,6 +13,7 @@ import {
 } from 'mailspring-exports';
 import { RetinaImg, ButtonDropdown, Menu } from 'mailspring-component-kit';
 import { developerToolsAvailable } from '../../../src/developer-tools';
+import RedirectMessageDialog from './redirect-message-dialog';
 
 interface MessageControlsProps {
   thread: Thread;
@@ -21,6 +22,8 @@ interface MessageControlsProps {
 
 export default class MessageControls extends React.Component<MessageControlsProps> {
   static displayName = 'MessageControls';
+
+  state = { redirectMessage: null as Message | null };
 
   _items() {
     const reply = {
@@ -131,6 +134,14 @@ export default class MessageControls extends React.Component<MessageControlsProp
           click: () => Actions.composeSendAgain(message),
         })
       );
+    }
+    if (!message.draft) {
+      menu.append(
+        new SystemMenuItem({
+          label: localized('Redirect'),
+          click: () => this.setState({ redirectMessage: message }),
+        })
+      );
       menu.append(new SystemMenuItem({ type: 'separator' }));
     }
     menu.append(new SystemMenuItem({ label: localized('Log Data'), click: this._onLogData }));
@@ -227,6 +238,12 @@ export default class MessageControls extends React.Component<MessageControlsProp
     const items = this._items();
     return (
       <div className="message-actions-wrap" onClick={(e) => e.stopPropagation()}>
+        {this.state.redirectMessage && (
+          <RedirectMessageDialog
+            message={this.state.redirectMessage}
+            onClose={() => this.setState({ redirectMessage: null })}
+          />
+        )}
         <ButtonDropdown
           primaryItem={<RetinaImg name={items[0].image} mode={RetinaImg.Mode.ContentIsMask} />}
           primaryTitle={items[0].name}
