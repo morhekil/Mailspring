@@ -82,6 +82,14 @@ HOME="$work/home" HARNESS_RUNS_DIR="$work/calendar-refresh" \
 
 The loopback Graph server records the first calendar listing and delays its reply. The harness sends the second refresh after observing that request, waits for the engine to handle the command, and checks that no pass has completed yet. It then checks for exactly three completed passes – two manual and one periodic – and verifies that the engine is still running. Commands sent before the first pass starts can share that pass.
 
+```sh
+HOME="$work/home" HARNESS_RUNS_DIR="$work/calendar-listing" \
+  python test/run.py test/scenarios/graph-calendars-listing-fails.yaml \
+  --mailsync "$work/app/mailsync" --keep
+```
+
+The listing test waits for Mailsync to reject each response before sending the next refresh. It exercises a malformed HTTP 200 response, an HTTP 500 response, and an empty collection. It checks that all three failed listings preserve both calendars and emit no calendar removal deltas.
+
 ## Remote search retry smoke
 
 ```sh
