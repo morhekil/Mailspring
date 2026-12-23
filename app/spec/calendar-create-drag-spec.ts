@@ -480,7 +480,7 @@ describe('a new event in the panel', function () {
     });
 
     it('sends the invitations from the card and shows the event once the server has it', async function () {
-      spyOn(TaskQueue, 'waitForPerformRemote').andReturn(Promise.resolve());
+      spyOn(TaskQueue, 'waitForPerformRemote').andReturn(Promise.resolve({ status: 'complete' }));
       spyOn(Actions, 'focusCalendarEvent');
       cal._openNewEvent(range);
       cal._onUnsentChange(invited());
@@ -494,7 +494,9 @@ describe('a new event in the panel', function () {
 
     it('leaves a new event opened before the server has the first one alone', async function () {
       let written: () => void;
-      spyOn(TaskQueue, 'waitForPerformRemote').andReturn(new Promise<void>((r) => (written = r)));
+      spyOn(TaskQueue, 'waitForPerformRemote').andReturn(
+        new Promise((resolve) => (written = () => resolve({ status: 'complete' })))
+      );
       spyOn(Actions, 'focusCalendarEvent');
       cal._openNewEvent(range);
       cal._onUnsentChange(invited());

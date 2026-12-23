@@ -216,13 +216,16 @@ export default class MovePickerPopover extends Component<
       accountId: this.props.account.id,
     });
 
-    TaskQueue.waitForPerformRemote(syncbackTask).then((finishedTask) => {
-      if (!finishedTask.created) {
-        AppEnv.showErrorDialog({ title: 'Error', message: localized(`Could not create folder.`) });
-        return;
-      }
-      this._onMoveToCategory({ category: finishedTask.created });
-    });
+    TaskQueue.waitForPerformRemote(syncbackTask).then(
+      (finishedTask) => {
+        if (finishedTask.status === Task.Status.Cancelled || !finishedTask.created) {
+          AppEnv.showErrorDialog(localized('Could not create the folder. Please try again.'));
+          return;
+        }
+        this._onMoveToCategory({ category: finishedTask.created });
+      },
+      (error) => AppEnv.showErrorDialog(error.message)
+    );
     Actions.queueTask(syncbackTask);
   };
 

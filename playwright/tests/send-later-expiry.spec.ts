@@ -345,6 +345,22 @@ test('a stopped Mailsync process settles committed and lost tasks and recovers U
       const account = app.$m.AccountStore.accounts()[0];
       app.stoppedEngine = app.AppEnv.mailsyncBridge.clients()[account.id]._proc;
       app.stoppedEngine.kill('SIGSTOP');
+      const { Actions, TaskQueue } = app.$m;
+      const { resourcePath } = app.AppEnv.getLoadSettings();
+      const { GetMessageRFC2822Task } = require(
+        `${resourcePath}/src/flux/tasks/get-message-rfc2822-task`
+      );
+      const task = new GetMessageRFC2822Task({
+        accountId: account.id,
+        messageId: 'message-000001',
+        filepath: require('path').join(app.AppEnv.getConfigDirPath(), 'lost-export.eml'),
+      });
+      app.remoteExport = { id: task.id, file: task.filepath, outcome: 'pending' };
+      TaskQueue.waitForPerformRemote(task).then(
+        (row) => (app.remoteExport.outcome = row.status),
+        (error) => (app.remoteExport.outcome = error.code)
+      );
+      Actions.queueTask(task);
     });
     await toast.getByText('Undo', { exact: true }).click();
     await expect
@@ -379,6 +395,19 @@ test('a stopped Mailsync process settles committed and lost tasks and recovers U
       .poll(() => mainWindow.evaluate(() => (window as any).undoOutcome))
       .toBe('task-lost');
     await expect.poll(() => mainWindow.evaluate(() => (window as any).committedOutcome)).toBe(1);
+    await expect
+      .poll(() => mainWindow.evaluate(() => (window as any).remoteExport.outcome))
+      .toBe('task-lost');
+    expect(
+      await mainWindow.evaluate(async () => {
+        const app = window as any;
+        const { DatabaseStore, Task } = app.$m;
+        return {
+          persisted: Boolean(await DatabaseStore.find(Task, app.remoteExport.id)),
+          fileWritten: require('fs').existsSync(app.remoteExport.file),
+        };
+      })
+    ).toEqual({ persisted: false, fileWritten: false });
     expect(await sent(mainWindow)).toBe(0);
   } finally {
     const trace = await mainWindow.evaluate(() => (window as any).engineTrace).catch(() => null);

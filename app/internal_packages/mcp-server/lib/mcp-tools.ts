@@ -31,6 +31,7 @@ import {
   ChangeLabelsTask,
   ChangeFolderTask,
   SyncbackCategoryTask,
+  Task,
   TaskFactory,
   TaskQueue,
   Actions,
@@ -515,6 +516,11 @@ async function runCategoryTask(accountId: string, task: SyncbackCategoryTask) {
       status: 'pending',
       message: 'The mail server has not confirmed the change yet. Check list_folders shortly.',
     });
+  }
+  if (finished.status === Task.Status.Cancelled) {
+    return errorResult(
+      'The folder or label change was cancelled. Check list_folders before retrying.'
+    );
   }
   if (!finished.created) {
     const reason = finished.error ? `: ${JSON.stringify(finished.error)}` : '';

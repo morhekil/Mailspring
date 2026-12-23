@@ -4,6 +4,7 @@ import React from 'react';
 import {
   localized,
   Actions,
+  Task,
   TaskQueue,
   GetMessageRFC2822Task,
   EmlUtils,
@@ -113,8 +114,19 @@ export default class MessageControls extends React.Component<MessageControlsProp
           accountId: message.accountId,
           filepath: savePath,
         });
-        Actions.queueTask(task);
-        await TaskQueue.waitForPerformRemote(task);
+        try {
+          Actions.queueTask(task);
+          const finished = await TaskQueue.waitForPerformRemote(task);
+          if (
+            finished.status !== Task.Status.Complete ||
+            finished.error ||
+            !require('fs').existsSync(savePath)
+          ) {
+            AppEnv.showErrorDialog(localized('Could not save the message. Please try again.'));
+          }
+        } catch (error) {
+          AppEnv.showErrorDialog(error.message);
+        }
       }
     );
   };
@@ -179,20 +191,30 @@ export default class MessageControls extends React.Component<MessageControlsProp
     const { message } = this.props;
     const filepath = require('path').join(
       require('@electron/remote').app.getPath('temp'),
-      message.id
+      require('crypto').randomUUID()
     );
     const task = new GetMessageRFC2822Task({
       messageId: message.id,
       accountId: message.accountId,
       filepath,
     });
-    Actions.queueTask(task);
-    await TaskQueue.waitForPerformRemote(task);
+    let finished: GetMessageRFC2822Task;
+    try {
+      Actions.queueTask(task);
+      finished = await TaskQueue.waitForPerformRemote(task);
+    } catch (error) {
+      AppEnv.showErrorDialog(error.message);
+      return;
+    }
 
     // The task can reach "complete" status even when it failed remotely (eg.
     // the message could not be fetched from the server), in which case the
     // file is never written. Verify it exists before trying to display it.
-    if (!require('fs').existsSync(filepath)) {
+    if (
+      finished.status !== Task.Status.Complete ||
+      finished.error ||
+      !require('fs').existsSync(filepath)
+    ) {
       AppEnv.showErrorDialog(
         localized('Could not retrieve the original message. Please try again.')
       );

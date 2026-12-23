@@ -4,6 +4,7 @@ import {
   Utils,
   localized,
   Actions,
+  Task,
   TaskQueue,
   Label,
   Account,
@@ -124,20 +125,23 @@ export default class LabelPickerPopover extends Component<
         accountId: account.id,
       });
 
-      TaskQueue.waitForPerformRemote(syncbackTask).then((finishedTask) => {
-        if (!finishedTask.created) {
-          AppEnv.showErrorDialog({ title: 'Error', message: `Could not create label.` });
-          return;
-        }
-        Actions.queueTask(
-          new ChangeLabelsTask({
-            source: 'Category Picker: New Category',
-            threads: threads,
-            labelsToRemove: [],
-            labelsToAdd: [finishedTask.created],
-          })
-        );
-      });
+      TaskQueue.waitForPerformRemote(syncbackTask).then(
+        (finishedTask) => {
+          if (finishedTask.status === Task.Status.Cancelled || !finishedTask.created) {
+            AppEnv.showErrorDialog(localized('Could not create the label. Please try again.'));
+            return;
+          }
+          Actions.queueTask(
+            new ChangeLabelsTask({
+              source: 'Category Picker: New Category',
+              threads: threads,
+              labelsToRemove: [],
+              labelsToAdd: [finishedTask.created],
+            })
+          );
+        },
+        (error) => AppEnv.showErrorDialog(error.message)
+      );
       Actions.queueTask(syncbackTask);
     } else if (item.usage === threads.length) {
       Actions.queueTask(

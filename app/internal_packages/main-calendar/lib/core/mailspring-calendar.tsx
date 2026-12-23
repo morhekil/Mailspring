@@ -11,6 +11,7 @@ import {
   CalendarUtils,
   Event,
   DatabaseChangeRecord,
+  Task,
   TaskQueue,
   DOMUtils,
   WorkspaceStore,
@@ -429,8 +430,18 @@ export class MailspringCalendar extends React.Component<
       );
       this._dropNewEvent();
       TaskQueue.waitForPerformRemote(task).then(
-        () => this._showOnceWritten(event),
-        (error) => console.error('Failed to sync new event to server:', error)
+        (finished) => {
+          if (finished.status === Task.Status.Complete && !finished.error) {
+            this._showOnceWritten(event);
+          } else {
+            AppEnv.showErrorDialog(
+              localized(
+                'Could not confirm the invitations. Check the calendar before trying again.'
+              )
+            );
+          }
+        },
+        (error) => AppEnv.showErrorDialog(error.message)
       );
       return Promise.resolve();
     }

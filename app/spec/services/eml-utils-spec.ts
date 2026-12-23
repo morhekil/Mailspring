@@ -8,6 +8,7 @@ import {
   TaskQueue,
   GetMessageRFC2822Task,
 } from 'mailspring-exports';
+import { TaskLocalError } from '../../src/flux/stores/task-queue';
 import {
   defaultEmlFilename,
   discardStagedEml,
@@ -230,7 +231,7 @@ describe('stageMessagesAsEml', function () {
         fs.writeFileSync(task.filepath, 'Subject: raw\r\n\r\nbody\r\n');
         cleanup.push(path.dirname(task.filepath));
       }
-      return Promise.resolve();
+      return Promise.resolve(Object.assign(task, { status: 'complete' }));
     });
   };
 
@@ -238,7 +239,9 @@ describe('stageMessagesAsEml', function () {
     queued = [];
     cleanup = [];
     spyOn(Actions, 'queueTask').andCallFake((task) => queued.push(task));
-    spyOn(TaskQueue, 'waitForPerformRemote').andCallFake(() => Promise.resolve());
+    spyOn(TaskQueue, 'waitForPerformRemote').andCallFake((task) =>
+      Promise.resolve(Object.assign(task, { status: 'complete' }))
+    );
   });
 
   afterEach(() => {
@@ -266,7 +269,10 @@ describe('stageMessagesAsEml', function () {
   it('queues every fetch before awaiting any of them', async () => {
     let resolveAll;
     const gate = new Promise<void>((resolve) => (resolveAll = resolve));
-    (TaskQueue.waitForPerformRemote as any).andCallFake(() => gate);
+    (TaskQueue.waitForPerformRemote as any).andCallFake(async (task) => {
+      await gate;
+      return Object.assign(task, { status: 'complete' });
+    });
 
     const promise = stageMessagesAsEml([
       new Message({ id: 'm1', accountId: 'a1', subject: 'One' }),
@@ -289,6 +295,41 @@ describe('stageMessagesAsEml', function () {
     expect(staged.length).toEqual(1);
     expect(staged[0].message.id).toEqual('m1');
     expect(path.basename(staged[0].filePath)).toEqual('Written.eml');
+  });
+
+  it('keeps an uncertain export directory and still returns a sibling export that finishes', async () => {
+    let finish: () => void;
+    (TaskQueue.waitForPerformRemote as jasmine.Spy).andCallFake((task: GetMessageRFC2822Task) => {
+      cleanup.push(path.dirname(task.filepath));
+      if (task.messageId === 'm1') return Promise.reject(new TaskLocalError('task-unconfirmed'));
+      if (task.messageId === 'm2') return Promise.reject(new TaskLocalError('task-lost'));
+      return new Promise((resolve) => {
+        finish = () => {
+          fs.writeFileSync(task.filepath, 'Subject: Export\r\n\r\nTest\r\n');
+          resolve(Object.assign(task, { status: 'complete' }));
+        };
+      });
+    });
+    let settled = false;
+    const result = stageMessagesAsEml(
+      ['m1', 'm2', 'm3'].map((id) => new Message({ id, accountId: 'a1', subject: id }))
+    ).then(
+      (staged) => {
+        settled = true;
+        return staged.map(({ message }) => message.id);
+      },
+      (error) => {
+        settled = true;
+        return error.code;
+      }
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(settled).toBe(false);
+    expect(fs.existsSync(path.dirname(queued[0].filepath))).toBe(true);
+    expect(fs.existsSync(path.dirname(queued[1].filepath))).toBe(false);
+    expect(fs.existsSync(path.dirname(queued[2].filepath))).toBe(true);
+    finish();
+    expect(await result).toEqual(['m3']);
   });
 
   it('uses an explicit filename when one is given', async () => {
@@ -357,7 +398,7 @@ describe('stageMessageAsEml', function () {
   it('unwraps the single staged result', async () => {
     spyOn(TaskQueue, 'waitForPerformRemote').andCallFake((task: GetMessageRFC2822Task) => {
       fs.writeFileSync(task.filepath, 'raw');
-      return Promise.resolve();
+      return Promise.resolve(Object.assign(task, { status: 'complete' }));
     });
     const staged = await stageMessageAsEml(
       new Message({ id: 'm1', accountId: 'a1', subject: 'Hello' })
@@ -367,7 +408,9 @@ describe('stageMessageAsEml', function () {
   });
 
   it('returns null when the fetch produced no file', async () => {
-    spyOn(TaskQueue, 'waitForPerformRemote').andCallFake(() => Promise.resolve());
+    spyOn(TaskQueue, 'waitForPerformRemote').andCallFake((task) =>
+      Promise.resolve(Object.assign(task, { status: 'complete' }))
+    );
     const staged = await stageMessageAsEml(
       new Message({ id: 'm1', accountId: 'a1', subject: 'Hello' })
     );
@@ -401,7 +444,9 @@ describe('stageThreadAsEml', function () {
 describe('stageThreadsAsEml', function () {
   beforeEach(() => {
     spyOn(Actions, 'queueTask');
-    spyOn(TaskQueue, 'waitForPerformRemote').andCallFake(() => Promise.resolve());
+    spyOn(TaskQueue, 'waitForPerformRemote').andCallFake((task) =>
+      Promise.resolve(Object.assign(task, { status: 'complete' }))
+    );
   });
 
   it('reports threads with no exportable message separately from failed fetches', async () => {
