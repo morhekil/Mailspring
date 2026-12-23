@@ -103,6 +103,8 @@ test('pasting CRLF plain text into the rich composer keeps every line', async ()
 
   const { composerPage, composer } = await openComposer();
   const body = await focusRichBody(composerPage, composer);
+  // The default signature adds a spacer that a center click can land on.
+  await body.press('Meta+ArrowUp');
   await composerPage.keyboard.press('Meta+v');
 
   await expect(body).toContainText('First line');
@@ -114,6 +116,7 @@ test('pasting CRLF plain text into the rich composer keeps every line', async ()
     .evaluateAll((els) => els.map((el) => el.textContent!.replace(/\uFEFF/g, '')));
   expect(texts.slice(0, 3)).toEqual(['First line', '', 'Third line']);
   expect(texts.join('')).not.toContain('\r');
+  await expect(body.locator('> div').last().locator('signature')).toHaveAttribute('id', 'initial');
 });
 
 test('pasting HTML into the rich composer preserves formatting', async () => {

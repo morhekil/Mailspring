@@ -83,6 +83,15 @@ Tests run serially (`workers: 1`) because Electron enforces a single-instance lo
 npx playwright test --config playwright/playwright.config.ts tests/my-new-tests.spec.ts
 ```
 
+### Clipboard smoke
+
+Run `clipboard-paste.spec.ts` in a desktop session with an isolated system
+clipboard. A temporary Mailspring profile still uses the desktop clipboard.
+The rich-text CRLF test moves the caret to the start of the draft before
+pasting, since clicking the center of the editor can land on the blank line
+above the default signature. The test checks the pasted lines and the
+signature that follows them.
+
 ## Architecture Overview
 
 ```
