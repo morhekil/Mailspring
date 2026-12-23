@@ -24,6 +24,9 @@ for (const entry of ['picker', 'sidebar'] as const) {
       db.prepare(
         "UPDATE Folder SET path = ?, data = json_set(data, '$.path', ?) WHERE id IN ('mail1-spain', 'mail2-spain')"
       ).run(nestedPath, nestedPath);
+      db.prepare(
+        "UPDATE Folder SET path = ?, data = json_set(data, '$.path', ?) WHERE id = 'mail1-archived'"
+      ).run('INBOX/account2', 'INBOX/account2');
     } finally {
       db.close();
     }
@@ -36,10 +39,12 @@ for (const entry of ['picker', 'sidebar'] as const) {
         let finishImport;
         const imported = new Promise((resolve) => (finishImport = resolve));
         Object.assign(window, { transferTasks: tasks, finishImport });
-        TaskQueue.queueAndWaitForLocal = async (task: QueuedTask & {
-          filepath?: string;
-          status: string;
-        }) => {
+        TaskQueue.queueAndWaitForLocal = async (
+          task: QueuedTask & {
+            filepath?: string;
+            status: string;
+          }
+        ) => {
           tasks.push(task.toJSON());
           if (task.constructor.name === 'GetMessageRFC2822Task') {
             if (!task.filepath) throw new Error('The export task has no file path');
@@ -67,14 +72,20 @@ for (const entry of ['picker', 'sidebar'] as const) {
         await expect(
           picker.getByRole('option').filter({ hasText: /Inbox.*account2@example\.test/s })
         ).toHaveCount(1);
+        await input.fill('account2');
+        await expect(picker.locator('.category-item:not(.category-create-new)')).toHaveText([
+          'INBOX/account2',
+        ]);
         await input.fill('Travel reservations changes');
         await expect(picker.getByRole('option').filter({ hasText: nestedPath })).toHaveCount(2);
-        await input.fill('account2 Travel reservations changes');
-        await expect(picker.getByRole('option').filter({ hasText: nestedPath })).toHaveCount(1);
-        await input.press('ArrowUp');
-        const option = picker.getByRole('option').filter({ hasText: nestedPath });
+        const option = picker
+          .getByRole('option')
+          .filter({ hasText: nestedPath })
+          .filter({ hasText: 'account2@example.test' });
         const id = await option.getAttribute('id');
         if (id === null) throw new Error('The move destination has no id');
+        if ((await input.getAttribute('aria-activedescendant')) !== id)
+          await input.press('ArrowDown');
         await expect(input).toHaveAttribute('aria-activedescendant', id);
         const textStartsAfterSearchIcon = await input.evaluate((element) => {
           const style = getComputedStyle(element);

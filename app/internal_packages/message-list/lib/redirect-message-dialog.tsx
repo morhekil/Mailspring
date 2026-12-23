@@ -64,9 +64,12 @@ export default function RedirectMessageDialog({
         <header>
           <h2 id="redirect-message-title">{localized('Redirect message')}</h2>
           <p dir="auto">{message.subject || localized('(No Subject)')}</p>
+          <p>
+            {localized('Recipients will see the original headers, including any Bcc addresses.')}
+          </p>
         </header>
         <div>
-          <label htmlFor="redirect-message-from">{localized('From')}</label>
+          <label htmlFor="redirect-message-from">{localized('Send through')}</label>
           <select
             id="redirect-message-from"
             value={accountId}
@@ -88,7 +91,7 @@ export default function RedirectMessageDialog({
           )}
         </div>
         <div>
-          <label htmlFor="redirect-message-to">{localized('To')}</label>
+          <label htmlFor="redirect-message-to">{localized('Redirect to')}</label>
           <textarea
             id="redirect-message-to"
             ref={recipientField}

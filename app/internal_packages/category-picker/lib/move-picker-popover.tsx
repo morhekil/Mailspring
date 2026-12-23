@@ -138,16 +138,11 @@ export default class MovePickerPopover extends Component<
         ) {
           return [];
         }
+        const displayName = moveDestinationPath(cat);
+        const searchText = `${cat.displayName} ${displayName}`;
+        if (!terms.every((term) => term.test(searchText))) return [];
         const destination = AccountStore.accountForId(cat.accountId);
         const accountName = isLocal ? undefined : destination?.label || destination?.emailAddress;
-        const displayName = moveDestinationPath(cat);
-        const searchText = [
-          cat.displayName,
-          displayName,
-          moveDestinationAccount(cat.accountId),
-          destination?.name,
-        ].join(' ');
-        if (!terms.every((term) => term.test(searchText))) return [];
         return [{ id: cat.id, category: cat, displayName, accountName }];
       });
 

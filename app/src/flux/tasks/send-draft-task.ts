@@ -60,11 +60,6 @@ function applyExtensionTransforms(draft: Message, recipient: Contact) {
 }
 
 export class SendDraftTask extends Task {
-  static forRedirecting(draft: Message) {
-    // Redirect sends the stored body as-is, bypassing composer extensions and editor cleanup.
-    return new SendDraftTask({ draft: draft.clone(), source: REDIRECT_SOURCE });
-  }
-
   static forSending(d: Message, { silent }: { silent?: boolean } = {}) {
     const task = new SendDraftTask({});
     task.draft = d.clone();
@@ -147,13 +142,6 @@ export class SendDraftTask extends Task {
   willBeQueued() {
     if (!this.draft.from[0]) {
       throw new Error('SendDraftTask - you must populate `from` before sending.');
-    }
-    if (this.source === REDIRECT_SOURCE) {
-      const sender = AccountStore.accountForId(this.accountId)?.defaultMe();
-      if (!sender || sender.toString() !== this.draft.from[0].toString()) {
-        throw new Error(localized('The sending account changed. Choose an account and try again.'));
-      }
-      return;
     }
     const account = AccountStore.accountForEmail(this.draft.from[0].email);
     if (!account) {

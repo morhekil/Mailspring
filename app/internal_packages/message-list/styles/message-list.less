@@ -509,6 +509,10 @@ body.platform-win32 {
     }
 
     .message-actions-wrap {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-inline-start: 6px;
       transition: opacity 100ms, width 150ms;
       transition-delay: 50ms, 0ms;
       transition-timing-function: ease-in-out;
@@ -517,11 +521,31 @@ body.platform-win32 {
     }
 
     .message-actions-ellipsis {
-      display: block;
-      float: left;
+      display: grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: @text-color-very-subtle;
 
-      img.content-mask {
-        background-color: @text-color;
+      &::before {
+        content: '';
+        width: 3px;
+        height: 3px;
+        border-radius: 50%;
+        background: currentColor;
+        box-shadow: 0 -5px currentColor, 0 5px currentColor;
+      }
+
+      &:hover,
+      &:focus-visible {
+        color: @text-color;
+      }
+
+      &:focus-visible {
+        outline: 2px solid @accent-primary;
       }
     }
 

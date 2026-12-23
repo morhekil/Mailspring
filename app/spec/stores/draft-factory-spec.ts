@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 
 import {
+  EmlUtils,
   File,
   Folder,
   CategoryStore,
@@ -214,81 +215,75 @@ describe('DraftFactory', function draftFactory() {
   describe('creating drafts', () => {
     describe('redirecting a message', () => {
       useTemporaryFilesDirectory(() => fakeMessageWithFiles.files);
+      const to = [new Contact({ email: 'new@example.test' })];
+      let filepath: string;
 
-      it('queues the original content with independent files and only the chosen envelope', async () => {
-        const original = fakeMessageWithFiles;
-        original.body = "<P style='color: red'>Hello <img src='cid:inline-image@mailspring'></P>";
-        const before = original.toJSON();
+      beforeEach(() => {
+        filepath = null;
+        spyOn(Actions, 'queueTask');
+        spyOn(TaskQueue, 'waitForPerformRemote').andCallFake(async (task) => {
+          expect(task.messageId).toBe(fakeMessageWithFiles.id);
+          expect(task.accountId).toBe(fakeMessageWithFiles.accountId);
+          filepath = task.filepath;
+          fs.writeFileSync(filepath, 'original bytes');
+          return Object.assign(task, { status: 'complete' });
+        });
+      });
+
+      it('routes the raw source through the chosen account without building a draft', async () => {
         const sender = AccountStore.accounts()[1];
-        const to = [new Contact({ email: 'new@example.test' })];
         const queue = spyOn(TaskQueue, 'queueAndWaitForLocal').andCallFake(async (task) => {
           task.willBeQueued();
           return task;
         });
-
-        await DraftStore.redirectMessage(original, sender.id, to);
-
-        expect(queue.callCount).toBe(1);
-        const task = queue.mostRecentCall.args[0] as SendDraftTask;
-        expect(task instanceof SendDraftTask).toBe(true);
-        expect(task.accountId).toBe(sender.id);
-        expect(task.draft.from.map((contact) => contact.toString())).toEqual([
-          sender.defaultMe().toString(),
-        ]);
-        expectContactsEqual(task.draft.to, to);
-        expect(task.draft.cc).toEqual([]);
-        expect(task.draft.bcc).toEqual([]);
-        expect(task.draft.replyTo).toEqual([]);
-        expect(task.draft.subject).toBe(original.subject);
-        expect(task.draft.body).toBe(original.body);
-        expect(task.toJSON().draft.plaintext).toBe(false);
-        expect(task.draft.headerMessageId).not.toBe(original.headerMessageId);
-        expect(task.draft.threadId).toBeFalsy();
-        expectOwnCopiesOfFiles(task.draft.files, original.files);
-        expect(original.toJSON()).toEqual(before);
+        await DraftStore.redirectMessage(fakeMessageWithFiles, sender.id, to);
+        const task = queue.mostRecentCall.args[0];
+        const data = task.toJSON();
+        expect(data.__cls).toBe('RedirectMessageTask');
+        expect(data.aid).toBe(sender.id);
+        expect(data.sender).toBe(sender.defaultMe().email);
+        expect(data.recipients).toEqual(['new@example.test']);
+        expect(data.draft).toBeUndefined();
+        expect(fs.readFileSync(data.filepath, 'utf8')).toBe('original bytes');
+        task.submitted = true;
+        task.onSuccess();
+        expect(fs.existsSync(filepath)).toBe(false);
       });
 
-      it('keeps the copied files while the sending task outcome is uncertain', async () => {
-        const failure = new TaskLocalError('task-unconfirmed');
-        const queue = spyOn(TaskQueue, 'queueAndWaitForLocal').andCallFake(async () => {
-          throw failure;
-        });
-        const result = await DraftStore.redirectMessage(fakeMessageWithFiles, account.id, [
-          new Contact({ email: 'new@example.test' }),
-        ]).catch((error) => error);
-
-        expect(result).toBe(failure);
-        expect(queue.callCount).toBe(1);
-        const task = queue.mostRecentCall.args[0] as SendDraftTask;
-        for (const file of task.draft.files) {
-          expect(fs.existsSync(AttachmentStore.pathForFile(file))).toBe(true);
-        }
+      it('refuses Graph before fetching because it has no separate envelope', async () => {
+        spyOn(account, 'sendsViaGraph').andReturn(true);
+        const queue = spyOn(TaskQueue, 'queueAndWaitForLocal');
+        const error = await DraftStore.redirectMessage(fakeMessageWithFiles, account.id, to).catch(
+          (e) => e
+        );
+        expect(error.message).toContain('SMTP');
+        expect(filepath).toBeNull();
+        expect(queue).not.toHaveBeenCalled();
       });
 
-      it('removes the copied files when the sending account refuses the task', async () => {
-        let task: SendDraftTask;
-        spyOn(TaskQueue, 'queueAndWaitForLocal').andCallFake(async (queued) => {
-          task = queued;
-          throw new Error('Account unavailable');
-        });
-        let failure: Error;
-        try {
-          await DraftStore.redirectMessage(fakeMessageWithFiles, account.id, [
-            new Contact({ email: 'new@example.test' }),
-          ]);
-        } catch (error) {
-          failure = error;
-        }
-
-        expect(failure?.message).toBe('Account unavailable');
-        expect(task?.draft.files.length).toBe(fakeMessageWithFiles.files.length);
-        for (const file of task?.draft.files || []) {
-          expect(fs.existsSync(AttachmentStore.pathForFile(file))).toBe(false);
-        }
-        for (const file of fakeMessageWithFiles.files) {
-          expect(fs.existsSync(AttachmentStore.pathForFile(file))).toBe(true);
-        }
-      });
+      for (const uncertain of [true, false]) {
+        it(
+          uncertain
+            ? 'retains the source while submission is uncertain'
+            : 'cleans up a refused redirect',
+          async () => {
+            const failure = uncertain
+              ? new TaskLocalError('task-unconfirmed')
+              : new Error('Account unavailable');
+            spyOn(TaskQueue, 'queueAndWaitForLocal').andCallFake(async () => {
+              throw failure;
+            });
+            const error = await DraftStore.redirectMessage(
+              fakeMessageWithFiles,
+              account.id,
+              to
+            ).catch((e) => e);
+            expect(error).toBe(failure);
+            expect(fs.existsSync(filepath)).toBe(uncertain);
+            if (filepath) EmlUtils.discardStagedEml(filepath);
+          }
+        );
+      }
     });
 
     describe('createDraftForSendAgain', () => {

@@ -49,13 +49,24 @@ export default class MessageControls extends React.Component<MessageControlsProp
       select: this._onShowOriginal,
     };
 
-    if (!this.props.message.canReplyAll()) {
-      return [reply, forward, showOriginal];
+    const items = [reply];
+    if (this.props.message.canReplyAll()) {
+      if (AppEnv.config.get('core.sending.defaultReplyType') === 'reply-all') {
+        items.unshift(replyAll);
+      } else {
+        items.push(replyAll);
+      }
     }
-    const defaultReplyType = AppEnv.config.get('core.sending.defaultReplyType');
-    return defaultReplyType === 'reply-all'
-      ? [replyAll, reply, forward, showOriginal]
-      : [reply, replyAll, forward, showOriginal];
+    items.push(forward);
+    const { message } = this.props;
+    if (!message.draft) {
+      items.push({
+        name: localized('Redirect'),
+        image: 'ic-dropdown-whitespace.png',
+        select: () => this.setState({ redirectMessage: message }),
+      });
+    }
+    return [...items, showOriginal];
   }
 
   _dropdownMenu(items: Array<{ name: string; image: string; select: () => void }>) {
@@ -144,14 +155,6 @@ export default class MessageControls extends React.Component<MessageControlsProp
         new SystemMenuItem({
           label: localized('Edit as New'),
           click: () => Actions.composeSendAgain(message),
-        })
-      );
-    }
-    if (!message.draft) {
-      menu.append(
-        new SystemMenuItem({
-          label: localized('Redirect'),
-          click: () => this.setState({ redirectMessage: message }),
         })
       );
       menu.append(new SystemMenuItem({ type: 'separator' }));
@@ -273,26 +276,19 @@ export default class MessageControls extends React.Component<MessageControlsProp
           closeOnMenuClick
           menu={this._dropdownMenu(items.slice(1))}
         />
-        <div
+        <button
+          type="button"
           className="message-actions-ellipsis"
-          role="button"
-          tabIndex={0}
           aria-label={localized('More message actions')}
           aria-haspopup="menu"
           onClick={this._onShowActionsMenu}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
               this._onShowActionsMenu();
             }
           }}
-        >
-          <RetinaImg
-            name={'message-actions-ellipsis.png'}
-            mode={RetinaImg.Mode.ContentIsMask}
-            aria-hidden="true"
-          />
-        </div>
+        />
       </div>
     );
   }

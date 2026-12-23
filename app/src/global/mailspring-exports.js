@@ -98,6 +98,7 @@ lazyLoad(`RemoteSearchQueryBackend`, 'services/search/search-query-backend-remot
 lazyLoad(`TaskFactory`, 'flux/tasks/task-factory');
 lazyLoadAndRegisterTask(`Task`, 'task');
 lazyLoadAndRegisterTask(`EventRSVPTask`, 'event-rsvp-task');
+lazyLoadAndRegisterTask(`RedirectMessageTask`, 'redirect-message-task');
 lazyLoadAndRegisterTask(`SendDraftTask`, 'send-draft-task');
 lazyLoadAndRegisterTask(`ChangeMailTask`, 'change-mail-task');
 lazyLoadAndRegisterTask(`DestroyDraftTask`, 'destroy-draft-task');

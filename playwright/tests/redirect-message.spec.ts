@@ -9,7 +9,7 @@ type ReaderWindow = typeof window & {
   AppEnv: { config: { set(key: string, value: string | boolean): void } };
 };
 type TestAccount = { id: string };
-type CapturedTask = { status: string; toJSON(): object };
+type CapturedTask = { status: string; toJSON(): { filepath: string; messageId: string } };
 
 test('Redirect from a message row confirms and sends the original without a composer', async ({}, testInfo) => {
   const configDir = prepareTestConfigDir({
@@ -80,42 +80,54 @@ test('Redirect from a message row confirms and sends the original without a comp
       };
     });
     const capturePath = path.join(configDir, 'redirect-send.json');
-    await mainWindow.evaluate((output) => {
-      const app = window as unknown as {
-        AppEnv: {
-          mailsyncBridge: {
-            clients(): Record<
-              string,
-              {
-                account: TestAccount;
-                spawned: boolean;
-                kill(): void;
-                sendMessage(message: { type: string; task?: CapturedTask }): void;
-              }
-            >;
+    const raw = 'From: author@example.test\r\nTo: reader@example.test\r\n\r\nOriginal\r\n';
+    await mainWindow.evaluate(
+      ({ output, raw, id }) => {
+        const app = window as unknown as {
+          AppEnv: {
+            mailsyncBridge: {
+              clients(): Record<
+                string,
+                {
+                  account: TestAccount;
+                  spawned: boolean;
+                  kill(): void;
+                  sendMessage(message: { type: string; task?: CapturedTask }): void;
+                }
+              >;
+            };
+          };
+          $m: {
+            AccountStore: { accountForId(id: string): TestAccount | undefined };
+            TaskQueue: { _onQueueChangedDebounced(tasks: CapturedTask[]): void };
           };
         };
-        $m: {
-          AccountStore: { accountForId(id: string): TestAccount | undefined };
-          TaskQueue: { _onQueueChangedDebounced(tasks: CapturedTask[]): void };
-        };
-      };
-      const { AccountStore, TaskQueue } = app.$m;
-      const account = AccountStore.accountForId('mail2');
-      if (!account) throw new Error('The synthetic sending account did not load');
-      // Capture the request after the bridge validates the task and routes it to this account.
-      app.AppEnv.mailsyncBridge.clients()[account.id] = {
-        account,
-        spawned: true,
-        kill() {},
-        sendMessage({ type, task }) {
-          if (type !== 'queue-task' || task?.constructor.name !== 'SendDraftTask') return;
-          require('fs').appendFileSync(output, `${JSON.stringify(task.toJSON())}\n`);
-          task.status = 'remote';
-          TaskQueue._onQueueChangedDebounced([task]);
-        },
-      };
-    }, capturePath);
+        const { AccountStore, TaskQueue } = app.$m;
+        for (const aid of ['mail1', 'mail2']) {
+          const account = AccountStore.accountForId(aid);
+          if (!account) throw new Error('The synthetic account did not load');
+          app.AppEnv.mailsyncBridge.clients()[aid] = {
+            account,
+            spawned: true,
+            kill() {},
+            sendMessage({ type, task }) {
+              if (type !== 'queue-task' || !task) return;
+              const data = task.toJSON();
+              if (task.constructor.name === 'GetMessageRFC2822Task') {
+                if (aid !== 'mail1' || data.messageId !== id) throw new Error('Wrong source');
+                require('fs').writeFileSync(data.filepath, raw);
+                task.status = 'complete';
+              } else if (['SendDraftTask', 'RedirectMessageTask'].includes(task.constructor.name)) {
+                require('fs').appendFileSync(output, JSON.stringify(data) + '\n');
+                task.status = 'remote';
+              } else return;
+              TaskQueue._onQueueChangedDebounced([task]);
+            },
+          };
+        }
+      },
+      { output: capturePath, raw, id }
+    );
 
     await clickSidebarFolder(mainWindow, 'Inbox');
     const originalRow = mainWindow.locator(`#list-item-${id}`);
@@ -148,6 +160,8 @@ test('Redirect from a message row confirms and sends the original without a comp
       await expect(dialog.getByText(subject, { exact: true })).toBeVisible();
     };
 
+    const controls = mainWindow.locator('.message-actions-wrap');
+    const dropdown = controls.getByRole('button', { name: 'More options' });
     for (const theme of ['ui-dark', 'ui-light']) {
       await mainWindow.evaluate(
         (name) => (window as ReaderWindow).AppEnv.config.set('core.theme', name),
@@ -157,21 +171,31 @@ test('Redirect from a message row confirms and sends the original without a comp
         'color-scheme',
         theme === 'ui-dark' ? 'dark' : 'light'
       );
-      const icon = await more.screenshot({ path: testInfo.outputPath(`${theme}-actions.png`) });
-      const blank = await more.screenshot({
-        style: '.message-actions-ellipsis img { opacity: 0 }',
+      const arrowRight = await dropdown.evaluate((el) => el.getBoundingClientRect().right);
+      const dotsLeft = await more.evaluate((el) => el.getBoundingClientRect().left);
+      expect.soft(dotsLeft).toBeGreaterThan(arrowRight);
+      const icon = await controls.screenshot({ path: testInfo.outputPath(`${theme}-actions.png`) });
+      const blank = await controls.screenshot({
+        style: '.message-actions-ellipsis { visibility: hidden }',
       });
       expect.soft(icon.equals(blank), `blank actions button in ${theme}`).toBe(false);
     }
 
-    const to = dialog.getByRole('textbox', { name: 'To', exact: true });
-    await more.click();
-    await selectRedirect();
-    await to.press('Escape');
-    await expect(dialog).toHaveCount(0);
+    const to = dialog.getByRole('textbox', { name: 'Redirect to', exact: true });
     await more.press('Enter');
-    await selectRedirect();
-    const from = dialog.getByRole('combobox', { name: 'From', exact: true });
+    const labels = await app.evaluate(() => {
+      const { redirectMenu } = globalThis as typeof globalThis & { redirectMenu: Menu };
+      return redirectMenu.items.map((item) => item.label);
+    });
+    expect.soft(labels).not.toContain('Redirect');
+    expect(labels).toContain('Show Original');
+    await dropdown.press('Enter');
+    const menu = controls.getByRole('menu');
+    const items = (await menu.locator('.item').allTextContents()).map((label) => label.trim());
+    expect(items.slice(-3)).toEqual(['Forward', 'Redirect', 'Show Original']);
+    await menu.screenshot({ path: testInfo.outputPath('redirect-dropdown.png') });
+    await menu.getByText('Redirect', { exact: true }).click();
+    const from = dialog.getByRole('combobox', { name: 'Send through', exact: true });
     const send = dialog.getByRole('button', { name: 'Send redirect' });
     await expect(from).toHaveValue('mail1');
     await expect(to).toHaveValue('');
@@ -185,7 +209,7 @@ test('Redirect from a message row confirms and sends the original without a comp
     expect(fs.existsSync(capturePath)).toBe(false);
     await to.press('Escape');
     await expect(dialog).toHaveCount(0);
-    await expect(more).toBeFocused();
+    await expect(dropdown).toBeFocused();
 
     await threads(mainWindow).filter({ hasNotText: subject }).last().click();
     await openRowRedirect(originalRow);
@@ -214,31 +238,20 @@ test('Redirect from a message row confirms and sends the original without a comp
     await expect(dialog).toHaveCount(0);
     const sends = fs.readFileSync(capturePath, 'utf8').trim().split('\n');
     expect(sends).toHaveLength(1);
-    const { draft } = JSON.parse(sends[0]);
-    expect(draft).toMatchObject({
+    const task = JSON.parse(sends[0]);
+    expect(task).toMatchObject({
+      __cls: 'RedirectMessageTask',
       aid: 'mail2',
-      from: [{ name: 'Redirect Alias', email: 'alias@example.test' }],
-      to: [{ email: 'new@example.test' }, { email: 'other@example.test' }],
-      cc: [],
-      bcc: [],
-      replyTo: [],
-      subject,
-      body,
-      plaintext: false,
+      sender: 'alias@example.test',
+      recipients: ['new@example.test', 'other@example.test'],
     });
-    expect(draft.hMsgId).not.toBe(`${id}@example.test`);
-    expect(draft.threadId).toBeFalsy();
-    expect(draft.files).toHaveLength(files.length);
-    for (const [index, file] of draft.files.entries()) {
-      expect(file.id).not.toBe(files[index].id);
-      expect(file).toMatchObject({
-        filename: files[index].filename,
-        contentType: files[index].contentType,
-      });
-      expect(file.contentId).toBe(files[index].contentId);
-      expect(fs.readFileSync(filePath(file))).toEqual(bytes[index]);
-      expect(fs.readFileSync(filePath(files[index]))).toEqual(bytes[index]);
-    }
+    expect(task.draft).toBeUndefined();
+    expect(fs.readFileSync(task.filepath, 'utf8')).toBe(raw);
+    await mainWindow.evaluate(
+      (filepath) => require('mailspring-exports').EmlUtils.discardStagedEml(filepath),
+      task.filepath
+    );
+    files.forEach((file, index) => expect(fs.readFileSync(filePath(file))).toEqual(bytes[index]));
     expect(source.get(id)).toBe(original);
     expect(sourceBody.get(id)).toBe(body);
     expect(app.windows().some((page) => /windowType%22%3A%22composer/.test(page.url()))).toBe(

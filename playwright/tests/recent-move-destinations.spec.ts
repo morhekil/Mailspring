@@ -34,7 +34,7 @@ test('reuses the last successful Move to destination by keyboard', async ({}, te
     await openPicker('thread-000001');
     await input.fill('Travel Spain');
     await expect(options.filter({ hasText: 'Travel/Spain' })).toHaveCount(2);
-    await input.fill('account1 Archived');
+    await input.fill('Archived');
     await picker.getByRole('option', { name: 'Archived', exact: true }).click();
     await expect.poll(queuedMoves).toMatchObject([
       { messageIds: ['message-000001'], folder: { id: 'mail1-archived' } },
