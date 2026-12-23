@@ -4,6 +4,7 @@ import ReactDOM from 'react-dom';
 import { webUtils } from 'electron';
 import * as parser from '../../../../markdown-editor/parser.ts';
 import ComposerView from '../../../internal_packages/composer/lib/composer-view';
+import { Conversion } from '../../../src/components/composer-editor/composer-support';
 import { ComposerEditorMarkdown } from '../../../src/components/composer-editor/composer-editor-markdown';
 import { splitMarkdownBody } from '../../../src/components/composer-editor/markdown-body';
 
@@ -66,6 +67,37 @@ describe('ComposerEditorMarkdown', () => {
     ReactDOM.unmountComponentAtNode(host);
     host.remove();
   });
+
+  for (const [kind, forwarded, suffix] of [
+    ['reply', false, ''],
+    ['forward', true, ''],
+    ['reply with an inline quote', false, '<div>After</div>'],
+  ] as const) {
+    it(`applies rich text quote defaults when switching from Markdown with a ${kind}`, () => {
+      const body = `<div>Before</div><blockquote>Original</blockquote>${suffix}`;
+      const draft = {
+        body,
+        bodyEditorState: Conversion.convertFromHTML(body),
+        isForwarded: () => forwarded,
+      };
+      const session = {
+        markdownSource: '',
+        draft: () => draft,
+        setMountedEditor: () => {},
+        setMarkdownSource(source: string | null) {
+          this.markdownSource = source;
+        },
+      };
+      const composer = new ComposerView({ draft, session } as any);
+      spyOn(composer, 'setState').andCallFake((state) => Object.assign(composer.state, state));
+
+      composer._onToggleMarkdown();
+
+      expect(session.markdownSource).toBe(null);
+      expect(composer.state.quotedTextPresent).toBe(true);
+      expect(composer.state.quotedTextHidden).toBe(kind === 'reply');
+    });
+  }
 
   it('passes one parsed document to the draft session for each edit', () => {
     const parse = spyOn(parser, 'parse').andCallThrough();

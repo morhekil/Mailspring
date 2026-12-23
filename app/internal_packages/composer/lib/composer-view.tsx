@@ -37,6 +37,13 @@ import type { MarkdownDocument } from '../../../../markdown-editor/parser.ts';
 const { hasBlockquote, hasNonTrailingBlockquote, hideQuotedTextByDefault } =
   ComposerSupport.BaseBlockPlugins;
 
+function quoteState(draft: MessageWithEditorState, markdownSource: string | null) {
+  return {
+    quotedTextPresent: markdownSource === null && hasBlockquote(draft.bodyEditorState),
+    quotedTextHidden: markdownSource === null && hideQuotedTextByDefault(draft),
+  };
+}
+
 function canStartMarkdown(draft: MessageWithEditorState) {
   if (draft.plaintext) return draft.body.length === 0;
 
@@ -105,9 +112,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
     this.state = {
       isDropping: false,
       attachingThreadCount: 0,
-      quotedTextPresent:
-        props.session.markdownSource === null && hasBlockquote(draft.bodyEditorState),
-      quotedTextHidden: props.session.markdownSource === null && hideQuotedTextByDefault(draft),
+      ...quoteState(draft, props.session.markdownSource),
       ...this._sendStateFromStore(),
     };
   }
@@ -214,7 +219,9 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
     }
     this.focusAfterFormatChange = true;
     session.setMountedEditor(null);
-    session.setMarkdownSource(session.markdownSource === null ? '' : null, draft.body);
+    const source = session.markdownSource === null ? '' : null;
+    session.setMarkdownSource(source, draft.body);
+    this.setState(quoteState(draft, source));
   };
 
   _onChangeMarkdown = (markdown: MarkdownDocument) => {

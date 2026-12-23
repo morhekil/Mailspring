@@ -1,6 +1,6 @@
 # Markdown compose
 
-New messages, replies and forwards start in Markdown. You write in an editor that shows the formatting in place and shows the Markdown of the text your cursor is in. Before you type, the Markdown button in the composer's bottom toolbar switches between Markdown and rich text; it is highlighted while Markdown is on. There is no separate preview pane or preview setting.
+New messages, replies and forwards start in Markdown. You write in an editor that shows the formatting in place and shows the Markdown of the text your cursor is in. Before you type, the Markdown button in the composer's bottom toolbar switches between Markdown and rich text; it is highlighted while Markdown is on. There is no separate preview pane or preview setting. Switching an untouched reply to rich text collapses the original message behind three dots. Forwards and inline quotes stay visible.
 
 To start in rich text instead, turn off **Use Markdown for new drafts** in **Preferences → Mail → Composing**. Hold Option or Alt while clicking Compose or Reply to start in plain text. Changing the preference affects new drafts. Saved drafts open in their saved format.
 
