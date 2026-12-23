@@ -14,8 +14,25 @@ import {
   TaskQueue,
   Thread,
   localized,
+  imapUtf7,
 } from 'mailspring-exports';
 import { ImportMessagesTask } from '../flux/tasks/import-messages-task';
+
+export function moveDestinationPath(category: Category) {
+  return category.path === 'INBOX' ? category.displayName : imapUtf7.decode(category.path);
+}
+
+export function moveDestinationAccount(accountId: string) {
+  const account = AccountStore.accountForId(accountId);
+  if (account?.label && account.label !== account.emailAddress) {
+    return `${account.label} (${account.emailAddress})`;
+  }
+  return account?.emailAddress || '';
+}
+
+export function reportMoveFailure(error: Error) {
+  AppEnv.showErrorDialog({ title: localized('Could not move messages'), message: error.message });
+}
 
 export function canMoveBetweenAccounts(
   accountIds: string[],

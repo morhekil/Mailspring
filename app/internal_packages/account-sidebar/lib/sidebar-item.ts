@@ -10,6 +10,7 @@ import {
   DestroyCategoryTask,
   GetManyRFC2822Task,
   CategoryStore,
+  Message,
   Actions,
   RegExpUtils,
   DragDropTypes,
@@ -19,6 +20,14 @@ import {
   Thread,
   TaskFactory,
 } from 'mailspring-exports';
+
+import {
+  canMoveBetweenAccounts,
+  moveBetweenAccounts,
+  moveDestinationAccount,
+  moveDestinationPath,
+  reportMoveFailure,
+} from '../../../src/services/move-between-accounts';
 
 import * as SidebarActions from './sidebar-actions';
 import { ISidebarItem } from './types';
@@ -296,11 +305,14 @@ export default class SidebarItem {
     }
 
     const collapsed = isItemCollapsed(id);
+    const category = perspective.category();
+    const accountName = category && moveDestinationAccount(category.accountId);
 
     return Object.assign(
       {
         id,
         name: perspective.name,
+        title: accountName ? `${moveDestinationPath(category)} – ${accountName}` : undefined,
         contextMenuLabel: perspective.name,
         count: countForItem(perspective),
         iconName: perspective.iconName,
@@ -316,7 +328,7 @@ export default class SidebarItem {
         onCreateChild: opts.editable ? onCreateChild : undefined,
         onCollapseToggled: toggleItemCollapsed,
 
-        onDrop(item, event) {
+        async onDrop(item, event) {
           const jsonString = event.dataTransfer.getData(DragDropTypes.ThreadsDragType);
           let jsonData = null;
           try {
@@ -325,6 +337,35 @@ export default class SidebarItem {
             console.error(`JSON parse error: ${err}`);
           }
           if (!jsonData) {
+            return;
+          }
+          const target = item.perspective;
+          const accountIds = DragDropTypes.accountIdsForDragTypes(event.dataTransfer.types);
+          if (!target.canReceiveThreadsFromAccountIds(accountIds)) {
+            const destination = target.category();
+            const sourceCategories = FocusedPerspectiveStore.current().categories() || [];
+            if (
+              !destination ||
+              !canMoveBetweenAccounts(accountIds, destination, sourceCategories)
+            ) {
+              return;
+            }
+            try {
+              const ids = jsonData.messageIds?.length ? jsonData.messageIds : jsonData.threadIds;
+              const selection = jsonData.messageIds?.length
+                ? (await DatabaseStore.modelify<Message>(Message, ids)).map(Thread.forListItem)
+                : await DatabaseStore.modelify<Thread>(Thread, ids);
+              if (!ids?.length || ids.length !== selection.length) {
+                throw new Error(
+                  localized(
+                    'Some selected messages are no longer available. Refresh the source folder and try again.'
+                  )
+                );
+              }
+              await moveBetweenAccounts(selection, destination, sourceCategories);
+            } catch (error) {
+              reportMoveFailure(error);
+            }
             return;
           }
           if (jsonData.messageIds?.length) {
@@ -347,7 +388,12 @@ export default class SidebarItem {
           // We can't inspect the drag payload until drop, so we use a dataTransfer
           // type to encode the account IDs of threads currently being dragged.
           const accountIds = DragDropTypes.accountIdsForDragTypes(event.dataTransfer.types);
-          return target.canReceiveThreadsFromAccountIds(accountIds);
+          const destination = target.category();
+          return (
+            target.canReceiveThreadsFromAccountIds(accountIds) ||
+            (!!destination &&
+              canMoveBetweenAccounts(accountIds, destination, current.categories() || []))
+          );
         },
 
         onSelect(item: ISidebarItem) {

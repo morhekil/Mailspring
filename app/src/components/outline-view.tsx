@@ -14,6 +14,7 @@ export interface IOutlineViewItem {
   icon?: React.ReactNode;
   name?: string;
   children?: IOutlineViewItem[];
+  title?: string;
   contextMenuLabel?: string;
   collapsed?: boolean;
   className?: string;

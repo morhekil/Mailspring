@@ -1,5 +1,5 @@
 import React, { Component } from 'react';
-import { Menu, RetinaImg, LabelColorizer, BoldedSearchResult } from 'mailspring-component-kit';
+import { Menu, RetinaImg, BoldedSearchResult } from 'mailspring-component-kit';
 import {
   Utils,
   localized,
@@ -7,6 +7,7 @@ import {
   TaskQueue,
   Thread,
   Account,
+  AccountStore,
   Category,
   CategoryStore,
   Folder,
@@ -18,6 +19,14 @@ import {
 import { Categories } from 'mailspring-observables';
 import { CategoryData } from './types';
 
+import {
+  canMoveBetweenAccounts,
+  moveBetweenAccounts,
+  moveDestinationAccount,
+  moveDestinationPath,
+  reportMoveFailure,
+} from '../../../src/services/move-between-accounts';
+
 interface MovePickerPopoverProps {
   threads: Thread[];
   account: Account;
@@ -26,6 +35,7 @@ interface MovePickerPopoverProps {
 interface MovePickerPopoverState {
   searchValue: string;
   categoryData: CategoryData[];
+  activeDestination?: string;
 }
 
 export default class MovePickerPopover extends Component<
@@ -58,11 +68,9 @@ export default class MovePickerPopover extends Component<
     this._unregisterObservables();
   }
 
-  _registerObservables = (props = this.props) => {
+  _registerObservables = () => {
     this._unregisterObservables();
-    this.disposables = [
-      Categories.forAccount(props.account).sort().subscribe(this._onCategoriesChanged),
-    ];
+    this.disposables = [Categories.forAccount(null).sort().subscribe(this._onCategoriesChanged)];
   };
 
   _unregisterObservables = () => {
@@ -80,37 +88,40 @@ export default class MovePickerPopover extends Component<
     const currentCategories = FocusedPerspectiveStore.current().categories() || [];
     const currentCategoryIds = currentCategories.map((c) => c.id);
     const viewingAllMail = !currentCategories.find((c) => c.role === 'spam' || c.role === 'trash');
-    const hidden = account ? ['drafts', 'sent', 'snoozed'] : [];
+    const hidden = ['drafts', 'sent', 'snoozed'];
+    const sourceAccountIds = [...new Set(threads.map((thread) => thread.accountId))];
 
     if (viewingAllMail) {
       hidden.push('all');
     }
 
-    // Compile the search regex once and reuse it across the .filter below.
-    const searchRe = Utils.wordSearchRegExp(searchValue);
-    const categoryData = []
-      .concat(this._standardFolders)
+    const terms = searchValue.trim().split(/\s+/).filter(Boolean).map(Utils.wordSearchRegExp);
+    const categoryData = this._standardFolders
       .concat([{ divider: true, id: 'category-divider' }])
       .concat(this._userCategories)
-      .filter(
-        (cat) =>
-          // remove categories that are part of the current perspective or locked
-          !hidden.includes(cat.role) && !currentCategoryIds.includes(cat.id)
-      )
-      .filter((cat) => searchRe.test(cat.displayName))
-      .map((cat) => {
-        if (cat.divider) {
-          return cat;
+      .flatMap((cat) => {
+        if (cat.divider) return terms.length ? [] : [cat];
+        const isLocal = account?.id === cat.accountId;
+        if (
+          currentCategoryIds.includes(cat.id) ||
+          (isLocal && hidden.includes(cat.role)) ||
+          (!isLocal && !canMoveBetweenAccounts(sourceAccountIds, cat, currentCategories))
+        ) {
+          return [];
         }
-        return {
-          id: cat.id,
-          category: cat,
-          displayName: cat.displayName,
-          backgroundColor: LabelColorizer.backgroundColorDark(cat),
-        };
+        const accountName = moveDestinationAccount(cat.accountId);
+        const displayName = moveDestinationPath(cat);
+        const searchText = [
+          cat.displayName,
+          displayName,
+          accountName,
+          AccountStore.accountForId(cat.accountId)?.name,
+        ].join(' ');
+        if (!terms.every((term) => term.test(searchText))) return [];
+        return [{ id: cat.id, category: cat, displayName, accountName }];
       });
 
-    if (searchValue.length > 0) {
+    if (searchValue.length > 0 && account) {
       const newItemData = {
         searchValue: searchValue,
         newCategoryItem: true,
@@ -129,6 +140,8 @@ export default class MovePickerPopover extends Component<
       this._recalculateState(this.props, { searchValue: prevState.searchValue })
     );
   };
+
+  _onActiveDestinationChange = (activeDestination: string) => this.setState({ activeDestination });
 
   _onEscape = () => {
     Actions.closePopover();
@@ -165,14 +178,16 @@ export default class MovePickerPopover extends Component<
   };
 
   _onMoveToCategory = ({ category }: CategoryData) => {
-    const { threads } = this.props;
+    const { threads, account } = this.props;
+    const sourceCategories = FocusedPerspectiveStore.current().categories() || [];
+    if (category.accountId !== account?.id) {
+      return moveBetweenAccounts(threads, category, sourceCategories).catch(reportMoveFailure);
+    }
 
     if (category instanceof Folder) {
       // Move only the copies shown in the current folder, as remove / swipe / drag do
       // (see CategoryMailboxPerspective.tasksForRemovingItems).
-      const currentCat = (FocusedPerspectiveStore.current().categories() || []).find(
-        (c) => c.accountId === this.props.account.id
-      );
+      const currentCat = sourceCategories.find((c) => c.accountId === account.id);
       Actions.queueTask(
         new ChangeFolderTask({
           source: 'Category Picker: New Category',
@@ -245,6 +260,7 @@ export default class MovePickerPopover extends Component<
         {icon}
         <div className="category-display-name">
           <BoldedSearchResult value={item.displayName} query={this.state.searchValue || ''} />
+          {item.accountName && <span className="move-destination-account">{item.accountName}</span>}
         </div>
       </div>
     );
@@ -257,6 +273,11 @@ export default class MovePickerPopover extends Component<
         autoFocus
         key="textfield"
         className="search"
+        role="combobox"
+        aria-label={localized('Move to...')}
+        aria-expanded="true"
+        aria-controls="move-destinations"
+        aria-activedescendant={this.state.activeDestination || undefined}
         placeholder={localized('Move to...')}
         value={this.state.searchValue}
         onChange={this._onSearchValueChange}
@@ -269,6 +290,8 @@ export default class MovePickerPopover extends Component<
           headerComponents={headerComponents}
           footerComponents={[]}
           items={this.state.categoryData}
+          listboxId="move-destinations"
+          onActiveDescendantChange={this._onActiveDestinationChange}
           itemKey={(item) => item.id}
           itemContent={this._renderItem}
           onSelect={this._onSelectCategory}
