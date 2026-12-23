@@ -5,7 +5,7 @@ Follow the [repository instructions](../../AGENTS.md) for coding, tests and docu
 ## Plan and coordinate
 
 - Prototype unfamiliar behavior in a focused prototype. Exercise the hardest cases before choosing a dependency. For a new interaction, test it yourself and give the user a hands-on review before wider integration.
-- For any multi-step task – use Orca delegation, give each worker a bounded task and clear file ownership. Match model and effort to the task, favouring Claude for visual assessments when available. Start a fresh worker for each new task. Reuse a worker for a follow-up where its context helps, then retire it when the work settles.
+- For any multi-step task – be an orchestrator and product owner, conserve your own context and start Orca subagent for all work (writing code, reviewing results, testing, research). Use Orca delegation, give each worker a bounded task and clear file ownership. Match worker's model and effort to the task, favouring Claude for visual assessments when available. Start a fresh worker for each new task. Reuse a worker for a follow-up where its context helps, then retire it when the work settles.
 - Start every worker with auto-cleanup timeout in Orca, and make sure that unneeded workers do not remain alive indefinitely
 - Record the baseline revision and local changes before editing. Coordinate overlapping files, preserve unrelated edits, and wait for workers to finish before staging the agreed files. Record unresolved findings and their evidence in linked task notes.
 
