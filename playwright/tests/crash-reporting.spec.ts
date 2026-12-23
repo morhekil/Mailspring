@@ -5,7 +5,7 @@ import { closeApp, launchApp, prepareTestConfigDir } from '../helpers';
 
 test('Playwright keeps crash reports inside its test profile', async () => {
   const configDir = prepareTestConfigDir();
-  let electronApp: Awaited<ReturnType<typeof launchApp>>['electronApp'];
+  let electronApp: Awaited<ReturnType<typeof launchApp>>['electronApp'] | undefined;
   try {
     ({ electronApp } = await launchApp(configDir));
     const crashReporterSettings = await electronApp.evaluate(({ app, crashReporter }) => ({

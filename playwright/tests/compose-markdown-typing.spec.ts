@@ -42,7 +42,11 @@ async function startMeasuring(page: Page) {
     const w = window as any;
     w.__typing = { sync: [], frame: [], longTasks: [], quoteChanges: [], checked: 0 };
     const frame = () => document.querySelector(selector) as HTMLIFrameElement;
-    const quoted = () => Array.from(frame().contentDocument.body.querySelectorAll('*'));
+    const quoted = () => {
+      const doc = frame().contentDocument;
+      if (!doc) throw new Error('The quote frame has no document');
+      return Array.from(doc.body.querySelectorAll('*'));
+    };
     const nodes = quoted();
     w.__typing.nodes = nodes.length;
     let inputStart = 0;

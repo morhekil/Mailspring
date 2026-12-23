@@ -1,6 +1,16 @@
 import { ElectronApplication, expect, Page, test } from '@playwright/test';
 import { closeApp, closeComposerWindows, launchApp, openThread } from '../helpers';
 import { markdownEditor, profile, setSource, waitForPopout } from '../markdown-helpers';
+import type { DraftLookup, QueuedTask, SerializedDraft } from '../renderer-types';
+
+interface ScheduledTask extends QueuedTask {
+  constructor: { name: string; new (): { fromJSON(json: object): ScheduledTask } };
+  headerMessageId?: string;
+  modelHeaderMessageId?: string;
+  draft?: { toJSON(): SerializedDraft };
+  pluginId?: string;
+  value?: { expiration?: number };
+}
 
 /**
  * Stands in for the sync engine. It applies tasks in order when `applyTasks` runs, streams each
@@ -19,16 +29,20 @@ async function installEngine(mainWindow: Page) {
       kill() {},
     };
 
-    const rows = new Map<string, any>();
-    let held = [];
-    const applied = new Map<string, any>();
+    const rows = new Map<string, SerializedDraft>();
+    let held: ScheduledTask[] = [];
+    const applied = new Map<string, ScheduledTask>();
     app.sent = [];
     app.applyTasks = () => {
       for (const task of held.splice(0)) {
         const id = task.headerMessageId || task.modelHeaderMessageId;
         if (task.constructor.name === 'SendDraftTask') app.sent.push(task.toJSON());
-        if (task.constructor.name === 'SyncbackDraftTask') rows.set(id, task.draft.toJSON());
+        if (task.constructor.name === 'SyncbackDraftTask') {
+          if (!id || !task.draft) throw new Error('Syncback task is missing its draft');
+          rows.set(id, task.draft.toJSON());
+        }
         if (task.constructor.name === 'SyncbackMetadataTask') {
+          if (!id || !task.value) throw new Error('Metadata task is missing its draft or value');
           const expiration = task.value.expiration && new Date(task.value.expiration * 1000);
           const row = new Message({}).fromJSON(rows.get(id));
           row.directlyAttachMetadata(task.pluginId, { ...task.value, expiration });
@@ -40,20 +54,23 @@ async function installEngine(mainWindow: Page) {
           modelMetadataNewVersion: 1,
         });
         applied.set(task.id, result);
-        if (rows.has(id)) emit('persist', id);
+        if (id && rows.has(id)) emit('persist', id);
       }
       acknowledge();
     };
     // Resolves the waiters itself, because the app's own query of the empty Task table can
     // replace the tasks in a pending _onQueueChangedDebounced call.
     const acknowledge = () => {
-      TaskQueue._waitingForLocal = TaskQueue._waitingForLocal.filter(({ task, resolve }) => {
-        if (!applied.has(task.id)) return true;
-        resolve(applied.get(task.id));
+      const waiting: { task: QueuedTask; resolve(task: ScheduledTask): void }[] =
+        TaskQueue._waitingForLocal;
+      TaskQueue._waitingForLocal = waiting.filter(({ task, resolve }) => {
+        const result = applied.get(task.id);
+        if (!result) return true;
+        resolve(result);
         return false;
       });
     };
-    const receive = (tasks) => {
+    const receive = (tasks: ScheduledTask | ScheduledTask[]) => {
       held = held.concat(tasks);
       if (!app.engineIsBusy) app.applyTasks();
     };
@@ -61,20 +78,23 @@ async function installEngine(mainWindow: Page) {
     Actions.queueTasks.listen(receive);
 
     // Playwright runs skip this wait because they have no engine.
-    TaskQueue.waitForPerformLocal = (task) =>
-      new Promise((resolve) => {
+    TaskQueue.waitForPerformLocal = (task: QueuedTask) =>
+      new Promise<ScheduledTask>((resolve) => {
         TaskQueue._waitingForLocal.push({ task, resolve });
         acknowledge();
       });
 
     const findBy = DatabaseStore.findBy.bind(DatabaseStore);
-    DatabaseStore.findBy = (model, condition) => {
-      const row = condition?.draft && rows.get(condition.headerMessageId);
+    DatabaseStore.findBy = (model: unknown, condition?: DraftLookup) => {
+      const row =
+        condition?.draft && condition.headerMessageId !== undefined
+          ? rows.get(condition.headerMessageId)
+          : undefined;
       if (model !== Message || !row) return findBy(model, condition);
       const found = Promise.resolve(new Message({}).fromJSON(row));
       return Object.assign(found, { include: () => found });
     };
-    const emit = (type, id) => {
+    const emit = (type: 'persist' | 'metadata-expiration', id: string) => {
       const change = {
         type,
         objectClass: Message.name,
@@ -90,7 +110,9 @@ async function installEngine(mainWindow: Page) {
 
     // Lets the saved schedule run out, as if its time had come, and reports it like the engine.
     app.expireSavedSchedule = () => {
-      const [id, json] = [...rows.entries()].pop();
+      const saved = [...rows.entries()].pop();
+      if (!saved) throw new Error('There is no saved draft to expire');
+      const [id, json] = saved;
       const row = new Message({}).fromJSON(json);
       const schedule = row.metadataForPluginId('send-later');
       if (!schedule?.expiration || schedule.expiration > app.scheduledAt) return false;

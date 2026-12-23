@@ -49,6 +49,12 @@ test('clicking footer reply area opens inline composer', async () => {
 ## Running Tests
 
 ```bash
+# Type-check the complete Playwright project
+node_modules/.bin/tsc -p playwright/tsconfig.json --noEmit
+
+# List tests without launching Electron
+npm run test:e2e -- --list
+
 # Run all tests
 npx playwright test --config playwright/playwright.config.ts
 
@@ -61,6 +67,12 @@ npx playwright test --config playwright/playwright.config.ts -g "c opens new mes
 # Run with verbose output (see console logs from renderer)
 npx playwright test --config playwright/playwright.config.ts --reporter=list
 ```
+
+Run the TypeScript check alongside the relevant smoke specs. The Playwright
+runner transpiles specs for execution and discovery. The separate compiler
+check covers the helpers, fixtures, configuration and specs under strict mode.
+This project loads Node's ambient types and resolves its other declarations
+through imports. The app has its own TypeScript project.
 
 Tests run serially (`workers: 1`) because Electron enforces a single-instance lock. Each spec file launches its own app instance in `beforeAll` and tears it down in `afterAll`.
 

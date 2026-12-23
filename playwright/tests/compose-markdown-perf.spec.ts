@@ -93,8 +93,11 @@ test('typing in a 150 KB draft stays responsive at its start, middle and end', a
   test.setTimeout(180_000);
   // The 150 KB draft that the standalone editor's own benchmarks use. Required here, because
   // it lives outside this directory's TypeScript project.
-  const { samples } = require('../../markdown-editor/playground/samples');
-  const large: string = samples.find((sample) => sample.id === 'large').text;
+  const { samples }: { samples: { id: string; text: string }[] } =
+    require('../../markdown-editor/playground/samples');
+  const sample = samples.find(({ id }) => id === 'large');
+  if (!sample) throw new Error('The large Markdown sample is missing');
+  const large = sample.text;
   const { electronApp, mainWindow, configDir } = await launchApp(profile(() => {}));
   try {
     await openThread(mainWindow, 0);
@@ -137,7 +140,9 @@ test('typing in a 150 KB draft stays responsive at its start, middle and end', a
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
           const texts: Node[] = [];
           while (walker.nextNode()) texts.push(walker.currentNode);
-          document.getSelection().collapse(texts[Math.floor(texts.length / 2)], 0);
+          const selection = document.getSelection();
+          if (!selection) throw new Error('The editor has no document selection');
+          selection.collapse(texts[Math.floor(texts.length / 2)], 0);
         }),
       end: () => editor.press('Meta+ArrowDown'),
     };
@@ -162,7 +167,9 @@ test('typing in a 150 KB draft stays responsive at its start, middle and end', a
     console.log('150 KB typing p95', JSON.stringify(results));
 
     // The host received every keystroke.
-    expect((await sessionSource(mainWindow)).length).toBe(large.length + 120);
+    const source = await sessionSource(mainWindow);
+    if (source === null) throw new Error('The draft has no Markdown source');
+    expect(source.length).toBe(large.length + 120);
     expect(await sessionBody(mainWindow)).toContain('e'.repeat(40));
     for (const place of Object.keys(places)) {
       expect.soft(results[place].frame, `${place}: p95 to the next frame`).toBeLessThan(50);

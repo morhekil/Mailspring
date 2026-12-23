@@ -72,11 +72,11 @@ test('folder rows open the corresponding reply and keep the whole conversation a
     ).toContainText('Reply number 6');
     await expect
       .poll(() =>
-        selected.evaluate(
-          (el) =>
-            el.getBoundingClientRect().top -
-            el.closest('.scroll-region-content').getBoundingClientRect().top
-        )
+        selected.evaluate((el) => {
+          const pane = el.closest('.scroll-region-content');
+          if (!pane) throw new Error('The message has no scroll pane');
+          return el.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+        })
       )
       .toBeLessThan(10);
     await page.keyboard.press('ArrowDown');
@@ -122,7 +122,7 @@ test('Enter opens the conversation with the keyboard-selected reply in view', as
     await expect(rows.filter({ hasText: 'Preview 3' })).toHaveClass(/focused/);
 
     await page.keyboard.press('Enter');
-    let popout: Page;
+    let popout: Page | undefined;
     await expect
       .poll(() => {
         popout = electronApp.windows().find((window) => {
@@ -132,6 +132,7 @@ test('Enter opens the conversation with the keyboard-selected reply in view', as
         return Boolean(popout);
       })
       .toBe(true);
+    if (!popout) throw new Error('The conversation did not open in a pop-out');
     const selected = popout.locator('#message-list [role="listitem"][aria-current="true"]');
     await expect(selected.frameLocator('iframe').locator('body')).toContainText('Reply number 3');
     await expect(selected.locator('.message-header').first()).toBeInViewport({ ratio: 0.95 });

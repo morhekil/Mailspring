@@ -748,6 +748,7 @@ test('Tab key cycles through template variables and typing replaces them', async
     await new Promise(r => setTimeout(r, 500));
   }
   expect(composerPage).not.toBeNull();
+  if (!composerPage || !composer) throw new Error('The composer did not open');
   await expect(composer).toBeVisible({ timeout: 5_000 });
 
   // Click the template picker button in the composer action bar

@@ -31,7 +31,11 @@ const SEEN_TUTORIAL_TIPS = [
 // ─── Config & Launch ───────────────────────────────────────────────────────
 
 /** Create an isolated profile with offline accounts and seeded conversations. */
-export function prepareTestConfigDir({ accountCount = 1, threadCount = 36, groupByConversation = undefined } = {}): string {
+export function prepareTestConfigDir({
+  accountCount = 1,
+  threadCount = 36,
+  groupByConversation,
+}: { accountCount?: number; threadCount?: number; groupByConversation?: boolean } = {}): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mailspring-e2e-'));
   const accounts = syntheticAccounts(accountCount);
   const config = {
@@ -166,7 +170,7 @@ export async function launchApp(configDir = prepareTestConfigDir()): Promise<{
   return { electronApp, mainWindow, configDir };
 }
 
-export async function closeApp(electronApp: ElectronApplication, configDir: string) {
+export async function closeApp(electronApp: ElectronApplication | undefined, configDir: string) {
   if (electronApp) {
     await electronApp.close();
     // Wait for OS to fully release the process and singleInstanceLock

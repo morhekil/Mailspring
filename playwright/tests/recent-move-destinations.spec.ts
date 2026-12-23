@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { clickSidebarFolder, closeApp, launchApp, prepareTestConfigDir, threads } from '../helpers';
+import type { QueuedTask } from '../renderer-types';
 
 test('reuses the last successful Move to destination by keyboard', async ({}, testInfo) => {
   const { electronApp, mainWindow, configDir } = await launchApp(
@@ -8,11 +9,11 @@ test('reuses the last successful Move to destination by keyboard', async ({}, te
   try {
     await mainWindow.evaluate(() => {
       const { Actions, TaskQueue } = require('mailspring-exports');
-      const moves = [];
-      Actions.queueTask.listen((task) => {
+      const moves: ReturnType<QueuedTask['toJSON']>[] = [];
+      Actions.queueTask.listen((task: QueuedTask) => {
         if (task.constructor.name === 'ChangeFolderTask') moves.push(task.toJSON());
       });
-      TaskQueue.queueAndWaitForLocal = async (task) => {
+      TaskQueue.queueAndWaitForLocal = async (task: QueuedTask) => {
         Actions.queueTask(task);
         return { ...task, status: 'remote' };
       };
@@ -46,7 +47,9 @@ test('reuses the last successful Move to destination by keyboard', async ({}, te
     await expect(options.filter({ hasText: 'Archived' })).toHaveCount(2);
     await expect(input).not.toHaveAttribute('aria-activedescendant', /.+/);
     await input.press('ArrowDown');
-    await expect(input).toHaveAttribute('aria-activedescendant', await recent.getAttribute('id'));
+    const id = await recent.getAttribute('id');
+    if (id === null) throw new Error('The recent destination has no id');
+    await expect(input).toHaveAttribute('aria-activedescendant', id);
     await picker.screenshot({ path: testInfo.outputPath('recent-picker.png') });
     await input.press('Enter');
     await expect(picker).toBeHidden();

@@ -308,6 +308,7 @@ test('Send commits the final keystroke once, with pasted and dropped attachments
 
     await expect.poll(() => sendTasks(configDir)).toHaveLength(1);
     const [{ saved, sent }] = sendTasks(configDir);
+    if (!saved) throw new Error('Send did not capture the saved draft');
     const signatureStart = saved.body.indexOf('<signature ');
     expect(signatureStart).toBeGreaterThan(0);
     const expectedBody = replaceMarkdownBody(
@@ -385,22 +386,24 @@ function measure(element: Element, words: string[]) {
   const origin = element.getBoundingClientRect();
   const found: Record<string, any> = {};
   const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-  let first: DOMRect;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    for (const match of node.textContent.matchAll(/\b[A-Z][a-z]+\b/g)) {
+  let first: DOMRect | undefined;
+  for (let node = walker.nextNode(); node instanceof Text; node = walker.nextNode()) {
+    for (const match of node.data.matchAll(/\b[A-Z][a-z]+\b/g)) {
       const range = element.ownerDocument.createRange();
       range.setStart(node, match.index);
       range.setEnd(node, match.index + match[0].length);
       const rect = range.getBoundingClientRect();
       if (!words.includes(match[0]) || !rect.width) continue;
       first = first || rect;
-      const style = getComputedStyle(node.parentElement);
+      const parent = node.parentElement;
+      if (!parent) throw new Error('The measured text has no parent element');
+      const style = getComputedStyle(parent);
       const decorations = [];
-      for (let box = node.parentElement; box && box !== element; box = box.parentElement) {
+      for (let box: HTMLElement | null = parent; box && box !== element; box = box.parentElement) {
         const line = getComputedStyle(box).textDecorationLine;
         if (line !== 'none') decorations.push(line);
       }
-      const quote = node.parentElement.closest('blockquote');
+      const quote = parent.closest('blockquote');
       found[match[0]] = {
         left: Math.round(rect.left - origin.left),
         top: Math.round(rect.top - first.top),

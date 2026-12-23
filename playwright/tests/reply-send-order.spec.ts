@@ -3,6 +3,7 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import { closeApp, launchApp, prepareTestConfigDir, threads } from '../helpers';
 import { captureSends, sendTasks } from '../markdown-helpers';
+import type { QueuedTask } from '../renderer-types';
 
 test('a reply to an older message appears newest during and after delivery', async () => {
   const configDir = prepareTestConfigDir({ threadCount: 4, groupByConversation: true });
@@ -10,7 +11,7 @@ test('a reply to an older message appears newest during and after delivery', asy
   const threadId = 'thread-000003';
   const olderId = 'message-000002';
   const quotedText = 'This is the older message being quoted.';
-  let electronApp: Awaited<ReturnType<typeof launchApp>>['electronApp'];
+  let electronApp: Awaited<ReturnType<typeof launchApp>>['electronApp'] | undefined;
   try {
     db.prepare(
       "UPDATE Message SET threadId = ?, data = json_set(data, '$.threadId', ?) WHERE id = ?"
@@ -28,7 +29,7 @@ test('a reply to an older message appears newest during and after delivery', asy
       const app = window as any;
       app.AppEnv.config.set('core.sending.defaultReplyType', 'reply');
       app.AppEnv.config.set('core.sending.sounds', false);
-      app.$m.Actions.queueTask.listen((task) => {
+      app.$m.Actions.queueTask.listen((task: QueuedTask) => {
         if (task.constructor.name === 'SendDraftTask') app.heldReplySend = task;
       });
     });

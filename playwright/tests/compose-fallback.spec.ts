@@ -3,6 +3,7 @@ import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { closeApp, closeComposerWindows, findComposer, launchApp } from '../helpers';
+import type { DraftLookup, QueuedTask, SerializedDraft } from '../renderer-types';
 
 test('focus and a subject-only edit preserve the current HTML of a fallback draft', async () => {
   const { electronApp, mainWindow, configDir } = await launchApp();
@@ -62,18 +63,24 @@ test('focus and a subject-only edit preserve the current HTML of a fallback draf
       const { Actions, DatabaseStore, Message } = app.$m;
       app.AppEnv.config.set('core.sending.undoSend', 0);
       const file = require('path').join(app.AppEnv.getConfigDirPath(), 'fallback-send-task.json');
-      let saved;
+      let saved: SerializedDraft | undefined;
       // The Playwright mailbox cannot run local SyncbackDraftTasks. Replay their
       // serialization at the final lookup, keeping normal Send and its transforms.
-      Actions.queueTask.listen((task) => {
+      Actions.queueTask.listen((task: QueuedTask & {
+        headerMessageId?: string;
+        draft?: { toJSON(): SerializedDraft };
+      }) => {
         if (task.headerMessageId !== id) return;
-        if (task.constructor.name === 'SyncbackDraftTask') saved = task.draft.toJSON();
+        if (task.constructor.name === 'SyncbackDraftTask') {
+          if (!task.draft) throw new Error('Syncback task has no draft');
+          saved = task.draft.toJSON();
+        }
         if (task.constructor.name === 'SendDraftTask') {
           require('fs').writeFileSync(file, JSON.stringify({ saved, sent: task.toJSON() }));
         }
       });
       const findBy = DatabaseStore.findBy.bind(DatabaseStore);
-      DatabaseStore.findBy = (model, filter) => {
+      DatabaseStore.findBy = (model: unknown, filter?: DraftLookup) => {
         if (model === Message && filter?.draft && filter.headerMessageId === id && saved) {
           return { include: async () => new Message({}).fromJSON(saved) };
         }

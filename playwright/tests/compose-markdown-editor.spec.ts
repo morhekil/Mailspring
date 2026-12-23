@@ -46,7 +46,7 @@ async function launchReply(configDir = profile(() => {})) {
   return { ...app, editor };
 }
 
-async function quit({ electronApp, configDir }) {
+async function quit({ electronApp, configDir }: Awaited<ReturnType<typeof launchApp>>) {
   await closeComposerWindows(electronApp);
   await closeApp(electronApp, configDir);
 }
@@ -116,6 +116,7 @@ test('the Apple Mail send key sends the last character typed, with its generated
 
     await expect.poll(() => sendTasks(configDir)).toHaveLength(1);
     const [{ saved, sent }] = sendTasks(configDir);
+    if (!saved) throw new Error('Send did not capture the saved draft');
     const signatureStart = saved.body.indexOf('<signature ');
     expect(signatureStart).toBeGreaterThan(0);
     const expectedBody = replaceMarkdownBody(
@@ -279,6 +280,7 @@ test('a new message with no signature has no frame, and a click below the text g
     await editor.press('Meta+ArrowUp');
     await composer.locator('.composer-subject input').focus();
     const body = await composer.locator('.compose-body').boundingBox();
+    if (!body) throw new Error('The composer body is not visible');
     await composer.mouse.click(body.x + body.width / 2, body.y + body.height - 8);
     await expect(editor).toBeFocused();
     await composer.keyboard.type('!');
@@ -297,7 +299,9 @@ test('a click places the cursor while the draft is scrolling', async () => {
     await second.scrollIntoViewIfNeeded();
     await keepScrolling(editor);
     // `Locator.click` would wait for the text to stop moving.
-    const { x, y, width, height } = await second.boundingBox();
+    const box = await second.boundingBox();
+    if (!box) throw new Error('The second paragraph is not visible');
+    const { x, y, width, height } = box;
     await mainWindow.mouse.click(x + Math.min(width, 400) - 2, y + height / 2);
     await mainWindow.keyboard.type('!');
     expect(await sessionSource(mainWindow)).toMatch(/^first\n\nsecond!\n\nline/);
@@ -307,15 +311,22 @@ test('a click places the cursor while the draft is scrolling', async () => {
 });
 
 /** The height the quote frame takes, the height of its content and its height limit. */
-const frameSizes = (frame: HTMLIFrameElement) => ({
-  height: frame.getBoundingClientRect().height,
-  content: frame.contentDocument.body.getBoundingClientRect().height,
-  limit: 24 * parseFloat(getComputedStyle(frame).fontSize),
-});
+const frameSizes = (frame: HTMLIFrameElement) => {
+  const doc = frame.contentDocument;
+  if (!doc) throw new Error('The quote frame has no document');
+  return {
+    height: frame.getBoundingClientRect().height,
+    content: doc.body.getBoundingClientRect().height,
+    limit: 24 * parseFloat(getComputedStyle(frame).fontSize),
+  };
+};
 
 /** How far the quote frame's document can scroll. */
-const frameOverflow = (frame: HTMLIFrameElement) =>
-  frame.contentDocument.scrollingElement.scrollHeight - frame.clientHeight;
+const frameOverflow = (frame: HTMLIFrameElement) => {
+  const scroller = frame.contentDocument?.scrollingElement;
+  if (!scroller) throw new Error('The quote frame has no scroll element');
+  return scroller.scrollHeight - frame.clientHeight;
+};
 
 test('a short quote is shown whole, and its link and script do nothing', async () => {
   const dir = profile(() => {});
@@ -369,9 +380,15 @@ test('a long quote stops at 24em and scrolls', async () => {
         return content > height && height <= limit + 1 && height > limit - 40;
       })
       .toBe(true);
-    await frame.evaluate((el: HTMLIFrameElement) => el.contentWindow.scrollTo(0, 500));
+    await frame.evaluate((el: HTMLIFrameElement) => {
+      if (!el.contentWindow) throw new Error('The quote frame has no window');
+      el.contentWindow.scrollTo(0, 500);
+    });
     expect(
-      await frame.evaluate((el: HTMLIFrameElement) => el.contentWindow.scrollY)
+      await frame.evaluate((el: HTMLIFrameElement) => {
+        if (!el.contentWindow) throw new Error('The quote frame has no window');
+        return el.contentWindow.scrollY;
+      })
     ).toBeGreaterThan(0);
   } finally {
     await quit(app);
@@ -383,8 +400,8 @@ async function clickText(editor: Locator, text: string, button: 'left' | 'middle
   await editor.scrollIntoViewIfNeeded();
   const point = await editor.evaluate((root, text) => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const from = node.textContent.indexOf(text);
+    for (let node = walker.nextNode(); node instanceof Text; node = walker.nextNode()) {
+      const from = node.data.indexOf(text);
       if (from === -1) continue;
       const range = document.createRange();
       range.setStart(node, from);
@@ -395,6 +412,7 @@ async function clickText(editor: Locator, text: string, button: 'left' | 'middle
     return null;
   }, text);
   expect(point, `"${text}" is drawn`).not.toBeNull();
+  if (!point) throw new Error(`Could not locate "${text}"`);
   await editor.page().mouse.click(point.x, point.y, { button });
 }
 
@@ -490,8 +508,8 @@ test('with a right-to-left interface each line takes its direction from its text
       const box = root.getBoundingClientRect();
       const gaps = (text: string) => {
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          const from = node.textContent.indexOf(text);
+        for (let node = walker.nextNode(); node instanceof Text; node = walker.nextNode()) {
+          const from = node.data.indexOf(text);
           if (from === -1) continue;
           const range = document.createRange();
           range.setStart(node, from);
@@ -499,8 +517,11 @@ test('with a right-to-left interface each line takes its direction from its text
           const rect = range.getBoundingClientRect();
           return { left: rect.left - box.left, right: box.right - rect.right };
         }
+        throw new Error(`Could not measure "${text}"`);
       };
-      const quote = getComputedStyle(root.querySelector('blockquote'));
+      const blockquote = root.querySelector('blockquote');
+      if (!blockquote) throw new Error('The editor has no blockquote');
+      const quote = getComputedStyle(blockquote);
       return {
         paragraph: gaps('مرحبا'),
         item: gaps('عنصر'),

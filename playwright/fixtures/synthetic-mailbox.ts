@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { execFileSync } from 'child_process';
 import path from 'path';
 import Database from 'better-sqlite3';
@@ -122,7 +123,11 @@ function seed(
       if (index % 11 === 0) keys.push('archived');
       if (index % 11 === 1) keys.push('archive');
       const inAllMail = index % 73 !== 0;
-      const memberships = (inAllMail ? keys : ['trash']).map((key) => accountFolders.get(key));
+      const memberships = (inAllMail ? keys : ['trash']).map((key) => {
+        const folder = accountFolders.get(key);
+        assert(folder, `Missing synthetic folder: ${key}`);
+        return folder;
+      });
       const starred = index % 19 === 2;
       const unread = index % 4 === 1;
       // Equal received timestamps and differing sent order exercise window boundaries.

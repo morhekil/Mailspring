@@ -15,6 +15,16 @@ import {
   setSource,
   waitForPopout,
 } from '../markdown-helpers';
+import type { DraftLookup, QueuedTask } from '../renderer-types';
+
+interface SavedUndoDraft {
+  headerMessageId: string;
+  threadId: string;
+  clone(): SavedUndoDraft;
+  metadataForPluginId(id: string): { expiration?: Date; actionKey?: string } | undefined;
+  directlyAttachMetadata(id: string, value: { expiration: Date }): void;
+  toJSON(): Record<string, unknown>;
+}
 
 async function holdSendLookup(mainWindow: Page) {
   await mainWindow.evaluate(() => {
@@ -23,15 +33,15 @@ async function holdSendLookup(mainWindow: Page) {
     app.AppEnv.reportError = () => {};
     const headerMessageId = Object.keys(DraftStore._draftSessions).pop();
     const findBy = DatabaseStore.findBy.bind(DatabaseStore);
-    DatabaseStore.findBy = (model, condition) => {
+    DatabaseStore.findBy = (model: unknown, condition?: DraftLookup) => {
       const query = findBy(model, condition);
       if (model !== Message || !condition?.draft || condition.headerMessageId !== headerMessageId) {
         return query;
       }
       return {
-        include: async (attribute) => {
+        include: async (attribute: unknown) => {
           await new Promise<void>((resolve, reject) => {
-            app.releaseSendLookup = (fail) => {
+            app.releaseSendLookup = (fail?: boolean) => {
               delete app.releaseSendLookup;
               DatabaseStore.findBy = findBy;
               if (fail) reject(new Error('Synthetic draft lookup failure'));
@@ -102,7 +112,9 @@ test('a locked draft refuses clicks and typing while it is scrolling', async () 
     const first = editor.getByText('first');
     await first.scrollIntoViewIfNeeded();
     await keepScrolling(editor);
-    const { x, y, width, height } = await first.boundingBox();
+    const box = await first.boundingBox();
+    if (!box) throw new Error('The first paragraph is not visible');
+    const { x, y, width, height } = box;
     await mainWindow.mouse.click(x + width / 2, y + height / 2);
     await mainWindow.keyboard.type('late');
     await mainWindow.keyboard.press('Backspace');
@@ -190,10 +202,10 @@ test('Undo Send schedules only a prepared draft and an archive failure leaves on
       app.AppEnv.config.set('core.sending.defaultSendType', 'send-and-archive');
       app.undoSendSchedules = [];
       app.sendErrors = [];
-      app.AppEnv.showErrorDialog = (message) => {
+      app.AppEnv.showErrorDialog = (message: unknown) => {
         if (typeof message === 'string') app.sendErrors.push(message);
       };
-      let saved: any;
+      let saved: SavedUndoDraft | undefined;
       const account = AccountStore.accounts()[0];
       app.AppEnv.mailsyncBridge.clients()[account.id] = {
         spawned: true,
@@ -202,20 +214,28 @@ test('Undo Send schedules only a prepared draft and an archive failure leaves on
         kill() {},
       };
       const findBy = DatabaseStore.findBy.bind(DatabaseStore);
-      DatabaseStore.findBy = (model, condition) => {
+      DatabaseStore.findBy = (model: unknown, condition?: DraftLookup) => {
         if (
           model === Message &&
           condition?.draft &&
-          saved?.headerMessageId === condition.headerMessageId
+          saved &&
+          saved.headerMessageId === condition.headerMessageId
         ) {
           return Object.assign(Promise.resolve(saved.clone()), {
-            include: async () => saved.clone(),
+            include: async () => {
+              if (!saved) throw new Error('Undo Send has no saved draft');
+              return saved.clone();
+            },
           });
         }
         return findBy(model, condition);
       };
-      Actions.queueTask.listen((task) => {
+      Actions.queueTask.listen((task: QueuedTask & {
+        draft?: SavedUndoDraft;
+        value?: { isUndoSend: boolean; expiration: number; actionKey: string };
+      }) => {
         if (task.constructor.name === 'SyncbackDraftTask') {
+          if (!task.draft) throw new Error('Syncback task has no draft');
           saved = task.draft.clone();
           const metadata = saved.metadataForPluginId('send-later');
           if (metadata?.expiration) {
@@ -225,7 +245,8 @@ test('Undo Send schedules only a prepared draft and an archive failure leaves on
             });
           }
         }
-        if (task.constructor.name === 'SyncbackMetadataTask' && task.value.isUndoSend) {
+        if (task.constructor.name === 'SyncbackMetadataTask' && task.value?.isUndoSend) {
+          if (!saved) throw new Error('Undo Send has no saved draft');
           const expiration = new Date(task.value.expiration * 1000);
           saved.directlyAttachMetadata('send-later', { ...task.value, expiration });
           app.undoSendSchedules.push({
@@ -243,9 +264,10 @@ test('Undo Send schedules only a prepared draft and an archive failure leaves on
         }
       });
       app.expireUndoSend = () => {
+        if (!saved) throw new Error('Undo Send has no saved draft');
         const modelify = DatabaseStore.modelify.bind(DatabaseStore);
-        DatabaseStore.modelify = (model, ids, ...rest) => {
-          if (model === Thread && ids.length === 1 && ids[0] === saved.threadId) {
+        DatabaseStore.modelify = (model: unknown, ids: readonly unknown[], ...rest: unknown[]) => {
+          if (model === Thread && ids.length === 1 && ids[0] === saved?.threadId) {
             return Promise.reject(new Error('Synthetic archive lookup failure'));
           }
           return modelify(model, ids, ...rest);
@@ -321,7 +343,7 @@ test('a popout recovers from a disconnected schedule and closes only after local
       const app = window as any;
       app.AppEnv.config.set('core.sending.undoSend', 5000);
       app.AppEnv.reportError = () => {};
-      app.AppEnv.showErrorDialog = (message) => (app.scheduleError = message);
+      app.AppEnv.showErrorDialog = (message: string) => (app.scheduleError = message);
     });
     await editor.press('Meta+Enter');
     await expect
@@ -340,7 +362,7 @@ test('a popout recovers from a disconnected schedule and closes only after local
         sendMessage() {},
         kill() {},
       };
-      Actions.queueTask.listen((task, options) => {
+      Actions.queueTask.listen((task: QueuedTask, options?: { requireLocalAck?: boolean }) => {
         if (task.constructor.name === 'SyncbackMetadataTask' && options?.requireLocalAck) {
           app.popoutSchedule = task.toJSON();
         }

@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import { expect, test } from '@playwright/test';
 import { clickSidebarFolder, launchApp, prepareTestConfigDir, threads } from '../helpers';
+import type { QueuedTask } from '../renderer-types';
 
 const selectedId = 'message-000001';
 const source = 'mail1';
@@ -31,19 +32,23 @@ for (const entry of ['picker', 'sidebar'] as const) {
       await mainWindow.evaluate(() => {
         const { TaskQueue } = require('mailspring-exports');
         const fs = require('fs');
-        const tasks: any[] = [];
+        const tasks: ReturnType<QueuedTask['toJSON']>[] = [];
         let finishImport;
         const imported = new Promise((resolve) => (finishImport = resolve));
         Object.assign(window, { transferTasks: tasks, finishImport });
-        TaskQueue.queueAndWaitForLocal = async (task) => {
+        TaskQueue.queueAndWaitForLocal = async (task: QueuedTask & {
+          filepath?: string;
+          status: string;
+        }) => {
           tasks.push(task.toJSON());
           if (task.constructor.name === 'GetMessageRFC2822Task') {
+            if (!task.filepath) throw new Error('The export task has no file path');
             fs.writeFileSync(task.filepath, 'Subject: Synthetic\r\n\r\nTest message\r\n');
           }
           task.status = 'remote';
           return task;
         };
-        TaskQueue.waitForPerformRemote = async (task) => {
+        TaskQueue.waitForPerformRemote = async (task: QueuedTask) => {
           if (task.constructor.name === 'ImportMessagesTask') {
             return imported;
           }
@@ -68,10 +73,9 @@ for (const entry of ['picker', 'sidebar'] as const) {
         await expect(picker.getByRole('option').filter({ hasText: nestedPath })).toHaveCount(1);
         await input.press('ArrowUp');
         const option = picker.getByRole('option').filter({ hasText: nestedPath });
-        await expect(input).toHaveAttribute(
-          'aria-activedescendant',
-          await option.getAttribute('id')
-        );
+        const id = await option.getAttribute('id');
+        if (id === null) throw new Error('The move destination has no id');
+        await expect(input).toHaveAttribute('aria-activedescendant', id);
         const textStartsAfterSearchIcon = await input.evaluate((element) => {
           const style = getComputedStyle(element);
           return (

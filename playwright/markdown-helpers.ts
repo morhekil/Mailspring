@@ -3,6 +3,20 @@ import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 import { prepareTestConfigDir } from './helpers';
+import type { DraftLookup, SerializedDraft } from './renderer-types';
+
+type DraftModel = SerializedDraft & { toJSON(): SerializedDraft };
+
+interface DraftSession {
+  headerMessageId: string;
+  markdownSource: string | null;
+  draft(): DraftModel | null;
+}
+
+interface CapturedSend {
+  saved?: SerializedDraft;
+  sent: { draft: SerializedDraft };
+}
 
 export const markdownEditor = (page: Page) => page.getByRole('textbox', { name: 'Message body' });
 
@@ -14,18 +28,25 @@ export const quoteFrame = (page: Page) => page.frameLocator(QUOTE_FRAME);
  * The draft of the composer in this window. The main window also keeps the sessions of drafts
  * it popped out earlier, so there it is the one opened last.
  */
-function sessionValue(page: Page, key: 'markdownSource' | 'body' | 'files'): Promise<any> {
+function sessionValue(page: Page, key: 'markdownSource'): Promise<string | null>;
+function sessionValue(page: Page, key: 'body'): Promise<string>;
+function sessionValue(page: Page, key: 'files'): Promise<string[]>;
+function sessionValue(page: Page, key: 'markdownSource' | 'body' | 'files') {
   return page.evaluate((key) => {
     const app = window as any;
-    const sessions = app.$m.DraftStore._draftSessions;
-    const id = app.AppEnv.getWindowProps().headerMessageId || Object.keys(sessions).pop();
+    const sessions: Record<string, DraftSession> = app.$m.DraftStore._draftSessions;
+    const id: string | undefined =
+      app.AppEnv.getWindowProps().headerMessageId || Object.keys(sessions).pop();
+    if (!id) throw new Error('No draft session is open');
     if (key === 'markdownSource') return sessions[id].markdownSource;
-    if (key === 'body') return sessions[id].draft().body;
-    return sessions[id].draft().files.map((file) => file.filename);
+    const draft = sessions[id].draft();
+    if (!draft) throw new Error('The draft session has not loaded');
+    if (key === 'body') return draft.body;
+    return draft.files.map((file) => file.filename);
   }, key);
 }
 
-export const sessionSource = (page: Page): Promise<string> => sessionValue(page, 'markdownSource');
+export const sessionSource = (page: Page) => sessionValue(page, 'markdownSource');
 export const sessionBody = (page: Page): Promise<string> => sessionValue(page, 'body');
 export const draftFiles = (page: Page): Promise<string[]> => sessionValue(page, 'files');
 
@@ -69,7 +90,8 @@ export async function deliverFile(target: Locator, type: 'paste' | 'drop', fileP
   });
   await page.locator('#e2e-file').setInputFiles(filePath);
   await target.evaluate((element, type) => {
-    const input = document.getElementById('e2e-file') as HTMLInputElement;
+    const input = document.querySelector<HTMLInputElement>('#e2e-file');
+    if (!input?.files?.[0]) throw new Error('The fixture file was not loaded');
     const transfer = new DataTransfer();
     transfer.items.add(input.files[0]);
     input.remove();
@@ -84,8 +106,8 @@ export async function deliverFile(target: Locator, type: 'paste' | 'drop', fileP
 }
 
 export async function waitForPopout(app: ElectronApplication, mainWindow: Page): Promise<Page> {
-  let composer: Page;
-  let startupError: string;
+  let composer: Page | undefined;
+  let startupError: string | undefined;
   await expect
     .poll(
       async () => {
@@ -109,11 +131,15 @@ export async function waitForPopout(app: ElectronApplication, mainWindow: Page):
     )
     .toBe(true);
   if (startupError) throw new Error(`The pop-out window crashed. ${startupError}`);
-  return composer!;
+  if (!composer) throw new Error('The pop-out composer did not open');
+  return composer;
 }
 
 /** Edits the profile that `prepareTestConfigDir` wrote, before the app starts. */
-export function profile(edit: (core: any) => void, options = {}) {
+export function profile(
+  edit: (core: any) => void,
+  options: Parameters<typeof prepareTestConfigDir>[0] = {}
+) {
   const dir = prepareTestConfigDir(options);
   const file = path.join(dir, 'config.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -139,37 +165,47 @@ export function seedMessageBodies(configDir: string, body: string) {
  * draft lookup that Send uses, and records each send task. An attachment from `heldFile` stays
  * pending until `app.releaseAttachment()` runs.
  */
-export async function captureSends(page: Page, heldFile: string = null) {
+export async function captureSends(page: Page, heldFile: string | null = null) {
   await page.evaluate((heldFile) => {
     const app = window as any;
     const { Actions, AttachmentStore, DatabaseStore, Message } = app.$m;
     app.AppEnv.config.set('core.sending.undoSend', 0);
     // The rows that the database would already hold, for drafts that Send finds unchanged.
-    const saved = new Map(
-      Object.values(app.$m.DraftStore._draftSessions)
-        .filter((session: any) => session.draft())
-        .map((session: any) => [session.headerMessageId, session.draft().toJSON()])
-    );
-    const tasks = [];
+    const sessions: Record<string, DraftSession> = app.$m.DraftStore._draftSessions;
+    const saved = new Map<string, SerializedDraft>();
+    for (const session of Object.values(sessions)) {
+      const draft = session.draft();
+      if (draft) saved.set(session.headerMessageId, draft.toJSON());
+    }
+    const tasks: CapturedSend[] = [];
     const file = require('path').join(app.AppEnv.getConfigDirPath(), 'e2e-send-tasks.json');
-    Actions.queueTask.listen((task) => {
-      if (task.constructor.name === 'SyncbackDraftTask') {
-        saved.set(task.headerMessageId, task.draft.toJSON());
+    Actions.queueTask.listen(
+      (task: {
+        headerMessageId: string;
+        draft: DraftModel;
+        toJSON(): CapturedSend['sent'];
+      }) => {
+        if (task.constructor.name === 'SyncbackDraftTask') {
+          saved.set(task.headerMessageId, task.draft.toJSON());
+        }
+        if (task.constructor.name === 'SendDraftTask') {
+          tasks.push({ saved: saved.get(task.headerMessageId), sent: task.toJSON() });
+          // A file, because a pop-out composer closes itself as soon as it has sent.
+          require('fs').writeFileSync(file, JSON.stringify(tasks));
+        }
       }
-      if (task.constructor.name === 'SendDraftTask') {
-        tasks.push({ saved: saved.get(task.headerMessageId), sent: task.toJSON() });
-        // A file, because a pop-out composer closes itself as soon as it has sent.
-        require('fs').writeFileSync(file, JSON.stringify(tasks));
-      }
-    });
+    );
     const findBy = DatabaseStore.findBy.bind(DatabaseStore);
-    DatabaseStore.findBy = (model, condition) => {
-      const row = condition?.draft && saved.get(condition.headerMessageId);
+    DatabaseStore.findBy = (model: unknown, condition?: DraftLookup) => {
+      const row =
+        condition?.draft && condition.headerMessageId !== undefined
+          ? saved.get(condition.headerMessageId)
+          : undefined;
       if (model === Message && row) return { include: async () => new Message({}).fromJSON(row) };
       return findBy(model, condition);
     };
     const addNow = AttachmentStore._addAttachmentNow.bind(AttachmentStore);
-    AttachmentStore._addAttachmentNow = async (options) => {
+    AttachmentStore._addAttachmentNow = async (options: { filePath: string | Promise<string> }) => {
       if (options.filePath === heldFile) {
         await new Promise<void>((resolve) => (app.releaseAttachment = resolve));
       }
@@ -178,7 +214,7 @@ export async function captureSends(page: Page, heldFile: string = null) {
   }, heldFile);
 }
 
-export function sendTasks(configDir: string): { saved: any; sent: any }[] {
+export function sendTasks(configDir: string): CapturedSend[] {
   const file = path.join(configDir, 'e2e-send-tasks.json');
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
 }
@@ -187,8 +223,10 @@ export function sendTasks(configDir: string): { saved: any; sent: any }[] {
 export async function keepScrolling(target: Locator) {
   await target.evaluate(async (element) => {
     const pane = element.closest('.scroll-region-content');
+    const region = pane?.closest('.scroll-region');
+    if (!pane || !region) throw new Error('The target is outside its scroll region');
     setInterval(() => (pane.scrollTop += pane.scrollTop % 2 ? 1 : -1), 50);
-    while (!pane.closest('.scroll-region').classList.contains('scrolling'))
+    while (!region.classList.contains('scrolling'))
       await new Promise((r) => requestAnimationFrame(r));
   });
 }

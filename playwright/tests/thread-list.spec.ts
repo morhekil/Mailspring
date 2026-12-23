@@ -19,6 +19,22 @@ import {
   waitForCapturedTask,
 } from '../helpers';
 
+declare const AppEnv: {
+  getLoadSettings(): { resourcePath: string };
+  config: { set(key: string, value: boolean): void };
+  mailsyncBridge: { _onIncomingMessages(lines: string[]): void };
+};
+
+interface ThreadQuery {
+  objectClass(): string;
+  range(): { offset: number };
+}
+
+interface ThreadListPage {
+  range(): { start: number };
+  modelWithId(id: string): { __messages?: { snippet: string }[] } | undefined;
+}
+
 let electronApp: ElectronApplication;
 let mainWindow: Page;
 let configDir: string;
@@ -241,7 +257,9 @@ test('star changes keep the open conversation reachable after it moves beyond th
   const target = mainWindow.locator(`#list-item-${targetId}`);
   const viewport = mainWindow.locator('.thread-list .scroll-region-content').first();
   await viewport.evaluate((el) => {
-    el.scrollTop = el.querySelector<HTMLElement>('[role="option"]').offsetHeight * 8;
+    const row = el.querySelector<HTMLElement>('[role="option"]');
+    if (!row) throw new Error('The thread list has no rows');
+    el.scrollTop = row.offsetHeight * 8;
   });
   await target.click();
   await expect(target).toHaveClass(/focused/);
@@ -277,7 +295,7 @@ test('star changes keep the open conversation reachable after it moves beyond th
     expect(
       await waitForCapturedTask(
         mainWindow,
-        (task) => task.__cls === 'ChangeStarredTask' && task.threadIds.includes(targetId)
+        (task) => task.__cls === 'ChangeStarredTask' && task.threadIds?.includes(targetId) === true
       )
     ).toMatchObject({ starred });
 
@@ -314,14 +332,14 @@ test('star changes keep the open conversation reachable after it moves beyond th
         probe.release = resolve;
       });
       const run = DatabaseStore.run;
-      DatabaseStore.run = function (query, options) {
+      DatabaseStore.run = function (query: ThreadQuery, options?: { format: boolean }) {
         if (!probe.held && query.objectClass() === 'Thread' && query.range().offset > 0) {
           probe.held = true;
           return held.then(() => run.call(this, query, options));
         }
         return run.call(this, query, options);
       };
-      const unlisten = source.listen(({ next } = {}) => {
+      const unlisten = source.listen(({ next }: { next?: ThreadListPage } = {}) => {
         const messages = next?.modelWithId(otherThreadId)?.__messages;
         if (
           next?.range().start === 0 &&
