@@ -134,6 +134,15 @@ For an intentional visual change, review each expected, actual and diff image.
 Add `--update-snapshots` to the command to produce candidate macOS references,
 inspect all six images, and repeat the comparison without that flag.
 
+### Reloading an app window
+
+For a smoke test that needs a fresh renderer, send the app's `window:reload`
+command and wait for the new document and its workspace controls. The command
+sets the reload flag before navigation so Mailspring retries the reload after
+asynchronous unload work, such as stopping the query agent. Playwright's
+`page.reload()` skips that flag, so a deferred unload can close or hide the
+window while Playwright waits for navigation.
+
 ### Shutdown on macOS
 
 On macOS, Mailspring reads `PLAYWRIGHT=1` at startup and adds `DIPS` to Chromium's

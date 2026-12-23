@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
 import { expect, Page, test } from '@playwright/test';
+import type { BrowserWindow } from 'electron';
 import {
   closeApp,
   closeComposerWindows,
@@ -9,7 +10,6 @@ import {
   openThread,
   prepareTestConfigDir,
   threadSubject,
-  waitForMainWindow,
 } from '../helpers';
 
 const inlineImage = 'http://127.0.0.1:1/startup-photo.png';
@@ -75,11 +75,16 @@ const deferredPackagesActive = (page: Page) =>
   page.evaluate(() => (window as any).AppEnv.packages.isPackageActive('composer-templates'));
 
 test('startup replies and forwards strip receipts and preserve signatures and inline images', async () => {
-  const { electronApp, configDir } = await launchApp(profileWithSignature());
+  const { electronApp, mainWindow: startup, configDir } = await launchApp(profileWithSignature());
   try {
     await electronApp.context().addInitScript(holdDeferredPackages);
-    const startup = await waitForMainWindow(electronApp);
-    await startup.reload();
+    const browserWindow = await electronApp.browserWindow(startup);
+    await Promise.all([
+      startup.waitForEvent('domcontentloaded'),
+      browserWindow.evaluate((win: BrowserWindow) =>
+        win.webContents.send('command', 'window:reload')
+      ),
+    ]);
     await startup.locator('.item-compose').waitFor();
 
     await quoteThread(startup, 0, 'r');
