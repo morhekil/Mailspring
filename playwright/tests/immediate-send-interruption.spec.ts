@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { closeApp, launchApp, openTestDB, REPO_ROOT } from '../helpers';
+import { closeApp, launchApp, openTestDB, openThread, REPO_ROOT } from '../helpers';
 import { deliverFile, markdownEditor, profile, waitForPopout } from '../markdown-helpers';
 import type { QueuedTask } from '../renderer-types';
 
@@ -17,8 +17,8 @@ type DraftSession = {
   changes: { commit(): Promise<void> };
   draft(): { files: DraftFile[] };
 };
-type Command = { task?: QueuedTask };
-type Trace = { queued: string[]; written: string[] };
+type Command = { task?: QueuedTask & { source?: string } };
+type Trace = { queued: string[]; written: string[]; archives: string[] };
 type Bridge = {
   clients(): Record<string, Client>;
   forceRelaunchClient(account: Account): Promise<void>;
@@ -73,7 +73,7 @@ async function armFault(page: Page, mode: 'lost' | 'unconfirmed') {
     const { MailsyncProcess } = require(`${resourcePath}/src/mailsync-process`) as {
       MailsyncProcess: { prototype: Client };
     };
-    const trace = { queued: [], written: [] } as Trace;
+    const trace: Trace = { queued: [], written: [], archives: [] };
     app.sendTrace = trace;
     const sync = MailsyncProcess.prototype.sync;
     const watch = (child: ChildProcessWithoutNullStreams) => {
@@ -100,6 +100,7 @@ async function armFault(page: Page, mode: 'lost' | 'unconfirmed') {
     }
     const send = bridge.sendMessageToAccount.bind(bridge);
     bridge.sendMessageToAccount = (id, command) => {
+      if (command.task?.source === 'Send and Archive') trace.archives.push(command.task.id);
       if (command.task?.constructor.name === 'SendDraftTask') {
         trace.queued.push(command.task.id);
         if (mode === 'unconfirmed' && trace.queued.length === 1) {
@@ -115,15 +116,25 @@ async function armFault(page: Page, mode: 'lost' | 'unconfirmed') {
   }, mode);
 }
 
-for (const mode of ['lost', 'unconfirmed'] as const) {
-  test(`immediate Send keeps the draft when submission is ${mode}`, async ({}, testInfo) => {
+for (const [action, mode] of [
+  ['Send', 'lost'],
+  ['Send', 'unconfirmed'],
+  ['Send and Archive', 'lost'],
+  ['Send and Archive', 'unconfirmed'],
+] as const) {
+  test(`immediate ${action} keeps the draft when submission is ${mode}`, async ({}, testInfo) => {
+    const archive = action === 'Send and Archive';
     test.skip(process.platform === 'win32', 'Requires POSIX child process signals');
     test.setTimeout(90_000);
     const directory = testInfo.outputPath('loopback');
     fs.mkdirSync(directory, { recursive: true });
     const server = spawn(
       'python3',
-      [path.join(REPO_ROOT, 'playwright/fixtures/immediate-send-server.py'), directory],
+      [
+        path.join(REPO_ROOT, 'playwright/fixtures/immediate-send-server.py'),
+        directory,
+        ...(archive ? ['seed-inbox'] : []),
+      ],
       {
         env: { ...process.env, PYTHONPATH: path.join(REPO_ROOT, 'mailsync/test') },
       }
@@ -141,10 +152,16 @@ for (const mode of ['lost', 'unconfirmed'] as const) {
         readJson<{
           smtp: { id: string; subject: string; files: Record<string, string> }[];
           sent: string[];
+          inbox: boolean;
+          archived: boolean;
         }>(mailFile);
       configDir = profile(
-        (core: { sending?: { undoSend: number; sounds: boolean } }) => {
-          core.sending = { undoSend: 0, sounds: false };
+        (core: { sending?: { undoSend: number; sounds: boolean; defaultSendType: string } }) => {
+          core.sending = {
+            undoSend: 0,
+            sounds: false,
+            defaultSendType: archive ? 'send-and-archive' : 'send',
+          };
         },
         { threadCount: 0 }
       );
@@ -179,7 +196,13 @@ for (const mode of ['lost', 'unconfirmed'] as const) {
       await expect.poll(() => pid(main, true)).toBeGreaterThan(0);
 
       await useRealDraftSaves(main);
-      await main.locator('.item-compose').click();
+      if (archive) {
+        await openThread(main);
+        await main.keyboard.press('r');
+        await main.locator('.show-popout').click();
+      } else {
+        await main.locator('.item-compose').click();
+      }
       const composer = await waitForPopout(electronApp, main);
       await useRealDraftSaves(composer);
       await composer.evaluate(() => {
@@ -188,12 +211,15 @@ for (const mode of ['lost', 'unconfirmed'] as const) {
           app.sendFeedback = message;
         };
       });
-      const subject = 'Immediate Send smoke';
-      const to = composer.locator('.composer-participant-field.to-field');
-      await to.locator('input').fill('account1@example.test');
-      await to.locator('input').press('Comma');
-      await expect(to.locator('.token')).toHaveCount(1);
-      await composer.locator('.composer-subject input').pressSequentially(subject);
+      const subject = archive ? 'Re: Send and Archive smoke' : 'Immediate Send smoke';
+      const recipient = archive ? 'sender@example.test' : 'account1@example.test';
+      if (!archive) {
+        const to = composer.locator('.composer-participant-field.to-field');
+        await to.locator('input').fill(recipient);
+        await to.locator('input').press('Comma');
+        await expect(to.locator('.token')).toHaveCount(1);
+        await composer.locator('.composer-subject input').pressSequentially(subject);
+      }
       const editor = markdownEditor(composer);
       await editor.pressSequentially('Synthetic message body.');
       const filename = 'note.txt';
@@ -221,8 +247,8 @@ for (const mode of ['lost', 'unconfirmed'] as const) {
           db.close();
         }
       };
-      await expect.poll(persistedDraft).toEqual({ subject, recipient: 'account1@example.test' });
-      const send = composer.locator('.btn-send').first();
+      await expect.poll(persistedDraft).toEqual({ subject, recipient });
+      const send = composer.locator(`.btn-send [title="${action}"]`);
       const trace = () => main.evaluate(() => window.sendTrace);
 
       const originalPid = await pid(main, true);
@@ -239,6 +265,7 @@ for (const mode of ['lost', 'unconfirmed'] as const) {
         .toBe(true);
       const before = await trace();
       expect(before.written).toEqual(mode === 'lost' ? [] : before.queued);
+      expect(before.archives).toEqual([]);
       const interruptedPid = await pid(main, false);
       expect(interruptedPid).toBeGreaterThan(0);
       expect(interruptedPid === originalPid).toBe(mode === 'unconfirmed');
@@ -281,7 +308,7 @@ for (const mode of ['lost', 'unconfirmed'] as const) {
         db.close();
       }
       expect(await trace()).toEqual(before);
-      expect(mail()).toEqual({ smtp: [], sent: [] });
+      expect(mail()).toEqual({ smtp: [], sent: [], inbox: archive, archived: false });
 
       if (mode === 'lost') {
         await send.click();
@@ -291,6 +318,11 @@ for (const mode of ['lost', 'unconfirmed'] as const) {
         const { smtp, sent } = mail();
         expect(smtp).toEqual([{ id: sent[0], subject, files: { [filename]: contents } }]);
         await expect.poll(persistedDraft).toBeUndefined();
+        if (archive) {
+          await expect.poll(() => mail().archived).toBe(true);
+          expect(mail().inbox).toBe(false);
+          expect((await trace()).archives).toHaveLength(1);
+        }
       }
       await testInfo.attach('send-trace', {
         body: JSON.stringify({ before, after: await trace(), mail: mail() }),

@@ -3,7 +3,7 @@ import {
   Thread,
   DatabaseStore,
   TaskFactory,
-  SendDraftTask,
+  SendActionsStore,
   localized,
 } from 'mailspring-exports';
 
@@ -18,7 +18,7 @@ export function sendActions() {
         return draft.threadId;
       },
       async performSendAction({ draft }) {
-        Actions.queueTask(SendDraftTask.forSending(draft));
+        await SendActionsStore.DefaultSendAction.performSendAction({ draft });
 
         if (!draft.threadId) return;
 
