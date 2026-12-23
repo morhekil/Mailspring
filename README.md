@@ -27,6 +27,7 @@ This fork builds on [Mailspring 2.0.2](https://github.com/Foundry376/Mailspring/
 - **[Live custom shortcuts on macOS](docs/fork/keymap-reload.md).** Mailspring picks up consecutive saves to `keymap.json`, including saves that replace the file and edits to a symlink's target, while the app stays open.
 - **[macOS test shutdown](docs/fork/jasmine-runner-exit.md).** Jasmine and Playwright skip Chromium's bounce-tracking database in synthetic profiles so Electron can quit normally.
 - **[Manual updates](docs/fork/personal-release.md).** This fork disables the official updater. Build and install a new version to update it.
+- **[Local macOS sync engine builds](docs/fork/macos-sync-engine.md).** Build the pinned Release engine with Xcode, verify both architectures link macOS's Tidy library, and check HTML prefetch and cross-account transfers over loopback IMAP.
 - **[Isolated Playwright tests](CONTRIBUTING.md#playwright-tests).** The tests use temporary profiles with synthetic accounts, folders and messages. They can also run against the packaged app. Playwright and Jasmine keep Electron crash reports in the test launch profile and disable uploads.
 
 ## About Mailspring
