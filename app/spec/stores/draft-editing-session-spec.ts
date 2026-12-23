@@ -495,6 +495,40 @@ describe('Markdown draft recovery', () => {
     }
   });
 
+  it('keeps interrupted edits dirty and saves them on the next explicit commit', async () => {
+    session.setMarkdownSource(source, body);
+    const failure = new Error('Sync stopped before saving this change');
+    (TaskQueue.waitForPerformLocal as jasmine.Spy).andReturn(Promise.reject(failure));
+    expect(await session.changes.commit().catch((error) => error)).toBe(failure);
+    expect(session.changes.isDirty()).toBe(true);
+    expect(session.draft().body).toBe(body);
+    expect(queued.callCount).toBe(1);
+
+    (TaskQueue.waitForPerformLocal as jasmine.Spy).andCallFake((task) =>
+      Promise.resolve({ ...task, status: 'remote' })
+    );
+    expect(await session.changes.commit().catch((error) => error)).toBeUndefined();
+    expect(session.changes.isDirty()).toBe(false);
+    expect(queued.callCount).toBe(2);
+  });
+
+  it('keeps the original draft when the destination save reports a local error', async () => {
+    spyOn(AccountStore, 'accountForEmail').andReturn({ id: 'new-account' } as any);
+    const draft = session.draft();
+    draft.accountId = 'old-account';
+    draft.id = 'old-id';
+    draft.from = [new Contact({ email: 'second@example.test' })];
+    (TaskQueue.waitForPerformLocal as jasmine.Spy).andCallFake(async (task) => ({
+      ...task,
+      status: 'complete',
+      error: { key: 'no-drafts-folder' },
+    }));
+    const error = await session.ensureCorrectAccount().catch((failure) => failure);
+    expect(error instanceof Error).toBe(true);
+    expect(queued.callCount).toBe(1);
+    expect(session.draft().id).toBe('old-id');
+  });
+
   it('keeps an unsaved edit when changing From replaces the old account row', async () => {
     spyOn(AccountStore, 'accountForEmail').andReturn({ id: 'new-account' } as any);
     const draft = session.draft();
@@ -502,7 +536,14 @@ describe('Markdown draft recovery', () => {
     draft.id = 'old-id';
     draft.from = [new Contact({ email: 'second@example.test' })];
     session.setMarkdownSource(source, body);
+    spyOn(DatabaseStore, 'findBy').andCallFake(async (_model, { accountId, headerMessageId }) => {
+      expect(accountId).toBe('new-account');
+      expect(headerMessageId).toBe(draft.headerMessageId);
+      return new Message({ ...saved.toJSON(), id: 'new-id' });
+    });
     await session.ensureCorrectAccount();
+    expect(session.draft().accountId).toBe('new-account');
+    expect(session.draft().id).toBe('new-id');
     expect(saved.accountId).toBe('new-account');
     expect(saved.headerMessageId).toBe(headerMessageId);
     expect(queued.callCount).toBe(2);

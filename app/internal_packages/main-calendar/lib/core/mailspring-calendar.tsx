@@ -925,7 +925,12 @@ export class MailspringCalendar extends React.Component<
       }
       if (choice === 'send') {
         const { task } = queueNewCalendarEvent(newEventOptions(newEvent.draft, unsentChange));
-        created = TaskQueue.waitForPerformLocal(task).then(() => undefined);
+        created = TaskQueue.waitForPerformLocal(task).then(
+          () => undefined,
+          (error) => {
+            AppEnv.showErrorDialog(error.message);
+          }
+        );
       }
     }
     this._dropNewEvent();

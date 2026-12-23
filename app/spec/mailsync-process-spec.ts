@@ -101,6 +101,26 @@ describe('interpreting a mailsync exit', function () {
     });
   });
 
+  it('drains stdout before reporting a broken pipe as closed', function () {
+    child.pid = 123;
+    child.exitCode = null;
+    child.signalCode = null;
+    child.stdin = new EventEmitter();
+    child.kill = jasmine.createSpy('kill');
+    const events = [];
+    proc.on('close', () => events.push('closed'));
+    proc.on('deltas', (deltas) => events.push(...deltas));
+    proc.sync();
+
+    child.stdin.emit('error', new Error('EPIPE'));
+    child.emit('exit', null, 'SIGTERM');
+    expect(events).toEqual([]);
+
+    child.stdout.emit('data', Buffer.from('{"modelClass":"SyncbackDraftTask"}\n'));
+    child.emit('close', null, 'SIGTERM');
+    expect(events).toEqual(['{"modelClass":"SyncbackDraftTask"}', 'closed']);
+  });
+
   const errorFromTest = (stdout: string, code: number) => {
     const promise = proc.test();
     child.stdout.emit('data', Buffer.from(stdout, 'utf-8'));

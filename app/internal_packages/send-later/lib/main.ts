@@ -44,7 +44,7 @@ function trackQueuedTasks(
   { preserveSendSchedule = false, requireLocalAck = false } = {}
 ) {
   for (const task of [].concat(tasks) as Task[]) {
-    const applied = TaskQueue.waitForPerformLocal(task);
+    const applied = TaskQueue.waitForPerformLocal(task).catch(() => undefined);
     lastTaskApplied.set(
       task.accountId,
       Promise.race([applied, new Promise((resolve) => setTimeout(resolve, ApplyLimitMSec))])
@@ -163,7 +163,7 @@ async function sendIfStillExpired({ accountId, headerMessageId }: Message) {
 
   // No await between the check and the clear, so a repeated event finds nothing to send.
   session.changes.addPluginMetadata(PLUGIN_ID, { expiration: null });
-  session.changes.commit();
+  session.changes.commit().catch(AppEnv.reportError);
 
   const actionKey = schedule.actionKey || SendActionsStore.DefaultSendActionKey;
   Actions.sendDraft(headerMessageId, { actionKey, delay: 0 });

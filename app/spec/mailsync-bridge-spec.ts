@@ -1,6 +1,13 @@
 import _ from 'underscore';
 import { ipcRenderer } from 'electron';
-import { Account, AccountStore, Actions } from 'mailspring-exports';
+import {
+  Account,
+  AccountStore,
+  Actions,
+  DatabaseStore,
+  TaskQueue,
+  ChangeStarredTask,
+} from 'mailspring-exports';
 import MailsyncBridge from '../src/flux/mailsync-bridge';
 import { MailsyncProcess } from '../src/mailsync-process';
 import KeyManager from '../src/key-manager';
@@ -79,6 +86,91 @@ describe('MailsyncBridge account clients', function () {
     finishReset();
     await resetting;
     expect(bridge.clients()['acct-1']).not.toBe(resetClient);
+  });
+
+  it('settles local waits for the exiting client using the persisted task status', async function () {
+    const other = account({}).clone();
+    other.id = 'acct-2';
+    accounts.push(other);
+    await bridge.ensureClients();
+    const first = bridge.clients()['acct-1'];
+    for (const client of Object.values(bridge.clients())) {
+      Object.defineProperty(client, 'spawned', { value: true });
+      spyOn(client, 'sendMessage');
+    }
+    const makeTask = (accountId: string) =>
+      new ChangeStarredTask({
+        accountId,
+        starred: true,
+        threadIds: ['synthetic'],
+        canBeUndone: false,
+      });
+    const lost = makeTask('acct-1');
+    const committed = makeTask('acct-1');
+    const interrupted = makeTask('acct-1');
+    const otherTask = makeTask(other.id);
+    const saved = committed.clone();
+    saved.status = 'remote';
+    spyOn(DatabaseStore, 'findBy').andCallFake(async (_model, { id, accountId }) => {
+      expect(accountId).toBe('acct-1');
+      if (id === committed.id) return saved;
+      if (id === interrupted.id) return interrupted;
+      return null;
+    });
+    const outcomes = {};
+    for (const [name, task] of Object.entries({ lost, committed, interrupted, otherTask })) {
+      if (name === 'lost') {
+        bridge._onQueueTask(task);
+        TaskQueue.waitForPerformLocal(task).then(
+          (row) => (outcomes[name] = row),
+          (error) => (outcomes[name] = error.code)
+        );
+      } else {
+        TaskQueue.queueAndWaitForLocal(task).then(
+          (row) => (outcomes[name] = row),
+          (error) => (outcomes[name] = error.code)
+        );
+      }
+    }
+    // The checked queue is only wired in the main window outside spec mode.
+    for (const task of [committed, interrupted, otherTask]) bridge._onQueueTask(task);
+    first.emit('close', { code: null, error: null, signal: 'SIGTERM' });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(outcomes).toEqual({
+      lost: 'task-lost',
+      committed: saved,
+      interrupted: 'task-unconfirmed',
+    });
+    expect((bridge.clients()[other.id].sendMessage as jasmine.Spy).calls.length).toBe(1);
+    expect(await TaskQueue.waitForPerformLocal(lost).catch((error) => error.code)).toBe(
+      'task-lost'
+    );
+    Actions.taskLocalResult(other.id, otherTask.id, 'account-unavailable');
+  });
+
+  it('refuses tasks queued by exit listeners while the account has no active process', async function () {
+    await bridge.ensureClients();
+    const client = bridge.clients()['acct-1'];
+    Object.defineProperty(client, 'spawned', { value: true });
+    const send = spyOn(client, 'sendMessage');
+    const task = new ChangeStarredTask({
+      accountId: 'acct-1',
+      starred: true,
+      threadIds: ['synthetic'],
+      canBeUndone: false,
+    });
+    let outcome: string;
+    const unlisten = Actions.mailsyncProcessExited.listen(() => {
+      TaskQueue.queueAndWaitForLocal(task).catch((error) => (outcome = error.code));
+      bridge._onQueueTask(task, { requireLocalAck: true });
+    });
+    client.emit('close', { code: null, error: null, signal: 'SIGTERM' });
+    unlisten();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(send).not.toHaveBeenCalled();
+    expect(outcome).toBe('account-unavailable');
   });
 
   describe('isResettingCache', function () {

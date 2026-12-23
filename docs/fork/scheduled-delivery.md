@@ -1,6 +1,6 @@
 # Scheduled delivery
 
-Mailspring checks the saved draft and the current editing session when Mailsync reports an expired schedule. It waits up to 65 seconds for the last queued task for the account to run locally. A task lost during a Mailsync restart can delay an unrelated send up to that limit.
+Mailspring checks the saved draft and the current editing session when Mailsync reports an expired schedule. It waits up to 65 seconds for the last queued task for the account to run locally. When the engine exits, [Mailspring checks SQLite for the task's outcome](mailsync-task-waits.md) and releases that wait. The draft with a pending schedule change stays on hold during recovery.
 
 The workspace keeps the latest pending schedule change for each draft in memory. If Mailsync restarts before applying an Undo, unschedule or reschedule, Mailspring checks the draft in SQLite and sends the replacement process the schedule metadata it still needs to save. The change holds delivery of that draft until Mailsync acknowledges the write. Recovery writes only Send Later metadata. The rest of the draft stays at the last saved version.
 

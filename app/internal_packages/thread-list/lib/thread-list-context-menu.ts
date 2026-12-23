@@ -220,7 +220,13 @@ export default class ThreadListContextMenu {
 
         const syncTask = new SyncbackDraftTask({ draft });
         Actions.queueTask(syncTask);
-        await TaskQueue.waitForPerformLocal(syncTask);
+        try {
+          await TaskQueue.waitForPerformLocal(syncTask);
+        } catch (error) {
+          EmlUtils.discardStagedEml(filePath);
+          AppEnv.showErrorDialog(error.message);
+          return;
+        }
 
         Actions.addAttachment({
           filePath,

@@ -11,6 +11,7 @@ import {
   TaskQueue,
   Thread,
 } from 'mailspring-exports';
+import { TaskLocalError } from '../../src/flux/stores/task-queue';
 import { moveBetweenAccounts } from '../../src/services/move-between-accounts';
 
 const source = new Folder({
@@ -99,6 +100,39 @@ describe('moving mail between accounts', () => {
     }
     expect(failure).toBeDefined();
     expect(queued.length).toBe(2);
+  });
+
+  it('keeps the original and releases the transfer when the destination loses its local task', async () => {
+    const failure = new TaskLocalError('task-lost');
+    let interrupted = false;
+    (TaskQueue.queueAndWaitForLocal as jasmine.Spy).andCallFake(async (task) => {
+      queued.push(task);
+      if (task.constructor.name === 'GetMessageRFC2822Task') {
+        fs.writeFileSync(task.filepath, 'Subject: test\r\n\r\nbody\r\n');
+      }
+      if (task.constructor.name === 'ImportMessagesTask' && !interrupted) {
+        interrupted = true;
+        throw failure;
+      }
+      task.status = Task.Status.Remote;
+      return task;
+    });
+    const move = () => moveBetweenAccounts([Thread.forListItem(message)], destination, [source]);
+
+    expect(await move().catch((error) => error)).toBe(failure);
+    expect(queued.map((task) => task.constructor.name)).toEqual([
+      'GetMessageRFC2822Task',
+      'ImportMessagesTask',
+    ]);
+    const stagedFile = queued[0].toJSON().filepath;
+    expect(fs.existsSync(stagedFile)).toBe(false);
+
+    const retry = move();
+    await importStarted.promise;
+    finishImport.resolve({ status: Task.Status.Complete, verified: true });
+    await retry;
+    expect(queued[4].constructor.name).toBe('ChangeFolderTask');
+    expect(queued[4].accountId).toBe('source');
   });
 
   it('reuses the destination checkpoint when retrying a message after verified source cleanup fails', async () => {

@@ -29,7 +29,7 @@ const TranslateComposerButtonInner: React.FC<Props> = ({ draft, session }) => {
     const translated = await translateMessageBody(draft.body, langCode);
 
     session.changes.add({ body: translated });
-    session.changes.commit();
+    session.changes.commit().catch(AppEnv.reportError);
   };
 
   const onClickTranslateButton = () => {

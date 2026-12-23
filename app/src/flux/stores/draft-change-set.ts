@@ -87,7 +87,7 @@ export class DraftChangeSet extends EventEmitter {
     }
     this.clearDelayedCommit();
     this._timerStarted = now;
-    this._timer = setTimeout(() => this.commit(), SaveAfterIdleMSec);
+    this._timer = setTimeout(() => this.commit().catch(AppEnv.reportError), SaveAfterIdleMSec);
   }
 
   /*
@@ -106,10 +106,16 @@ export class DraftChangeSet extends EventEmitter {
       this.clearDelayedCommit();
       const previous = this._lastCommitTime;
       this._lastCommitTime = performance.now();
-      this._commitPromise = this.callbacks.onCommit();
-      // A partial save can persist the HTML while its local source still needs a retry.
-      if ((await this._commitPromise) === false) this._lastCommitTime = previous;
-      this._commitPromise = null;
+      try {
+        this._commitPromise = this.callbacks.onCommit();
+        // A partial save can persist the HTML while its local source still needs a retry.
+        if ((await this._commitPromise) === false) this._lastCommitTime = previous;
+      } catch (error) {
+        this._lastCommitTime = previous;
+        throw error;
+      } finally {
+        this._commitPromise = null;
+      }
     }
   }
 }
