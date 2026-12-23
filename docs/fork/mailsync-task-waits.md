@@ -4,7 +4,7 @@ When an account's Mailsync process closes, Mailspring checks SQLite for tasks se
 
 A task whose row reached the remote or terminal phase returns that persisted row to the caller. A remote task stays with Mailsync, which resumes it when the account syncs again. If the row is missing, the local wait fails. A row still marked local, a failed lookup or a missing row after process replacement leaves the outcome uncertain. Mailsync saves the initial task and its local changes in separate writes, so a task still marked local may have changed the mailbox.
 
-Remote waits also receive the result of this check. A saved remote task keeps its wait through reconnection. A completed or cancelled row settles it, and a lost or uncertain submission returns an error. A cancelled task produces no follow-on action. An MCP folder or label request can return `pending` after its response deadline while the original task remains queued.
+Remote waits also receive the result of this check. On exit, Mailspring checks for terminal rows for all outstanding remote waits on that account, including tasks whose local acknowledgement arrived. A saved remote task keeps its wait through reconnection. A completed or cancelled row settles it, and a lost or uncertain submission returns an error. An MCP folder or label request can return `pending` after its response deadline while the original task remains queued.
 
 Email export checks the task result and the output file before opening or attaching it. In a batch, each export keeps its own staging directory until its task settles. An uncertain export or transfer keeps its temporary files for any work that can still resume.
 

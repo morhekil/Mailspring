@@ -112,6 +112,23 @@ class TaskQueue extends MailspringStore {
         });
       }
     );
+    this.listenTo(Actions.recheckRemoteTaskWaits, async (accountId: string) => {
+      const id = this._waitingForRemote
+        .filter(({ task }) => task.accountId === accountId)
+        .map(({ task }) => task.id);
+      if (!id.length) return;
+      // A task can commit its terminal row after the local ack and before the last delta.
+      try {
+        const finished = await DatabaseStore.findAll<Task>(Task, {
+          accountId,
+          id,
+          status: terminalStatuses,
+        });
+        this._resolveRemoteWaits(finished);
+      } catch (error) {
+        AppEnv.reportError(error);
+      }
+    });
   }
 
   _onQueueChangedDebounced = _.throttle((tasks: Task[]) => {
@@ -128,17 +145,21 @@ class TaskQueue extends MailspringStore {
       return true;
     });
 
+    this._resolveRemoteWaits(this._completed);
+    this.trigger();
+  }, 150);
+
+  _resolveRemoteWaits(finished: Task[]) {
     this._waitingForRemote = this._waitingForRemote.filter(({ task, resolve }) => {
-      const match = this._completed.find((t) => task.id === t.id && task.accountId === t.accountId);
+      const match = finished.find((t) => task.id === t.id && task.accountId === t.accountId);
       if (match) {
+        this._interruptedTasks.set(task, match);
         resolve(match);
         return false;
       }
       return true;
     });
-
-    this.trigger();
-  }, 150);
+  }
 
   queue() {
     return this._queue;

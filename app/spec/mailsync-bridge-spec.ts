@@ -225,6 +225,46 @@ describe('MailsyncBridge account clients', function () {
     expect(replacementSend).not.toHaveBeenCalled();
   });
 
+  it('reads a terminal row on exit after the engine already acknowledged the remote phase', async function () {
+    await bridge.ensureClients();
+    const client = bridge.clients()['acct-1'];
+    Object.defineProperty(client, 'spawned', { value: true });
+    const send = spyOn(client, 'sendMessage');
+    const task = new ChangeStarredTask({
+      accountId: 'acct-1',
+      threadIds: ['synthetic'],
+      starred: true,
+    });
+    let outcome: string;
+    TaskQueue.waitForPerformRemote(task).then(
+      (row) => (outcome = row.status),
+      (error) => (outcome = error.code)
+    );
+    bridge._onQueueTask(task);
+
+    const acknowledged = task.clone();
+    acknowledged.status = 'remote';
+    client.emit('deltas', [
+      JSON.stringify({
+        type: 'persist',
+        modelClass: 'Task',
+        modelJSONs: [acknowledged.toJSON()],
+      }),
+    ]);
+    const stored = task.clone();
+    stored.status = 'cancelled';
+    spyOn(DatabaseStore, 'findAll').andCallFake(async (_model, { accountId, id }) => {
+      expect(accountId).toBe(task.accountId);
+      expect(id).toContain(task.id);
+      return [stored];
+    });
+
+    client.emit('close', { code: null, error: null, signal: 'SIGTERM' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(outcome).toBe('cancelled');
+    expect(send.calls.length).toBe(1);
+  });
+
   describe('isResettingCache', function () {
     let endReset: (error?: Error) => void;
 
