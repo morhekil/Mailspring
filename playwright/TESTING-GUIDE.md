@@ -508,7 +508,7 @@ Each spec file covers a logical area of the app:
 |------|------|-------|
 | `app-launch.spec.ts` | Smoke test that app renders | Structural checks only — don't use as a pattern for new tests |
 | `compose.spec.ts` | Composer interactions: shortcuts, typing, formatting | afterEach cleans up composers with 1500ms wait |
-| `folder-management.spec.ts` | Sidebar folder CRUD via clicks and context menus | Uses `installMenuIntercept` for native menu bypass |
+| `folder-management.spec.ts` | Sidebar folder CRUD via clicks and context menus | Uses `installMenuIntercept` to select menu actions. Rename targets the seeded Travel folder under Folders. |
 | `keyboard-shortcuts.spec.ts` | Preferences panel, global shortcuts | |
 | `search.spec.ts` | Search: type query, verify filtering, clear | |
 | `thread-actions.spec.ts` | Per-thread keyboard actions → task creation | Uses task capture to verify task type and data |
