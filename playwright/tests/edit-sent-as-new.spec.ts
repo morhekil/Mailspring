@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
+import type { Menu } from 'electron';
 import { clickSidebarFolder, closeApp, launchApp, prepareTestConfigDir, threads } from '../helpers';
 
 test('Edit as New opens an independent draft that can be discarded or sent', async () => {
@@ -58,22 +59,24 @@ test('Edit as New opens an independent draft that can be discarded or sent', asy
     const more = mainWindow.locator('.message-actions-ellipsis');
     await more.click();
     expect(
-      await electronApp.evaluate(() =>
-        (globalThis as any).editAsNewMenu.items.map((item) => item.label)
-      )
+      await electronApp.evaluate(() => {
+        const menu: Menu = (globalThis as any).editAsNewMenu;
+        return menu.items.map((item) => item.label);
+      })
     ).not.toContain('Edit as New');
 
     await clickSidebarFolder(mainWindow, 'Sent');
     await threads(mainWindow).filter({ hasText: subject }).click();
     const openCopy = async () => {
       await mainWindow.getByRole('button', { name: 'More message actions' }).press('Enter');
-      const labels = await app.evaluate(() =>
-        (globalThis as any).editAsNewMenu.items.map((item) => item.label)
-      );
+      const labels = await app.evaluate(() => {
+        const menu: Menu = (globalThis as any).editAsNewMenu;
+        return menu.items.map((item) => item.label);
+      });
       expect(labels).toContain('Edit as New');
       await app.evaluate(({ BrowserWindow }) => {
-        const menu = (globalThis as any).editAsNewMenu;
-        const item = menu.items.find((entry) => entry.label === 'Edit as New');
+        const menu: Menu = (globalThis as any).editAsNewMenu;
+        const item = menu.items.find((entry) => entry.label === 'Edit as New')!;
         item.click({}, BrowserWindow.getAllWindows()[0], {});
       });
       const composer = () =>
@@ -118,9 +121,9 @@ test('Edit as New opens an independent draft that can be discarded or sent', asy
       const { Actions, DatabaseStore, Message } = app.$m;
       const { headerMessageId } = app.AppEnv.getLoadSettings().windowProps;
       app.AppEnv.config.set('core.sending.undoSend', 0);
-      let saved;
+      let saved: Record<string, unknown> | undefined;
       // Playwright suppresses sync. Replay the draft's save at the lookup before Send.
-      Actions.queueTask.listen((task) => {
+      Actions.queueTask.listen((task: any) => {
         if (task.headerMessageId !== headerMessageId) return;
         if (task.constructor.name === 'SyncbackDraftTask') saved = task.draft.toJSON();
         if (task.constructor.name === 'SendDraftTask') {
@@ -129,7 +132,10 @@ test('Edit as New opens an independent draft that can be discarded or sent', asy
         }
       });
       const findBy = DatabaseStore.findBy.bind(DatabaseStore);
-      DatabaseStore.findBy = (model, filter) => {
+      DatabaseStore.findBy = (
+        model: unknown,
+        filter: { draft?: boolean; headerMessageId?: string }
+      ) => {
         if (
           model === Message &&
           filter?.draft &&
