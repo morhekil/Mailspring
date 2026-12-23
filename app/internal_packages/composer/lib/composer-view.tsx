@@ -37,6 +37,13 @@ import type { MarkdownDocument } from '../../../../markdown-editor/parser.ts';
 const { hasBlockquote, hasNonTrailingBlockquote, hideQuotedTextByDefault } =
   ComposerSupport.BaseBlockPlugins;
 
+function quoteState(draft: MessageWithEditorState, markdownSource: string | null) {
+  return {
+    quotedTextPresent: markdownSource === null && hasBlockquote(draft.bodyEditorState),
+    quotedTextHidden: markdownSource === null && hideQuotedTextByDefault(draft),
+  };
+}
+
 function canStartMarkdown(draft: MessageWithEditorState) {
   if (draft.plaintext) return draft.body.length === 0;
 
@@ -55,6 +62,7 @@ interface ComposerViewProps {
   draft: MessageWithEditorState;
   session: DraftEditingSession;
   className?: string;
+  mode?: 'inline';
 }
 interface ComposerViewState {
   quotedTextHidden: boolean;
@@ -104,9 +112,7 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
     this.state = {
       isDropping: false,
       attachingThreadCount: 0,
-      quotedTextPresent:
-        props.session.markdownSource === null && hasBlockquote(draft.bodyEditorState),
-      quotedTextHidden: props.session.markdownSource === null && hideQuotedTextByDefault(draft),
+      ...quoteState(draft, props.session.markdownSource),
       ...this._sendStateFromStore(),
     };
   }
@@ -126,7 +132,8 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
     // Note: the way this is implemented, `date` updates each time the draft is saved,
     // so this will autoselect the draft if it has been edited or created in the last 3s.
     const isBrandNew = Date.now() - (date instanceof Date ? date.getTime() : Number(date)) < 3000;
-    if (isBrandNew) {
+    // The conversation reveals inline replies after their local save.
+    if (isBrandNew && !this._isInlineReply()) {
       const el = ReactDOM.findDOMNode(this) as HTMLElement;
       window.requestAnimationFrame(() => {
         el.scrollIntoView(false);
@@ -179,13 +186,17 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
     return preparingToSend || sending;
   }
 
+  _isInlineReply() {
+    return this.props.mode === 'inline' && !!this.props.draft.replyToHeaderMessageId;
+  }
+
   focus() {
     const editor = this.markdownEditor.current || this.editor.current;
     if (!this._mounted || !this.header.current || !editor) return;
 
-    // If something within us already has focus, don't change it. Never, ever
-    // want to pull the cursor out from under the user while typing
-    const node = ReactDOM.findDOMNode(this.focusContainer.current);
+    const node = ReactDOM.findDOMNode(this.focusContainer.current) as HTMLElement;
+    if (this._isInlineReply()) node.scrollIntoView({ block: 'start' });
+    // Keep the caret where it is if the user is already editing this draft.
     if (node.contains(document.activeElement)) {
       return;
     }
@@ -208,7 +219,9 @@ export default class ComposerView extends React.Component<ComposerViewProps, Com
     }
     this.focusAfterFormatChange = true;
     session.setMountedEditor(null);
-    session.setMarkdownSource(session.markdownSource === null ? '' : null, draft.body);
+    const source = session.markdownSource === null ? '' : null;
+    session.setMarkdownSource(source, draft.body);
+    this.setState(quoteState(draft, source));
   };
 
   _onChangeMarkdown = (markdown: MarkdownDocument) => {

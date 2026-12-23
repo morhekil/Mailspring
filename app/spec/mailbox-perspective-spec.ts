@@ -3,6 +3,8 @@ import {
   AccountStore,
   MailboxPerspective,
   TaskFactory,
+  FocusedPerspectiveStore,
+  Thread,
   Label,
   Message,
   Folder,
@@ -118,8 +120,18 @@ describe('MailboxPerspective', function mailboxPerspective() {
       });
     });
 
-    describe('receiveThreads', () => {
-      // TODO
+    it('moves the selected Sent copy into Inbox on drop', () => {
+      const sent = new Folder({ id: 's', accountId: 'a1', role: 'sent', path: 'Sent Items' });
+      const inbox = new Folder({ id: 'i', accountId: 'a1', role: 'inbox', path: 'INBOX' });
+      spyOn(FocusedPerspectiveStore, 'current').andReturn(MailboxPerspective.forCategories([sent]));
+      const row = Thread.forListItem(new Message({ id: 'm', accountId: 'a1', threadId: 't' }));
+      const tasks = MailboxPerspective.forCategories([inbox]).actionsForReceivingThreads(
+        [row],
+        'a1'
+      );
+      expect(Array.isArray(tasks) && tasks.length).toBe(1);
+      expect(tasks[0].sourceFolderIds).toEqual(['s']);
+      expect(tasks[0].messageIds).toEqual(['m']);
     });
   });
 

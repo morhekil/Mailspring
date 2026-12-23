@@ -235,6 +235,14 @@ class DraftFactory {
       : this.createDraftForReply(reply, format);
   }
 
+  private replyCategoryId(message: Message) {
+    const categories = Thread.forListItem(message).categories;
+    const current = FocusedPerspectiveStore.current()?.categories() || [];
+    const selected = categories.filter((category) => current.some((c) => c.id === category.id));
+    const candidates = selected.length ? selected : categories;
+    return candidates.length === 1 ? candidates[0].id : undefined;
+  }
+
   async createDraftForReply(
     {
       message,
@@ -264,6 +272,7 @@ class DraftFactory {
         threadId: thread.id,
         accountId: message.accountId,
         replyToHeaderMessageId: message.headerMessageId,
+        replyCategoryId: this.replyCategoryId(message),
         plaintext: !html,
         body: await this.quotedReplyBody(message, html),
       },

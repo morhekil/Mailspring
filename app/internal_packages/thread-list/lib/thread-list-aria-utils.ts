@@ -1,22 +1,24 @@
 import { Thread, FocusedPerspectiveStore, DateUtils, localized } from 'mailspring-exports';
+import { inboxMessageSenders } from './thread-list-participants';
 
 export function threadAriaLabel(thread: Thread): string {
   const parts: string[] = [];
 
   if (thread.unread) parts.push(localized('Unread'));
 
-  const participants = thread.participants || [];
+  const perspective = FocusedPerspectiveStore.current();
+  const senders = inboxMessageSenders(thread, perspective.isInbox());
+  const participants = senders ?? (thread.participants || []).filter((c) => !c.isMe());
   const names = participants
-    .filter((c) => !c.isMe())
     .slice(0, 3)
-    .map((c) => c.displayName({ compact: false }))
+    .map((c) => c.displayName({ compact: false, includeAccountLabel: !senders }))
     .join(', ');
   if (names) parts.push(names);
 
   const subj = (thread.subject || '').trim() || localized('No Subject');
   parts.push(subj);
 
-  const isSent = FocusedPerspectiveStore.current().isSent?.();
+  const isSent = perspective.isSent?.();
   const rawTs = isSent ? thread.lastMessageSentTimestamp : thread.lastMessageReceivedTimestamp;
   if (rawTs) parts.push(DateUtils.shortTimeString(rawTs));
 

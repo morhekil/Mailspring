@@ -78,6 +78,7 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
 
   _messageListEl: HTMLElement;
   _followingSelection = false;
+  private _replyToReveal?: string;
 
   constructor(props) {
     super(props);
@@ -91,7 +92,11 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
     this._unsubscribers = [];
     this._unsubscribers.push(MessageStore.listen(this._onChange));
     this._unsubscribers.push(
-      DraftStore.listen(({ headerMessageId, deliverySucceeded }) => {
+      DraftStore.listen(({ headerMessageId, deliverySucceeded, revealReply, threadId }) => {
+        if (revealReply && threadId === this.state.currentThread?.id) {
+          this._replyToReveal = revealReply;
+          this._revealReply();
+        }
         // The sent row replaces the pending reply once the conversation re-reads the database.
         if (deliverySucceeded) return;
         if (this.state.messages.some((m) => m.draft && m.headerMessageId === headerMessageId)) {
@@ -107,9 +112,24 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
   }
 
   componentDidUpdate(_props, previous: MessageListState) {
-    if (previous.selectedMessageId !== this.state.selectedMessageId || previous.loading) {
+    const selectionChanged = previous.selectedMessageId !== this.state.selectedMessageId;
+    if (selectionChanged || previous.currentThread?.id !== this.state.currentThread?.id) {
+      this._replyToReveal = undefined;
+    }
+    if (selectionChanged || previous.loading) {
       this._revealSelection();
     }
+    this._revealReply();
+  }
+
+  _revealReply() {
+    if (!this._replyToReveal || this.state.loading) return;
+    const container = this._getMessageContainer(this._replyToReveal);
+    if (!container || container.props.collapsed || !container.props.message.draft) return;
+
+    this._replyToReveal = undefined;
+    this._stopFollowingSelection();
+    container.focus();
   }
 
   _revealSelection() {
@@ -179,7 +199,7 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
   }
 
   _getMessageContainer(headerMessageId: string) {
-    return this.refs[`message-container-${headerMessageId}`];
+    return this.refs[`message-container-${headerMessageId}`] as MessageItemContainer | undefined;
   }
 
   _onForward = () => {

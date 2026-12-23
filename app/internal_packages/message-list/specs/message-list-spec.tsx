@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import ReactTestUtils from 'react-dom/test-utils';
 
 import {
+  ComponentRegistry,
   Thread,
   Contact,
   DraftStore,
@@ -11,6 +12,7 @@ import {
   MailspringTestUtils,
 } from 'mailspring-exports';
 
+import DraftFactory from '../../../src/flux/stores/draft-factory';
 import MessageParticipants from '../lib/message-participants';
 import MessageItemContainer from '../lib/message-item-container';
 import MessageList from '../lib/message-list';
@@ -161,8 +163,12 @@ describe('MessageList', function () {
     MessageStore._setStoreDefaults();
     spyOn(MessageStore, 'itemsLoading').andCallFake(() => false);
 
-    this.messageList = ReactTestUtils.renderIntoDocument(<MessageList />);
-    this.messageList_node = ReactDOM.findDOMNode(this.messageList);
+    this.container = document.createElement('div');
+    this.messageList = ReactDOM.render(<MessageList />, this.container);
+  });
+
+  afterEach(function () {
+    ReactDOM.unmountComponentAtNode(this.container);
   });
 
   it('renders into the document', function () {
@@ -176,6 +182,58 @@ describe('MessageList', function () {
     );
 
     expect(items.length).toBe(0);
+  });
+
+  it('focuses the requested reply when its saved draft appears', async function () {
+    const focus = jasmine.createSpy('focus composer');
+    class StubReplyComposer extends React.Component<{ headerMessageId: string }> {
+      static displayName = 'StubReplyComposer';
+      focus = () => focus(this.props.headerMessageId);
+      render() {
+        return null;
+      }
+    }
+
+    ComponentRegistry.register(StubReplyComposer, { role: 'Composer' });
+    try {
+      const original = new Message({ ...m1, headerMessageId: 'original@example.test' });
+      const draft = new Message({
+        ...draftMessages[0],
+        replyToHeaderMessageId: original.headerMessageId,
+      });
+      const syncedDraft = new Message({
+        ...draft,
+        id: 'synced',
+        headerMessageId: 'synced@example.test',
+      });
+      spyOn(DraftFactory, 'createOrUpdateDraftForReply').andReturn(Promise.resolve(draft));
+      spyOn(DraftStore, '_finalizeAndPersistNewMessage').andReturn(
+        Promise.resolve({ headerMessageId: draft.headerMessageId, draft })
+      );
+      MessageStore._thread = testThread;
+      MessageStore._items = [original];
+      MessageStore._expandItemsToDefault();
+      MessageStore.trigger();
+
+      await DraftStore._onComposeReply({
+        thread: testThread,
+        message: original,
+        type: 'reply',
+        behavior: 'prefer-existing',
+      });
+      MessageStore._items = [original, syncedDraft];
+      MessageStore._expandItemsToDefault();
+      MessageStore.trigger();
+      expect(focus).not.toHaveBeenCalled();
+
+      MessageStore._items = [original, syncedDraft, draft];
+      MessageStore._expandItemsToDefault();
+      MessageStore.trigger();
+      expect(focus).toHaveBeenCalledWith(draft.headerMessageId);
+      expect(focus.callCount).toBe(1);
+    } finally {
+      ComponentRegistry.unregister(StubReplyComposer);
+    }
   });
 
   it('shows a sending reply newest until it becomes a sent message and returns failed drafts', function () {

@@ -314,7 +314,11 @@ class DraftStore extends MailspringStore {
       // Creates the draft's session before its first await.
       const finalized = this._finalizeAndPersistNewMessage(draft, { popout });
       release();
-      return finalized;
+      const saved = await finalized;
+      if (!popout) {
+        this.trigger({ revealReply: saved.headerMessageId, threadId: draft.threadId });
+      }
+      return saved;
     })();
     this._pendingReplies.set(key, operation);
     // Also covers a failure before the first await, when `operation` wasn't assigned yet.

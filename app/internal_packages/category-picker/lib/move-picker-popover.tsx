@@ -138,13 +138,14 @@ export default class MovePickerPopover extends Component<
         ) {
           return [];
         }
-        const accountName = moveDestinationAccount(cat.accountId);
+        const destination = AccountStore.accountForId(cat.accountId);
+        const accountName = isLocal ? undefined : destination?.label || destination?.emailAddress;
         const displayName = moveDestinationPath(cat);
         const searchText = [
           cat.displayName,
           displayName,
-          accountName,
-          AccountStore.accountForId(cat.accountId)?.name,
+          moveDestinationAccount(cat.accountId),
+          destination?.name,
         ].join(' ');
         if (!terms.every((term) => term.test(searchText))) return [];
         return [{ id: cat.id, category: cat, displayName, accountName }];
@@ -326,7 +327,14 @@ export default class MovePickerPopover extends Component<
         {icon}
         <div className="category-display-name">
           <BoldedSearchResult value={item.displayName} query={this.state.searchValue || ''} />
-          {item.accountName && <span className="move-destination-account">{item.accountName}</span>}
+          {item.accountName && (
+            <span
+              className="move-destination-account"
+              title={moveDestinationAccount(item.category.accountId)}
+            >
+              {item.accountName}
+            </span>
+          )}
         </div>
       </div>
     );

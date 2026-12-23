@@ -177,6 +177,8 @@ export class Message extends ModelWithMetadata {
       queryable: true,
     }),
 
+    replyCategoryId: Attributes.String({ modelKey: 'replyCategoryId' }),
+
     replyToHeaderMessageId: Attributes.String({
       jsonKey: 'rthMsgId',
       modelKey: 'replyToHeaderMessageId',
@@ -220,6 +222,7 @@ export class Message extends ModelWithMetadata {
   public unread: boolean;
   public pristine: boolean;
   public draft: boolean;
+  public replyCategoryId?: string;
   public replyToHeaderMessageId: string;
   public forwardedHeaderMessageId: string;
   /**

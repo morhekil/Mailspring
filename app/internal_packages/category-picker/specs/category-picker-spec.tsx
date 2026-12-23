@@ -180,7 +180,8 @@ describe('MovePickerPopover', function () {
     );
     const view = ReactDOM.findDOMNode(picker) as Element;
     expect(view.textContent).toContain('Work Mail');
-    expect(view.textContent).toContain('Personal Mail');
+    expect(view.textContent).not.toContain('Personal Mail');
+    expect(view.querySelector('.move-destination-account').textContent).toBe('Work Mail');
     const input = view.querySelector('input');
     ReactTestUtils.Simulate.change(input, { target: { value: 'Work Clients 2026' } } as any);
     expect(view.textContent).toContain('Clients/Travel/2026');
@@ -242,10 +243,7 @@ describe('MovePickerPopover', function () {
         await picker._onMoveToCategory({ category: folder });
 
         const reopened = open();
-        expect(recentNames(reopened).slice(0, 2)).toEqual([
-          `Clients/Travel/2026${TEST_ACCOUNT_ID}@example.test`,
-          `ArCHIVe${TEST_ACCOUNT_ID}@example.test`,
-        ]);
+        expect(recentNames(reopened).slice(0, 2)).toEqual(['Clients/Travel/2026', 'ArCHIVe']);
         expect(
           recentNames(reopened).filter((row) => row.includes('Clients/Travel/2026')).length
         ).toBe(2);
@@ -257,9 +255,7 @@ describe('MovePickerPopover', function () {
         );
         this.inboxCategory = folder;
         expect(recentNames(open())[0]).toContain('ArCHIVe');
-        expect(recentNames(open()).join(' ')).not.toContain(
-          `Clients/Travel/2026${TEST_ACCOUNT_ID}@example.test`
-        );
+        expect(recentNames(open())).not.toContain('Clients/Travel/2026');
       });
     });
 
@@ -279,7 +275,7 @@ describe('MovePickerPopover', function () {
         const move = spyOn(accountMove, 'moveBetweenAccounts').andReturn(transferred);
         spyOn(accountMove, 'reportMoveFailure');
         const pending = picker._onMoveToCategory({ category: foreign });
-        expect(recentNames(open())[0]).toBe(`Clients/Travel/2026${TEST_ACCOUNT_ID}@example.test`);
+        expect(recentNames(open())[0]).toBe('Clients/Travel/2026');
         completeTransfer();
         await pending;
         expect(recentNames(open())[0]).toBe('Clients/Travel/2026foreign@example.test');
@@ -293,7 +289,7 @@ describe('MovePickerPopover', function () {
         expect(accountMove.reportMoveFailure).toHaveBeenCalled();
 
         (CategoryStore.getTrashCategory as jasmine.Spy).andReturn(null);
-        expect(recentNames(open())[0]).toBe(`Clients/Travel/2026${TEST_ACCOUNT_ID}@example.test`);
+        expect(recentNames(open())[0]).toBe('Clients/Travel/2026');
         expect(recentNames(open()).join(' ')).not.toContain('foreign@example.test');
       });
     });

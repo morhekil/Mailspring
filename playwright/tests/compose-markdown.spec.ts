@@ -63,6 +63,25 @@ test('a fresh composer switches format and keeps the exact source', async () => 
   }
 });
 
+test('switching an untouched Markdown reply to rich text collapses the original', async () => {
+  const { electronApp, mainWindow, configDir } = await launchApp(profile(() => {}));
+  try {
+    await openThread(mainWindow, 0);
+    await mainWindow.keyboard.press('r');
+    await expect(markdownEditor(mainWindow)).toBeVisible();
+    await mainWindow.getByRole('button', { name: 'Use Rich Text' }).click();
+
+    const body = mainWindow.locator('.composer-body-wrap');
+    const quote = body.locator('blockquote');
+    await expect(quote).toContainText('synthetic message');
+    await expect(quote).toBeHidden();
+    await body.locator('.quoted-text-control .dots').click();
+    await expect(quote).toBeVisible();
+  } finally {
+    await closeApp(electronApp, configDir);
+  }
+});
+
 test('the Markdown default applies to new mail and replies, with Option for plain text', async () => {
   const { electronApp, mainWindow, configDir } = await launchApp();
   try {

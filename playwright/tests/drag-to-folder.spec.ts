@@ -87,3 +87,16 @@ test('undo toast appears after drag-to-folder', async () => {
   const toast = mainWindow.locator('.undo-redo-toast');
   await expect(toast).toBeVisible({ timeout: 3_000 });
 });
+
+test('dragging selected Sent messages to Inbox moves both messages', async () => {
+  await clickSidebarFolder(mainWindow, 'Sent');
+  const rows = threads(mainWindow);
+  const first = rows.filter({ hasText: 'thread-000007' });
+  await first.click();
+  await rows.filter({ hasText: 'thread-000008' }).click({ modifiers: ['ControlOrMeta'] });
+  await clearCapturedTasks(electronApp);
+  await first.dragTo(mainWindow.locator('.account-sidebar .item .name:has-text("Inbox")').first());
+  const task = await waitForCapturedTask(mainWindow, t => t.__cls === 'ChangeFolderTask');
+  expect(task?.folder.role).toBe('inbox');
+  expect(task.messageIds.sort()).toEqual(['message-000007', 'message-000008']);
+});

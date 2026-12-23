@@ -1,14 +1,20 @@
 import React from 'react';
-import { Utils, Contact } from 'mailspring-exports';
+import { Utils, Contact, Thread } from 'mailspring-exports';
 import { AccountColorBar } from 'mailspring-component-kit';
 import { ThreadWithMessagesMetadata } from './types';
 
-function getTokensFromMessages(thread: ThreadWithMessagesMetadata) {
+export const ThreadListInboxContext = React.createContext(false);
+
+export function inboxMessageSenders(thread: Thread, isInbox: boolean) {
+  return isInbox ? thread.listMessage?.from : undefined;
+}
+
+function getTokensFromMessages(thread: ThreadWithMessagesMetadata, isInbox: boolean) {
   const messages = thread.__messages;
   const tokens = [];
 
   let field = 'from';
-  if (messages.every((message) => message.isFromMe())) {
+  if (!inboxMessageSenders(thread, isInbox) && messages.every((message) => message.isFromMe())) {
     field = 'to';
   }
 
@@ -47,10 +53,10 @@ function getTokensFromParticipants(thread: ThreadWithMessagesMetadata) {
   return contacts.map((contact) => ({ contact, unread: false }));
 }
 
-export function getTokens(thread: ThreadWithMessagesMetadata) {
+export function getTokens(thread: ThreadWithMessagesMetadata, isInbox = false) {
   let list;
   if (thread.__messages instanceof Array) {
-    list = getTokensFromMessages(thread);
+    list = getTokensFromMessages(thread, isInbox);
   } else {
     list = getTokensFromParticipants(thread);
   }
@@ -151,12 +157,15 @@ function renderSpans(
 }
 
 const ThreadListParticipants: React.FC<{ thread: ThreadWithMessagesMetadata }> = React.memo(
-  ({ thread }) => (
-    <div className="participants" dir="auto">
-      <AccountColorBar accountId={thread.accountId} />
-      {renderSpans(thread, getTokens(thread))}
-    </div>
-  ),
+  ({ thread }) => {
+    const isInbox = React.useContext(ThreadListInboxContext);
+    return (
+      <div className="participants" dir="auto">
+        <AccountColorBar accountId={thread.accountId} />
+        {renderSpans(thread, getTokens(thread, isInbox))}
+      </div>
+    );
+  },
   (prev, next) => prev.thread === next.thread
 );
 ThreadListParticipants.displayName = 'ThreadListParticipants';

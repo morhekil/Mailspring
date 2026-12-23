@@ -1,5 +1,11 @@
 /* eslint global-require: 0 */
 import { AccountStore } from '../stores/account-store';
+import DatabaseStore from '../stores/database-store';
+import CategoryStore from '../stores/category-store';
+import { Folder } from '../models/folder';
+import { Label } from '../models/label';
+import { ChangeFolderTask } from './change-folder-task';
+import { ChangeLabelsTask } from './change-labels-task';
 import { Task } from './task';
 import * as Actions from '../actions';
 import * as Attributes from '../attributes';
@@ -182,6 +188,34 @@ export class SendDraftTask extends Task {
       if (ext.onSendSuccess) {
         ext.onSendSuccess(this.draft);
       }
+    }
+    if (this.draft.replyCategoryId && AppEnv.config.get('core.composing.fileReplies')) {
+      return this.fileReply().catch((error) => AppEnv.reportError(error));
+    }
+  }
+
+  private async fileReply() {
+    const { accountId, headerMessageId, replyCategoryId } = this.draft;
+    const destination = CategoryStore.byId(accountId, replyCategoryId);
+    if (!destination || ['sent', 'drafts', 'trash', 'spam', 'all'].includes(destination.role))
+      return;
+
+    const messages = await DatabaseStore.findAll<Message>(Message, {
+      accountId,
+      headerMessageId,
+      draft: false,
+    });
+    if (messages.length !== 1) return;
+    if (destination instanceof Label) {
+      Actions.queueTask(
+        new ChangeLabelsTask({ messages, labelsToAdd: [destination], labelsToRemove: [] })
+      );
+    } else if (destination instanceof Folder) {
+      const sent = messages[0].categories().find((c) => c.role === 'sent');
+      if (!sent || messages[0].folderIds().includes(destination.id)) return;
+      Actions.queueTask(
+        new ChangeFolderTask({ messages, folder: destination, sourceFolderIds: [sent.id] })
+      );
     }
   }
 

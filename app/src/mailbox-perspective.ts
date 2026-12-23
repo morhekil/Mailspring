@@ -508,7 +508,7 @@ class CategoryMailboxPerspective extends MailboxPerspective {
 
     // This assumes that the we don't have more than one category per
     // accountId attached to this perspective
-    if (Category.LockedRoles.includes(current.categoriesSharedRole())) {
+    if (current.categoriesSharedRole() === 'drafts') {
       return [];
     }
 

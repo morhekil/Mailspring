@@ -30,14 +30,16 @@ import {
 } from 'mailspring-exports';
 
 import * as ThreadListColumns from './thread-list-columns';
+import { ThreadListInboxContext } from './thread-list-participants';
 import ThreadListScrollTooltip from './thread-list-scroll-tooltip';
 import ThreadListStore from './thread-list-store';
 import ThreadListContextMenu from './thread-list-context-menu';
 import { threadAriaLabel } from './thread-list-aria-utils';
+import RedirectMessageDialog from '../../message-list/lib/redirect-message-dialog';
 
 class ThreadList extends React.Component<
   Record<string, unknown>,
-  { style: string; syncing: boolean }
+  { style: string; syncing: boolean; isInbox: boolean; redirectMessage?: Message }
 > {
   static displayName = 'ThreadList';
 
@@ -51,12 +53,14 @@ class ThreadList extends React.Component<
   };
 
   unsub?: () => void;
+  unsubPerspective?: () => void;
 
   constructor(props) {
     super(props);
     this.state = {
       style: 'unknown',
       syncing: false,
+      isInbox: FocusedPerspectiveStore.current().isInbox(),
     };
   }
 
@@ -66,20 +70,21 @@ class ThreadList extends React.Component<
         syncing: FocusedPerspectiveStore.current().hasSyncingCategories(),
       })
     );
+    this.unsubPerspective = FocusedPerspectiveStore.listen(() =>
+      this.setState({ isInbox: FocusedPerspectiveStore.current().isInbox() })
+    );
     window.addEventListener('resize', this._onResize, true);
     ReactDOM.findDOMNode(this).addEventListener('contextmenu', this._onShowContextMenu);
     this._onResize();
   }
 
-  shouldComponentUpdate(
-    nextProps: Record<string, unknown>,
-    nextState: { style: string; syncing: boolean }
-  ) {
+  shouldComponentUpdate(nextProps: Record<string, unknown>, nextState: typeof this.state) {
     return !Utils.isEqualReact(this.props, nextProps) || !Utils.isEqualReact(this.state, nextState);
   }
 
   componentWillUnmount() {
     this.unsub();
+    this.unsubPerspective();
     window.removeEventListener('resize', this._onResize, true);
     ReactDOM.findDOMNode(this).removeEventListener('contextmenu', this._onShowContextMenu);
   }
@@ -104,7 +109,7 @@ class ThreadList extends React.Component<
       itemHeight = DOMUtils.getWorkspaceCssNumberProperty('thread-list-item-height-narrow', 85);
     }
 
-    return (
+    const list = (
       <FluxContainer
         stores={[ThreadListStore]}
         getStateFromStores={() => {
@@ -138,6 +143,17 @@ class ThreadList extends React.Component<
           />
         </FocusContainer>
       </FluxContainer>
+    );
+    return (
+      <ThreadListInboxContext.Provider value={this.state.isInbox}>
+        {list}
+        {this.state.redirectMessage && (
+          <RedirectMessageDialog
+            message={this.state.redirectMessage}
+            onClose={() => this.setState({ redirectMessage: undefined })}
+          />
+        )}
+      </ThreadListInboxContext.Provider>
     );
   }
 
@@ -260,6 +276,7 @@ class ThreadList extends React.Component<
       threads,
       accountIds: [...new Set(items.map((t) => t.accountId))],
       perspective: FocusedPerspectiveStore.current(),
+      onRedirect: (redirectMessage) => this.setState({ redirectMessage }),
     }).displayMenu();
   };
 
