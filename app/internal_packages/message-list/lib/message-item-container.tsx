@@ -61,7 +61,7 @@ export default class MessageItemContainer extends React.Component<
   }
 
   focus = () => {
-    this._messageComponent['focus'] && this._messageComponent['focus']();
+    this._messageComponent?.['focus']?.();
   };
 
   _classNames() {
