@@ -17,6 +17,7 @@ import {
 } from 'mailspring-exports';
 
 import { Categories } from 'mailspring-observables';
+import * as accountMove from '../../../src/services/move-between-accounts';
 
 describe('MovePickerPopover', function () {
   beforeEach(() => (CategoryStore._categoryCache = {}));
@@ -174,15 +175,8 @@ describe('MovePickerPopover', function () {
       new Folder({ role: 'trash', path: 'Trash' })
     );
     const thread = new Thread({ id: 't1', accountId: TEST_ACCOUNT_ID });
-    let picker: MovePickerPopover;
-    ReactTestUtils.renderIntoDocument(
-      <MovePickerPopover
-        threads={[thread]}
-        account={this.account}
-        ref={(component) => {
-          picker = component;
-        }}
-      />
+    const picker = ReactTestUtils.renderIntoDocument(
+      React.createElement(MovePickerPopover, { threads: [thread], account: this.account })
     );
     const view = ReactDOM.findDOMNode(picker) as Element;
     expect(view.textContent).toContain('Work Mail');
@@ -192,6 +186,117 @@ describe('MovePickerPopover', function () {
     expect(view.textContent).toContain('Clients/Travel/2026');
     expect(view.textContent).toContain('Work Mail');
     expect(view.textContent).not.toContain('Personal Mail');
+  });
+
+  describe('recent move destinations', function () {
+    let open;
+    let folder;
+    let foreign;
+    let trash;
+    let spam;
+    let recentNames;
+    let finish;
+
+    beforeEach(function () {
+      setupFor.call(this);
+      const path = 'Clients/Travel/2026';
+      folder = new Folder({ id: 'local-2026', path, accountId: TEST_ACCOUNT_ID });
+      foreign = new Label({ id: 'foreign-2026', path, accountId: 'foreign' });
+      trash = new Folder({ id: 'trash', role: 'trash', path: 'Bin', accountId: TEST_ACCOUNT_ID });
+      spam = new Folder({ id: 'spam', role: 'spam', path: 'Spam', accountId: TEST_ACCOUNT_ID });
+      spyOn(AccountStore, 'accountForId').andCallFake((id) => ({
+        emailAddress: `${id}@example.test`,
+      }));
+      spyOn(CategoryStore, 'getTrashCategory').andReturn(trash);
+      const thread = new Thread({ id: 't1', accountId: TEST_ACCOUNT_ID, labels: [] });
+      open = (categories = [this.archiveCategory, folder, foreign, trash, spam]) => {
+        const observable = MailspringTestUtils.mockObservable(categories, {});
+        (observable as any).sort = () => observable;
+        (Categories.forAccount as any).andReturn(observable);
+        return ReactTestUtils.renderIntoDocument(
+          React.createElement(MovePickerPopover, { threads: [thread], account: this.account })
+        );
+      };
+      recentNames = (picker: MovePickerPopover) => {
+        const view = ReactDOM.findDOMNode(picker) as Element;
+        const options = [...view.querySelectorAll('[role="option"]')];
+        return options.map((option) => option.textContent);
+      };
+      spyOn(TaskQueue, 'queueAndWaitForLocal').andCallFake(async (task) => ({
+        ...task,
+        status: 'remote',
+      }));
+      spyOn(TaskQueue, 'waitForPerformRemote').andCallFake(() => finish);
+    });
+
+    afterEach(() => localStorage.removeItem('recent-move-destinations'));
+
+    it('promotes confirmed moves once each and skips missing, ineligible and special folders', function () {
+      waitsForPromise(async () => {
+        finish = Promise.resolve({ status: 'complete' });
+        const picker = open();
+        await picker._onMoveToCategory({ category: folder });
+        await picker._onMoveToCategory({ category: this.archiveCategory });
+        await picker._onMoveToCategory({ category: trash });
+        await picker._onMoveToCategory({ category: spam });
+        await picker._onMoveToCategory({ category: folder });
+
+        const reopened = open();
+        expect(recentNames(reopened).slice(0, 2)).toEqual([
+          `Clients/Travel/2026${TEST_ACCOUNT_ID}@example.test`,
+          `ArCHIVe${TEST_ACCOUNT_ID}@example.test`,
+        ]);
+        expect(
+          recentNames(reopened).filter((row) => row.includes('Clients/Travel/2026')).length
+        ).toBe(2);
+        expect(recentNames(reopened).join(' ')).toContain('Bin');
+        expect(recentNames(reopened).join(' ')).toContain('Spam');
+
+        expect(recentNames(open([this.archiveCategory, foreign, spam, trash]))[0]).toContain(
+          'ArCHIVe'
+        );
+        this.inboxCategory = folder;
+        expect(recentNames(open())[0]).toContain('ArCHIVe');
+        expect(recentNames(open()).join(' ')).not.toContain(
+          `Clients/Travel/2026${TEST_ACCOUNT_ID}@example.test`
+        );
+      });
+    });
+
+    it('ranks a cross-account move after it finishes and ignores failed moves', function () {
+      waitsForPromise(async () => {
+        finish = Promise.resolve({ status: 'complete' });
+        const picker = open();
+        await picker._onMoveToCategory({ category: folder });
+
+        finish = Promise.resolve({ status: 'complete', error: { message: 'Move failed' } });
+        await picker._onMoveToCategory({ category: this.archiveCategory });
+        finish = Promise.resolve({ status: 'cancelled' });
+        await picker._onMoveToCategory({ category: this.archiveCategory });
+
+        let completeTransfer;
+        const transferred = new Promise<void>((resolve) => (completeTransfer = resolve));
+        const move = spyOn(accountMove, 'moveBetweenAccounts').andReturn(transferred);
+        spyOn(accountMove, 'reportMoveFailure');
+        const pending = picker._onMoveToCategory({ category: foreign });
+        expect(recentNames(open())[0]).toBe(`Clients/Travel/2026${TEST_ACCOUNT_ID}@example.test`);
+        completeTransfer();
+        await pending;
+        expect(recentNames(open())[0]).toBe('Clients/Travel/2026foreign@example.test');
+
+        move.andReturn(Promise.reject(new Error('Import failed')));
+        const failed = new Folder({ id: 'other-foreign', path: 'Other', accountId: 'foreign' });
+        await picker._onMoveToCategory({ category: failed });
+        expect(recentNames(open([failed, foreign]))[0]).toBe(
+          'Clients/Travel/2026foreign@example.test'
+        );
+        expect(accountMove.reportMoveFailure).toHaveBeenCalled();
+
+        (CategoryStore.getTrashCategory as jasmine.Spy).andReturn(null);
+        expect(recentNames(open())[0]).toBe(`Clients/Travel/2026${TEST_ACCOUNT_ID}@example.test`);
+        expect(recentNames(open()).join(' ')).not.toContain('foreign@example.test');
+      });
+    });
   });
 
   describe("'create new' item", function () {

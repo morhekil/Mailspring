@@ -4,6 +4,7 @@ import {
   Utils,
   localized,
   Actions,
+  Task,
   TaskQueue,
   Thread,
   Account,
@@ -26,6 +27,35 @@ import {
   moveDestinationPath,
   reportMoveFailure,
 } from '../../../src/services/move-between-accounts';
+
+const RECENT_DESTINATIONS_KEY = 'recent-move-destinations';
+const RECENT_DESTINATIONS_LIMIT = 5;
+
+const destinationKey = (category: Category) => JSON.stringify([category.accountId, category.id]);
+const canBeRecent = (category: Category) => !['trash', 'spam'].includes(category.role);
+
+function recentDestinationKeys(): string[] {
+  try {
+    const keys = JSON.parse(localStorage.getItem(RECENT_DESTINATIONS_KEY));
+    return Array.isArray(keys) ? keys.filter((key) => typeof key === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberDestination(category: Category) {
+  if (!canBeRecent(category)) return;
+  const key = destinationKey(category);
+  const keys = [key, ...recentDestinationKeys().filter((recent) => recent !== key)];
+  try {
+    localStorage.setItem(
+      RECENT_DESTINATIONS_KEY,
+      JSON.stringify(keys.slice(0, RECENT_DESTINATIONS_LIMIT))
+    );
+  } catch (error) {
+    AppEnv.reportError(error);
+  }
+}
 
 interface MovePickerPopoverProps {
   threads: Thread[];
@@ -96,7 +126,7 @@ export default class MovePickerPopover extends Component<
     }
 
     const terms = searchValue.trim().split(/\s+/).filter(Boolean).map(Utils.wordSearchRegExp);
-    const categoryData = this._standardFolders
+    let categoryData: CategoryData[] = this._standardFolders
       .concat([{ divider: true, id: 'category-divider' }])
       .concat(this._userCategories)
       .flatMap((cat) => {
@@ -119,6 +149,26 @@ export default class MovePickerPopover extends Component<
         if (!terms.every((term) => term.test(searchText))) return [];
         return [{ id: cat.id, category: cat, displayName, accountName }];
       });
+
+    if (!searchValue) {
+      const eligible = new Map(
+        categoryData
+          .filter(({ category }) => category && canBeRecent(category))
+          .map((item) => [destinationKey(item.category), item])
+      );
+      const recent = [...new Set(recentDestinationKeys())]
+        .map((key) => eligible.get(key))
+        .filter(Boolean);
+      if (recent.length) {
+        const remaining = categoryData.filter((item) => !recent.includes(item));
+        if (remaining[0]?.divider) remaining.shift();
+        if (remaining[remaining.length - 1]?.divider) remaining.pop();
+        categoryData = recent;
+        if (remaining.length) {
+          categoryData.push({ id: 'recent-divider', divider: true }, ...remaining);
+        }
+      }
+    }
 
     if (searchValue.length > 0 && account) {
       const newItemData = {
@@ -176,37 +226,51 @@ export default class MovePickerPopover extends Component<
     Actions.queueTask(syncbackTask);
   };
 
-  _onMoveToCategory = ({ category }: CategoryData) => {
+  _onMoveToCategory = async ({ category }: CategoryData) => {
     const { threads, account } = this.props;
     const sourceCategories = FocusedPerspectiveStore.current().categories() || [];
     if (category.accountId !== account?.id) {
-      return moveBetweenAccounts(threads, category, sourceCategories).catch(reportMoveFailure);
+      try {
+        await moveBetweenAccounts(threads, category, sourceCategories);
+        rememberDestination(category);
+      } catch (error) {
+        reportMoveFailure(error);
+      }
+      return;
     }
 
+    let task: ChangeFolderTask | ChangeLabelsTask;
     if (category instanceof Folder) {
       // Move only the copies shown in the current folder, as remove / swipe / drag do
       // (see CategoryMailboxPerspective.tasksForRemovingItems).
       const currentCat = sourceCategories.find((c) => c.accountId === account.id);
-      Actions.queueTask(
-        new ChangeFolderTask({
-          source: 'Category Picker: New Category',
-          threads: threads,
-          folder: category,
-          sourceFolderIds: currentCat instanceof Folder ? [currentCat.id] : [],
-        })
-      );
+      task = new ChangeFolderTask({
+        source: 'Category Picker: New Category',
+        threads: threads,
+        folder: category,
+        sourceFolderIds: currentCat instanceof Folder ? [currentCat.id] : [],
+      });
     } else {
       const all = [];
       threads.forEach(({ labels }) => all.push(...labels));
 
-      Actions.queueTask(
-        new ChangeLabelsTask({
-          source: 'Category Picker: New Category',
-          labelsToRemove: all,
-          labelsToAdd: [category],
-          threads: threads,
-        })
-      );
+      task = new ChangeLabelsTask({
+        source: 'Category Picker: New Category',
+        labelsToRemove: all,
+        labelsToAdd: [category],
+        threads: threads,
+      });
+    }
+
+    try {
+      const local = await TaskQueue.queueAndWaitForLocal(task);
+      const finished =
+        local.status === Task.Status.Remote ? await TaskQueue.waitForPerformRemote(task) : local;
+      if (finished.status === Task.Status.Complete && !finished.error) {
+        rememberDestination(category);
+      }
+    } catch (error) {
+      reportMoveFailure(error);
     }
   };
 
