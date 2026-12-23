@@ -103,8 +103,7 @@ export default class MovePickerPopover extends Component<
         if (cat.divider) return terms.length ? [] : [cat];
         const isLocal = account?.id === cat.accountId;
         if (
-          currentCategoryIds.includes(cat.id) ||
-          (isLocal && hidden.includes(cat.role)) ||
+          (isLocal && (currentCategoryIds.includes(cat.id) || hidden.includes(cat.role))) ||
           (!isLocal && !canMoveBetweenAccounts(sourceAccountIds, cat, currentCategories))
         ) {
           return [];

@@ -1,6 +1,6 @@
 # Cross-account message transfers
 
-Open **Move to** from the toolbar or press **V** with the Gmail keymap. Search by the account name, address, or any part of the folder or label path. Use the arrow keys and Enter to pick the destination. Each result shows its path and account. You can also drag the selected rows onto a folder or label under another account in the sidebar. Hover over the sidebar name to see the same path and account.
+Open **Move to** from the toolbar or press **V** with the Gmail keymap. Search by the account name, address, or any part of the folder or label path. Use the arrow keys and Enter to pick the destination. Each result shows its path and account. Selecting one account's message in All Inboxes still offers the other accounts' Inbox folders. You can also drag the selected rows onto a folder or label under another account in the sidebar. Hover over the sidebar name to see the same path and account.
 
 The source sync engine fetches the raw message to a private temporary directory. The destination engine appends the complete MIME message, fetches the resulting UID and compares every byte with the source. Only a receipt for the whole selection lets the app move the originals to the source account's Trash. A message in an individual row keeps its own ID throughout, even when other messages share its conversation.
 

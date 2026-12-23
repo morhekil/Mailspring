@@ -115,6 +115,42 @@ describe('MovePickerPopover', function () {
     });
   });
 
+  it("lists the other inbox when moving one account's message from All Inboxes", function () {
+    setupFor.call(this);
+    const otherInbox = new Folder({
+      id: 'foreign-inbox',
+      accountId: 'foreign',
+      role: 'inbox',
+      path: 'INBOX',
+    });
+    const observable = MailspringTestUtils.mockObservable([this.inboxCategory, otherInbox], {});
+    (observable as any).sort = () => observable;
+    (Categories.forAccount as any).andReturn(observable);
+    (FocusedPerspectiveStore.current as any).andReturn(
+      MailboxPerspective.forCategories([this.inboxCategory, otherInbox])
+    );
+    spyOn(AccountStore, 'accountForId').andCallFake((id) => ({
+      id,
+      emailAddress: `${id}@example.test`,
+    }));
+    spyOn(CategoryStore, 'getTrashCategory').andReturn(
+      new Folder({ role: 'trash', path: 'Trash' })
+    );
+    let picker: MovePickerPopover;
+    ReactTestUtils.renderIntoDocument(
+      <MovePickerPopover
+        ref={(component) => {
+          picker = component;
+        }}
+        threads={[new Thread({ id: 't1', accountId: TEST_ACCOUNT_ID })]}
+        account={this.account}
+      />
+    );
+    const ids = picker.state.categoryData.map((row) => row.category?.id);
+    expect(ids).toContain(otherInbox.id);
+    expect(ids).not.toContain(this.inboxCategory.id);
+  });
+
   it('finds nested destinations by account and path even when the folder names match', function () {
     setupFor.call(this);
     const foreign = new Label({
@@ -138,8 +174,15 @@ describe('MovePickerPopover', function () {
       new Folder({ role: 'trash', path: 'Trash' })
     );
     const thread = new Thread({ id: 't1', accountId: TEST_ACCOUNT_ID });
-    const picker = ReactTestUtils.renderIntoDocument(
-      <MovePickerPopover threads={[thread]} account={this.account} />
+    let picker: MovePickerPopover;
+    ReactTestUtils.renderIntoDocument(
+      <MovePickerPopover
+        threads={[thread]}
+        account={this.account}
+        ref={(component) => {
+          picker = component;
+        }}
+      />
     );
     const view = ReactDOM.findDOMNode(picker) as Element;
     expect(view.textContent).toContain('Work Mail');

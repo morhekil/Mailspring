@@ -45,9 +45,9 @@ describe('moving mail between accounts', () => {
     spyOn(AccountStore, 'accountForId').andCallFake((id) => ({ id }));
     spyOn(CategoryStore, 'getTrashCategory').andReturn(trash);
     spyOn(DatabaseStore, 'modelify').andReturn(Promise.resolve([message]));
-    spyOn(DatabaseStore, 'findAll').andThrow(
-      new Error('Do not expand the selected message to its thread')
-    );
+    spyOn(DatabaseStore, 'findAll').andCallFake(() => {
+      throw new Error('Do not expand the selected message to its thread');
+    });
     spyOn(TaskQueue, 'queueAndWaitForLocal').andCallFake(async (task) => {
       queued.push(task);
       if (task.constructor.name === 'GetMessageRFC2822Task') {

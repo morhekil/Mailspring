@@ -59,6 +59,9 @@ for (const entry of ['picker', 'sidebar'] as const) {
         const picker = mainWindow.locator('.category-picker-popover');
         const input = picker.getByRole('combobox');
         await expect(input).toBeFocused();
+        await expect(
+          picker.getByRole('option').filter({ hasText: /Inbox.*account2@example\.test/s })
+        ).toHaveCount(1);
         await input.fill('Travel reservations changes');
         await expect(picker.getByRole('option').filter({ hasText: nestedPath })).toHaveCount(2);
         await input.fill('account2 Travel reservations changes');
