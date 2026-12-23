@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
@@ -8,8 +8,12 @@ import { clickSidebarFolder, closeApp, launchApp, prepareTestConfigDir, threads 
 type TestAccount = { id: string };
 type CapturedTask = { status: string; toJSON(): object };
 
-test('Redirect confirms the selected envelope and sends the original content without a composer', async ({}, testInfo) => {
-  const configDir = prepareTestConfigDir({ accountCount: 2 });
+test('Redirect from a message row confirms and sends the original without a composer', async ({}, testInfo) => {
+  const configDir = prepareTestConfigDir({
+    accountCount: 2,
+    threadCount: 7,
+    groupByConversation: false,
+  });
   const id = 'message-000001';
   const subject = 'Test conversation thread-000001';
   const body =
@@ -111,11 +115,11 @@ test('Redirect confirms the selected envelope and sends the original content wit
     }, capturePath);
 
     await clickSidebarFolder(mainWindow, 'Inbox');
-    await threads(mainWindow).filter({ hasText: subject }).click();
+    const originalRow = mainWindow.locator(`#list-item-${id}`);
+    await originalRow.click();
     const more = mainWindow.getByRole('button', { name: 'More message actions' });
     const dialog = mainWindow.getByRole('dialog', { name: 'Redirect message' });
-    const openRedirect = async () => {
-      await more.press('Enter');
+    const selectRedirect = async () => {
       const opened = await app.evaluate(({ BrowserWindow }) => {
         const { redirectMenu } = globalThis as typeof globalThis & { redirectMenu: Menu };
         const item = redirectMenu.items.find((entry) => entry.label === 'Redirect');
@@ -126,8 +130,25 @@ test('Redirect confirms the selected envelope and sends the original content wit
       expect(opened).toBe(true);
       await expect(dialog).toBeVisible();
     };
+    const openRowRedirect = async (row: Locator) => {
+      await app.evaluate(() => {
+        Object.assign(globalThis, { redirectMenu: undefined });
+      });
+      await row.click({ button: 'right' });
+      await expect
+        .poll(() =>
+          app.evaluate(() => {
+            const { redirectMenu } = globalThis as typeof globalThis & { redirectMenu?: Menu };
+            return redirectMenu?.items.map((item) => item.label);
+          })
+        )
+        .toContain('Redirect');
+      await selectRedirect();
+      await expect(dialog.getByText(subject, { exact: true })).toBeVisible();
+    };
 
-    await openRedirect();
+    await more.press('Enter');
+    await selectRedirect();
     const to = dialog.getByRole('textbox', { name: 'To', exact: true });
     const from = dialog.getByRole('combobox', { name: 'From', exact: true });
     const send = dialog.getByRole('button', { name: 'Send redirect' });
@@ -145,7 +166,8 @@ test('Redirect confirms the selected envelope and sends the original content wit
     await expect(dialog).toHaveCount(0);
     await expect(more).toBeFocused();
 
-    await openRedirect();
+    await threads(mainWindow).filter({ hasNotText: subject }).last().click();
+    await openRowRedirect(originalRow);
     await expect(to).toHaveValue('');
     await from.selectOption('mail2');
     await expect(from.locator('option:checked')).toContainText('account2@example.test');
@@ -201,6 +223,15 @@ test('Redirect confirms the selected envelope and sends the original content wit
     expect(app.windows().some((page) => /windowType%22%3A%22composer/.test(page.url()))).toBe(
       false
     );
+
+    await mainWindow.evaluate(() => {
+      AppEnv.config.set('core.reading.groupByConversation', true);
+    });
+    await expect(originalRow).toHaveCount(0);
+    await openRowRedirect(mainWindow.locator('#list-item-thread-000001'));
+    await expect(to).toHaveValue('');
+    await to.press('Escape');
+    await expect(dialog).toHaveCount(0);
   } finally {
     db.close();
     if (electronApp) await closeApp(electronApp, configDir);

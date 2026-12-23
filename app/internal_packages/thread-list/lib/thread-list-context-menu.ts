@@ -37,6 +37,7 @@ export default class ThreadListContextMenu {
   threads?: Thread[];
   perspective: MailboxPerspective | null;
   source: string;
+  onRedirect?: (message: Message) => void;
 
   constructor({
     threads,
@@ -44,18 +45,21 @@ export default class ThreadListContextMenu {
     accountIds = [],
     perspective = null,
     source = 'Context Menu: Thread List',
+    onRedirect,
   }: {
     threads?: Thread[];
     threadIds?: string[];
     accountIds: string[];
     perspective?: MailboxPerspective | null;
     source?: string;
+    onRedirect?: (message: Message) => void;
   }) {
     this.threads = threads;
     this.threadIds = threads ? threads.map((thread) => thread.id) : threadIds;
     this.accountIds = accountIds;
     this.perspective = perspective;
     this.source = source;
+    this.onRedirect = onRedirect;
   }
 
   menuItemTemplate() {
@@ -71,6 +75,7 @@ export default class ThreadListContextMenu {
           this.replyAllItem(),
           this.forwardItem(),
           this.forwardAsAttachmentItem(),
+          this.redirectItem(),
           { type: 'separator' },
           this.archiveItem(),
           this.markAsReadItem(),
@@ -186,6 +191,35 @@ export default class ThreadListContextMenu {
           messageId: this.threads[0].listMessage?.id,
           popout: true,
         });
+      },
+    };
+  }
+
+  async redirectItem(): Promise<TemplateItem | null> {
+    const { onRedirect } = this;
+    const [thread] = this.threads;
+    if (!onRedirect || this.threadIds.length !== 1 || !thread) return null;
+
+    const message = thread.listMessage ?? (await DraftFactory.latestMessageForReply(thread.id));
+    if (!message || message.draft) return null;
+
+    return {
+      label: localized('Redirect'),
+      click: async () => {
+        try {
+          const original = await DatabaseStore.find<Message>(Message, message.id).include(
+            Message.attributes.body
+          );
+          if (!original || original.draft) {
+            AppEnv.showErrorDialog(
+              localized('Could not retrieve the original message. Please try again.')
+            );
+            return;
+          }
+          onRedirect(original);
+        } catch (error) {
+          AppEnv.showErrorDialog(error.message);
+        }
       },
     };
   }

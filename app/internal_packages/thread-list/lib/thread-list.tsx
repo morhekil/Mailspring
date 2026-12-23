@@ -35,10 +35,11 @@ import ThreadListScrollTooltip from './thread-list-scroll-tooltip';
 import ThreadListStore from './thread-list-store';
 import ThreadListContextMenu from './thread-list-context-menu';
 import { threadAriaLabel } from './thread-list-aria-utils';
+import RedirectMessageDialog from '../../message-list/lib/redirect-message-dialog';
 
 class ThreadList extends React.Component<
   Record<string, unknown>,
-  { style: string; syncing: boolean; isInbox: boolean }
+  { style: string; syncing: boolean; isInbox: boolean; redirectMessage?: Message }
 > {
   static displayName = 'ThreadList';
 
@@ -146,6 +147,12 @@ class ThreadList extends React.Component<
     return (
       <ThreadListInboxContext.Provider value={this.state.isInbox}>
         {list}
+        {this.state.redirectMessage && (
+          <RedirectMessageDialog
+            message={this.state.redirectMessage}
+            onClose={() => this.setState({ redirectMessage: undefined })}
+          />
+        )}
       </ThreadListInboxContext.Provider>
     );
   }
@@ -269,6 +276,7 @@ class ThreadList extends React.Component<
       threads,
       accountIds: [...new Set(items.map((t) => t.accountId))],
       perspective: FocusedPerspectiveStore.current(),
+      onRedirect: (redirectMessage) => this.setState({ redirectMessage }),
     }).displayMenu();
   };
 
