@@ -236,13 +236,13 @@ export default class MailsyncBridge {
     if (!running || this._resettingAccountIds.has(account.id)) {
       return;
     }
-    this._launchClient(account, keys, { force: true });
-    running.kill();
+    await this._launchClient(account, keys, { force: true });
   };
 
   async forceRelaunchClient(account: Account) {
     const keys = await KeyManager._getKeyHash();
-    this._launchClient(account, keys, { force: true });
+    if (this._resettingAccountIds.has(account.id)) return;
+    await this._launchClient(account, keys, { force: true });
   }
 
   async tailClientLog(accountId: string) {
@@ -386,9 +386,12 @@ export default class MailsyncBridge {
     { force }: { force?: boolean } = {}
   ) {
     const client = new MailsyncProcess(this._getClientConfiguration());
-    this._clients[account.id] = client; // set this synchornously so we never spawn two
+    const previous = this._clients[account.id];
+    this._clients[account.id] = client;
+    previous?.kill();
 
     const fullAccountJSON = (await KeyManager.insertAccountSecrets(account, keys)).toJSON();
+    if (this._clients[account.id] !== client) return;
 
     if (force) {
       this._crashTracker.forgetCrashes(fullAccountJSON);
@@ -399,7 +402,9 @@ export default class MailsyncBridge {
 
     client.account = fullAccountJSON;
     client.identity = IdentityStore.identity();
+    let ready = false;
     client.once('ready', () => {
+      ready = true;
       const isCurrent = () => this._clients[account.id] === client;
       if (isCurrent()) Actions.mailsyncProcessReady(account.id, isCurrent);
     });
@@ -410,11 +415,12 @@ export default class MailsyncBridge {
     client.once('close', ({ code, error, signal }: MailsyncProcessExit) => {
       this._unacknowledgedTasks.delete(client);
       const replaced = this._clients[account.id] !== client;
-      for (const taskId of unacknowledged) {
-        this._settleInterruptedTask(account.id, taskId, replaced);
-      }
       // Exit listeners can queue work synchronously. Stop routing it to this client first.
       if (!replaced) delete this._clients[account.id];
+      for (const taskId of unacknowledged) {
+        if (ready) this._settleInterruptedTask(account.id, taskId, replaced);
+        else Actions.taskLocalResult(account.id, taskId, 'task-lost');
+      }
       Actions.recheckRemoteTaskWaits(account.id);
       Actions.mailsyncProcessExited(client);
       if (replaced) return;

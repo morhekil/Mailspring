@@ -132,6 +132,7 @@ export function lastLoggedException(stderr: string): string {
 export class MailsyncProcess extends EventEmitter {
   _proc: ChildProcess = null;
   _win = null;
+  private _startupMessages: string[] = null;
 
   // The bridge registers a client before spawning it, after the account's secrets are read
   // from the keychain; a message sent in between is lost.
@@ -242,12 +243,21 @@ export class MailsyncProcess extends EventEmitter {
     // attached yet, but will be by the caller of spawnProcess.
     if (this.account && this._proc.stdout) {
       this._proc.stdout.once('data', () => {
+        const { stdin } = this._proc;
+        const canWrite = () => stdin?.writable && !this._proc.killed;
+        if (!canWrite()) return;
         const rs = new Readable();
         rs.push(`${JSON.stringify(this.account)}\n${JSON.stringify(this.identity)}\n`);
         rs.push(null);
-        rs.pipe(this._proc.stdin, { end: false });
         // The engine reads the account and identity before accepting stdin commands.
-        rs.once('end', () => this.emit('ready'));
+        rs.once('end', () => {
+          if (!canWrite()) return;
+          const messages = this._startupMessages;
+          this._startupMessages = null;
+          for (const msg of messages || []) this._writeMessage(msg);
+          this.emit('ready');
+        });
+        rs.pipe(stdin, { end: false });
       });
     }
   }
@@ -406,6 +416,7 @@ export class MailsyncProcess extends EventEmitter {
   }
 
   sync() {
+    this._startupMessages = [];
     this._spawnProcess('sync');
     let outBuffer = '';
     let errBuffer = '';
@@ -454,6 +465,7 @@ export class MailsyncProcess extends EventEmitter {
     });
 
     this._proc.once('close', (code, signal) => {
+      this._startupMessages = null;
       let error = processError;
       let lastJSON = null;
       try {
@@ -496,6 +508,14 @@ export class MailsyncProcess extends EventEmitter {
     }
     console.log(`Sending to mailsync ${this.account ? this.account.id : '?'}`, json);
     const msg = `${JSON.stringify(json)}\n`;
+    if (this._startupMessages) {
+      this._startupMessages.push(msg);
+      return;
+    }
+    this._writeMessage(msg);
+  }
+
+  private _writeMessage(msg: string) {
     try {
       this._proc.stdin.write(msg, 'utf-8');
     } catch (error) {

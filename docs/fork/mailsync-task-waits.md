@@ -1,5 +1,9 @@
 # Interrupted sync tasks
 
+While a spawned Mailsync process is starting, Mailspring holds its commands in memory. It writes the account and identity first, then submits the held commands in order. This handshake uses the local process pipe, so it can finish while the mail server is unreachable. Mailsync saves the local phase of a task and can resume saved remote work after reconnecting.
+
+If the process closes during the handshake, Mailspring discards its held commands and reports `task-lost` to their local and remote waits. A replacement process gets its own commands. Tasks submitted to a previous process follow the SQLite readback below, including send tasks whose outcome may be uncertain.
+
 When an account's Mailsync process closes, Mailspring checks SQLite for tasks sent to that process whose local acknowledgement never arrived. The check uses both the account and the task ID. Other accounts and tasks sent to a replacement process keep their own waits.
 
 A task whose row reached the remote or terminal phase returns that persisted row to the caller. A remote task stays with Mailsync, which resumes it when the account syncs again. If the row is missing, the local wait fails. A row still marked local, a failed lookup or a missing row after process replacement leaves the outcome uncertain. Mailsync saves the initial task and its local changes in separate writes, so a task still marked local may have changed the mailbox.
@@ -15,3 +19,7 @@ Interrupted cross-account moves stop at the failed step. Repeat the same move af
 General tasks are never requeued by this check. Send Later [recovers the latest schedule metadata](scheduled-delivery.md) from the current draft and holds delivery of that draft until the schedule is saved. It uses the saved schedule for other drafts.
 
 The [stopped-engine smoke](../../playwright/tests/send-later-expiry.spec.ts) checks a committed task whose delta is withheld, plus an Undo and an email export sent while the process is suspended. It verifies the saved task row, lost local and remote waits, restored schedule and zero delivery requests. The [bridge spec](../../app/spec/mailsync-bridge-spec.ts) covers a persisted remote wait through reconnect and completion, and a terminal cancellation.
+
+The [startup smoke](../../playwright/tests/mailsync-startup.spec.ts) holds the newly spawned engine's first output. It queues two exports before the handshake and one after it. With the synthetic server unreachable, it checks stdin order and confirms after process closure that all three remote tasks are saved and their remote waits are pending. A second run terminates the child before the handshake and verifies zero stdin writes, lost waits and the absence of task rows and export files. The [process spec](../../app/spec/mailsync-process-spec.ts) covers queue and cancel order. The bridge spec checks that an unsent draft is not replayed on a replacement process.
+
+On macOS 26.6.2 with Electron 45.6.1 and Mailsync `4b0662f61`, the `ac7c0cd94` baseline wrote both early commands ahead of the account and identity and saved no rows. With the gate, the successful startup saved all three remote tasks after one write each. Closing before the handshake produced zero writes and settled both waits for each task as lost.
