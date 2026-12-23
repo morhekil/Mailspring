@@ -226,8 +226,15 @@ describe('DraftStore._onSendDraft with attachments still being added', () => {
     spyOn(AppEnv, 'showErrorDialog');
     spyOn(AppEnv, 'reportError');
     const queueTask = spyOn(Actions, 'queueTask');
+    (TaskQueue.queueAndWaitForLocal as jasmine.Spy).andCallThrough();
 
-    await DraftStore._onSendDraft(headerMessageId, { actionKey: 'send-and-archive' });
+    const sending = DraftStore._onSendDraft(headerMessageId, { actionKey: 'send-and-archive' });
+    await flushPromises();
+    expect(DatabaseStore.modelify).not.toHaveBeenCalled();
+    expect(AppEnv.showErrorDialog).not.toHaveBeenCalled();
+    const [task] = queueTask.argsForCall[0] as [SendDraftTask];
+    Actions.taskLocalResult(task.accountId, task.id, task);
+    await sending;
 
     expect(queueTask.callCount).toBe(1);
     expect(queueTask.argsForCall[0][0] instanceof SendDraftTask).toBe(true);
@@ -275,38 +282,46 @@ describe('DraftStore._onSendDraft with attachments still being added', () => {
         'Delivery could not be confirmed. Your draft is still available. Check Sent before trying again.',
       ],
     ]) {
-      it(`keeps the draft open and clears Sending when immediate Send reports ${code}`, async () => {
-        (SendActionsStore.sendActionForKey as jasmine.Spy).andReturn(
-          SendActionsStore.DefaultSendAction
-        );
-        (TaskQueue.queueAndWaitForLocal as jasmine.Spy).andCallThrough();
-        (AppEnv.isComposerWindow as jasmine.Spy).andReturn(true);
-        const attachment = new File({ id: 'test-attachment', filename: 'note.txt' });
-        draft.files = [attachment];
-        const queue = spyOn(Actions, 'queueTask');
-        spyOn(AppEnv, 'showErrorDialog');
-        spyOn(AppEnv, 'reportError');
-        spyOn(AppEnv, 'close');
-        const removeFiles = spyOn(AttachmentStore, 'deleteFilesOwnedByDraft');
+      for (const [actionKey, action] of [
+        ['send', SendActionsStore.DefaultSendAction],
+        ['send-and-archive', sendAndArchiveActions()[0]],
+      ] as const) {
+        it(`keeps the draft open when ${actionKey} reports ${code}`, async () => {
+          (SendActionsStore.sendActionForKey as jasmine.Spy).andReturn(action);
+          (TaskQueue.queueAndWaitForLocal as jasmine.Spy).andCallThrough();
+          (AppEnv.isComposerWindow as jasmine.Spy).andReturn(true);
+          const attachment = new File({ id: 'test-attachment', filename: 'note.txt' });
+          draft.files = [attachment];
+          draft.threadId = 'thread-1';
+          const queue = spyOn(Actions, 'queueTask');
+          spyOn(Actions, 'queueTasks');
+          spyOn(DatabaseStore, 'modelify').andReturn(Promise.resolve([]));
+          spyOn(AppEnv, 'showErrorDialog');
+          spyOn(AppEnv, 'reportError');
+          spyOn(AppEnv, 'close');
+          const removeFiles = spyOn(AttachmentStore, 'deleteFilesOwnedByDraft');
 
-        const sending = DraftStore._onSendDraft(headerMessageId);
-        await flushPromises();
-        const [task] = queue.argsForCall[0] as [SendDraftTask];
-        expect(task.draft.files[0].id).toBe(attachment.id);
-        expect(DraftStore.isSendingDraft(headerMessageId)).toBe(true);
+          const sending = DraftStore._onSendDraft(headerMessageId, { actionKey });
+          await flushPromises();
+          const [task] = queue.argsForCall[0] as [SendDraftTask];
+          expect(task.draft.files[0].id).toBe(attachment.id);
+          expect(DraftStore.isSendingDraft(headerMessageId)).toBe(true);
 
-        Actions.taskLocalResult(task.accountId, task.id, code);
-        await sending;
+          Actions.taskLocalResult(task.accountId, task.id, code);
+          await sending;
 
-        expect(AppEnv.showErrorDialog).toHaveBeenCalledWith(message);
-        expect(DraftStore.isSendingDraft(headerMessageId)).toBe(false);
-        expect(DraftStore.isAwaitingAddsToSend(headerMessageId)).toBe(false);
-        expect(DraftStore._draftSessions[headerMessageId]).toBe(session);
-        expect(AppEnv.close).not.toHaveBeenCalled();
-        expect(removeFiles).not.toHaveBeenCalled();
-        expect(draft.files).toEqual([attachment]);
-        expect(queue.callCount).toBe(1);
-      });
+          expect(AppEnv.showErrorDialog).toHaveBeenCalledWith(message);
+          expect(DraftStore.isSendingDraft(headerMessageId)).toBe(false);
+          expect(DraftStore.isAwaitingAddsToSend(headerMessageId)).toBe(false);
+          expect(DraftStore._draftSessions[headerMessageId]).toBe(session);
+          expect(AppEnv.close).not.toHaveBeenCalled();
+          expect(removeFiles).not.toHaveBeenCalled();
+          expect(draft.files).toEqual([attachment]);
+          expect(queue.callCount).toBe(1);
+          expect(DatabaseStore.modelify).not.toHaveBeenCalled();
+          expect(Actions.queueTasks).not.toHaveBeenCalled();
+        });
+      }
     }
 
     it('publishes the editor lock immediately and the sending state after the body is ready', async () => {
