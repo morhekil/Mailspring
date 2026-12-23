@@ -139,24 +139,21 @@ test('renaming a folder creates a SyncbackCategoryTask with existingPath', async
 // ─── Context menu: rename via right-click ─────────────────────────────────
 
 test('rename via context menu enters edit mode', async () => {
-  // Ensure no lingering input
-  await mainWindow.keyboard.press('Escape');
-  await mainWindow.waitForTimeout(300);
-
-  const drafts = folderItem(mainWindow, 'Drafts');
-  await expect(drafts).toBeVisible();
-
-  // Set up interceptor to trigger "Rename"
-  await triggerMenuAction(electronApp, 'Rename');
-
-  await drafts.locator('.item-container .item').first().click({ button: 'right' });
-
   const input = foldersSection(mainWindow).locator('input.item-input');
-  await expect(input).toBeVisible({ timeout: 3_000 });
-  await expect(input).toHaveValue('Drafts');
+  await expect(input).toBeHidden();
+  const folderName = 'Travel';
+  const folder = folderItem(mainWindow, folderName);
+  await expect(folder).toBeVisible();
 
-  // Cancel the rename
+  await triggerMenuAction(electronApp, 'Rename');
+  await folder.locator('.item-container .item').first().click({ button: 'right' });
+
+  await expect(input).toBeVisible({ timeout: 3_000 });
+  await expect(input).toHaveValue(folderName);
+
   await input.press('Escape');
+  await expect(input).toBeHidden();
+  await expect(folder).toBeVisible();
 });
 
 // ─── Context menu: create subfolder ───────────────────────────────────────
