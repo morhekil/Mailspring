@@ -83,6 +83,8 @@ Then Backspace pressed in front of `Two`, below the two empty lines:
 
 A line below a list item belongs to the item only if it starts with spaces, as many as it takes to reach the item's text. That is two spaces below `- `, three below `1. ` and four below `10. `. Without them the line is outside the list, in the editor and in the email.
 
+An ordered list can resume below that paragraph when the marker uses the next displayed number and the same punctuation (`.` or `)`). For example, `1. One`, `Unindented text` and `2. Two` on consecutive lines display as item 1, a paragraph, and a new list starting at 2. A blank line between the first list and the paragraph ends that numbering context.
+
 To write a second line in an item, press Shift+Enter and type the spaces:
 
 | In the item | Outside the list |

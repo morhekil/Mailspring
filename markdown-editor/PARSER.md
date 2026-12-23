@@ -50,6 +50,10 @@ The dialect follows [CommonMark 0.31.2](https://spec.commonmark.org/0.31.2/) wit
 - A line is in a list item only if it is indented to the item's text. In CommonMark, text directly below
   an item continues it even without that. Here `- a⏎b` puts `b` below the list, and `- a⏎  b` in the
   item. The same goes for a list in a quote. Below `10. a` a line needs four spaces.
+- A nonempty marker with the next displayed ordinal and the same delimiter can interrupt the
+  paragraph immediately following an ordered list at the same nesting level. The marker starts a
+  separate list, so the paragraph stays between the lists. A blank line before that paragraph clears
+  the numbering context.
 - Links open `http`, `https` and `mailto` addresses. Any other link, and every image, stays exactly
   as typed.
 - Raw HTML is text.
