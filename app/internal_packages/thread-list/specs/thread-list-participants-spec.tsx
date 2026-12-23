@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import _ from 'underscore';
 import { AccountStore, Thread, Contact, Message } from 'mailspring-exports';
 import ThreadListParticipants, { getTokens } from '../lib/thread-list-participants';
+import { ThreadWithMessagesMetadata } from '../lib/types';
 
 describe('ThreadListParticipants', function () {
   beforeEach(function () {
@@ -219,10 +220,10 @@ describe('ThreadListParticipants', function () {
         this.kavya = new Contact({ email: 'kavya@nylas.com', name: 'kavya' });
       });
 
-      const tokensFor = function (threadMessages) {
+      const tokensFor = function (threadMessages, isInbox = false) {
         const thread = new Thread({});
         (thread as any).__messages = threadMessages;
-        return getTokens(thread as any);
+        return getTokens(thread as any, isInbox);
       };
 
       it('shows only recipients for emails sent from me to different recipients', function () {
@@ -302,6 +303,15 @@ describe('ThreadListParticipants', function () {
         const actualOut = tokensFor(input);
         const expectedOut = [{ contact: this.evan, unread: false }];
         expect(actualOut).toEqual(expectedOut);
+      });
+
+      it('shows the sender for a self-sent Inbox message row', function () {
+        const message = new Message({ unread: true, from: [this.me], to: [this.evan] });
+        const row = Thread.forListItem(message) as ThreadWithMessagesMetadata;
+
+        expect(getTokens(row, true)).toEqual([{ contact: this.me, unread: true }]);
+        expect(getTokens(row, false)).toEqual([{ contact: this.evan, unread: true }]);
+        expect(tokensFor([message], true)).toEqual([{ contact: this.evan, unread: true }]);
       });
 
       it('shows unread email as well', function () {
