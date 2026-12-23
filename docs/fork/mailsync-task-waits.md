@@ -25,3 +25,12 @@ The [stopped-engine smoke](../../playwright/tests/send-later-expiry.spec.ts) che
 The [startup smoke](../../playwright/tests/mailsync-startup.spec.ts) holds the newly spawned engine's first output. It queues two exports before the handshake and one after it. With the synthetic server unreachable, it checks stdin order and confirms after process closure that all three remote tasks are saved and their remote waits are pending. A second run terminates the child before the handshake and verifies zero stdin writes, lost waits and the absence of task rows and export files. The [process spec](../../app/spec/mailsync-process-spec.ts) covers queue and cancel order. The bridge spec checks that an unsent draft is not replayed on a replacement process.
 
 On macOS 26.6.2 with Electron 45.6.1 and Mailsync `4b0662f61`, the `ac7c0cd94` baseline wrote both early commands ahead of the account and identity and saved no rows. With the gate, the successful startup saved all three remote tasks after one write each. Closing before the handshake produced zero writes and settled both waits for each task as lost.
+
+The [immediate Send smoke](../../playwright/tests/immediate-send-interruption.spec.ts) closes one child before the handshake and replaces another after Send reaches its stdin. In both cases it checks the feedback, the sending indicator, the open composer, the saved draft and the attachment bytes. The loopback server receives no mail after either interruption. An explicit second click after the confirmed loss delivers one message with the attachment and a matching Sent copy.
+
+Run this smoke with Python 3, the pinned engine and ICU data, and the engine checkout's `mailsync/test/fakeimap` fixture. Use a separate output directory and a background Electron launch.
+
+```sh
+scratch=$(mktemp -d)
+MAILSPRING_E2E_BACKGROUND=1 npm run test:e2e -- immediate-send-interruption.spec.ts --output "$scratch/results"
+```
