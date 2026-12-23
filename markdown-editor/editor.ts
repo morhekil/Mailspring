@@ -326,17 +326,20 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
   function scrollToCursor() {
     const focus = document.getSelection()!.focusNode;
     const lineHeight = parseFloat(getComputedStyle(focus?.parentElement ?? root).lineHeight);
+    let cursor = cursorRect();
     for (let box: HTMLElement | null = root; (box = box.parentElement); ) {
-      const cursor = cursorRect();
       // The range measures the glyphs. Keep the leading around them visible too.
       const leading = Math.max(0, Math.ceil((lineHeight - cursor.height) / 2)) || 0;
       const isPage = box === document.documentElement;
       const { top, bottom } = isPage
         ? { top: 0, bottom: innerHeight }
         : box.getBoundingClientRect();
-      if (cursor.top - leading < top) box.scrollTop -= Math.ceil(top - cursor.top + leading);
-      else if (cursor.bottom + leading > bottom)
-        box.scrollTop += Math.ceil(cursor.bottom + leading - bottom);
+      const above = top - cursor.top + leading;
+      const below = cursor.bottom + leading - bottom;
+      if (above <= 0 && below <= 0) continue;
+      const before = box.scrollTop;
+      box.scrollTop = before + (above > 0 ? -Math.ceil(above) : Math.ceil(below));
+      if (!isPage && box.scrollTop !== before) cursor = cursorRect();
     }
   }
 
@@ -344,12 +347,15 @@ export function mount(element: HTMLElement, options: EditorOptions): Editor {
     const [, , node, offset] = selectedNodes();
     const range = document.createRange();
     range.setStart(node!, offset);
+    let rect = range.getClientRects()[0];
     // Chromium measures nothing between an element and the line ending behind it.
-    if (node instanceof Text && !range.getClientRects().length && offset < node.length)
+    if (node instanceof Text && !rect && offset < node.length) {
       range.setEnd(node, offset + 1);
+      rect = range.getClientRects()[0];
+    }
     // An empty line has no text to measure, only the `br` that the cursor stands in front of.
     const line = node!.childNodes[offset] as HTMLElement | undefined;
-    return range.getClientRects()[0] ?? (line ?? root).getBoundingClientRect();
+    return rect ?? (line ?? root).getBoundingClientRect();
   }
 
   /** Applies an edit as an undo step. `input` lets a run of typing become a single step. */

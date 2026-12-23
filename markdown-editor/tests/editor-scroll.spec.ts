@@ -60,6 +60,50 @@ test('typing leaves the scroll position alone while the cursor is in view', asyn
   expect(await scrollTop(page)).toBe(before);
 });
 
+test('typing measures a visible caret once across its scroll ancestors', async ({ page }) => {
+  await mountInPane(page, paragraphs(40));
+  await selectRange(page, 5);
+  const measurements = await page.evaluateHandle(() => {
+    const measure = Range.prototype.getClientRects;
+    const observed = { count: 0 };
+    Range.prototype.getClientRects = function () {
+      observed.count++;
+      return measure.call(this);
+    };
+    return observed;
+  });
+  await page.keyboard.type('x');
+  expect(await measurements.evaluate(({ count }) => count)).toBe(1);
+  expect(await scrollTop(page)).toBe(0);
+  expect(await outside(page)).toBe(0);
+  expect(await source(page)).toBe('Paragx' + paragraphs(40).slice(5));
+});
+
+test('scrolling the inner pane brings the caret into view in the outer pane too', async ({
+  page,
+}) => {
+  await mountInPane(page, paragraphs(40));
+  await page.locator('#host').evaluate((host) => {
+    const outer = document.createElement('div');
+    outer.id = 'outer';
+    outer.style.cssText = 'height:100px;overflow-y:auto';
+    host.before(outer);
+    outer.append(host);
+  });
+  await page.evaluate(() => window.editor.focusEnd());
+  expect(await scrollTop(page)).toBeGreaterThan(0);
+  expect(await outside(page)).toBe(0);
+  const outer = await page.locator('#outer').evaluate((pane) => {
+    const { focusNode, focusOffset } = getSelection()!;
+    const range = document.createRange();
+    range.setStart(focusNode!, focusOffset);
+    const cursor = range.getClientRects()[0];
+    return { top: pane.scrollTop, below: cursor.bottom - pane.getBoundingClientRect().bottom };
+  });
+  expect(outer.top).toBeGreaterThan(0);
+  expect(outer.below).toBeLessThanOrEqual(0);
+});
+
 test('finishing bold text above another line leaves the scroll position alone', async ({
   page,
 }) => {
