@@ -96,6 +96,22 @@ describe('ActionBridge', function () {
       this.bridge = new ActionBridge(ipc);
     });
 
+    it('finishes draining IPC when the wall clock does not advance', function () {
+      spyOn(Date, 'now').andReturn(10_000);
+      const monotonic = spyOn(performance, 'now').andReturn(1);
+      (Actions.openPreferences as any).firing = false;
+      this.bridge.onRebroadcast(ActionBridge.TargetWindows.ALL, 'openPreferences', []);
+
+      const readyToUnload = jasmine.createSpy('readyToUnload');
+      expect(this.bridge.onBeforeUnload(readyToUnload)).toBe(false);
+      expect(readyToUnload).not.toHaveBeenCalled();
+
+      advanceClock(100);
+      monotonic.andReturn(101);
+      expect(readyToUnload).toHaveBeenCalled();
+      expect(this.bridge.onBeforeUnload(readyToUnload)).toBe(true);
+    });
+
     describe('when called with TargetWindows.ALL', () =>
       it('should broadcast the action over IPC to all windows', function () {
         spyOn(ipc, 'send');

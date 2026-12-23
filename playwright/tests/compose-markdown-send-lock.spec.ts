@@ -323,7 +323,10 @@ test('Undo Send schedules only a prepared draft and an archive failure leaves on
     expect(sendTasks(configDir)[0].sent.draft.body).toContain('Retry <strong>body</strong>');
   } finally {
     await closeComposerWindows(electronApp);
+    const electronProcess = electronApp.process();
     await closeApp(electronApp, configDir);
+    expect(electronProcess.exitCode).toBe(0);
+    expect(electronProcess.signalCode).toBeNull();
   }
 });
 

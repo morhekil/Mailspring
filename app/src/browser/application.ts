@@ -617,7 +617,12 @@ export default class Application extends EventEmitter {
     }
 
     app.on('window-all-closed', () => {
-      this.windowManager.quitWinLinuxIfNoWindows();
+      // An unload veto can cancel Electron's quit even when every window later closes.
+      if (this.quitting) {
+        setImmediate(() => app.quit());
+      } else {
+        this.windowManager.quitWinLinuxIfNoWindows();
+      }
     });
 
     // Called before the app tries to close any windows.

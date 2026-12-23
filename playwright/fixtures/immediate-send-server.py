@@ -4,6 +4,8 @@ import json
 import sys
 import time
 from email import message_from_bytes, policy
+from email.message import EmailMessage
+from email.utils import formatdate
 from pathlib import Path
 
 from fakeimap.server import FakeImapServer
@@ -28,6 +30,16 @@ def pause_sent_lookup(_session, command, args):
 
 
 with FakeImapServer(credentials=credentials, log_path=directory / "imap.log") as imap:
+    seed_id = "<send-and-archive-source@example.test>"
+    if sys.argv[3:] == ["seed-inbox"]:
+        source = EmailMessage()
+        source["From"] = "sender@example.test"
+        source["To"] = credentials[0]
+        source["Subject"] = "Send and Archive smoke"
+        source["Message-ID"] = seed_id
+        source["Date"] = formatdate()
+        source.set_content("Original message in the Inbox.")
+        imap.store.append("INBOX", source.as_bytes())
     smtp = FakeSmtpServer(
         credentials=credentials,
         sent_copy=(imap.store, "Sent") if mode == "post-acceptance" else None,
@@ -58,6 +70,14 @@ with FakeImapServer(credentials=credentials, log_path=directory / "imap.log") as
                 ],
                 "sent": [message_from_bytes(item.raw, policy=policy.default)["Message-ID"]
                          for item in imap.store.get("Sent").messages],
+                "archived": any(
+                    message_from_bytes(item.raw, policy=policy.default)["Message-ID"] == seed_id
+                    for item in imap.store.get("Archive").messages
+                ),
+                "inbox": any(
+                    message_from_bytes(item.raw, policy=policy.default)["Message-ID"] == seed_id
+                    for item in imap.store.get("INBOX").messages
+                ),
             }
             snapshot = directory / "mail.tmp"
             snapshot.write_text(json.dumps(state))
