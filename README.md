@@ -23,7 +23,7 @@ This fork builds on [Mailspring 2.0.2](https://github.com/Foundry376/Mailspring/
 - **Cleaner selection borders.** The highlight around the selected message closes above the **Write a reply** area, which sits below it. Moving through a short message list with the keyboard no longer draws a line under the last row.
 - **Typing and startup fixes.** Mailspring handles input between batches of startup plugins. Opening a message with many links uses one search for unsubscribe links. Loading unrelated plugin styles leaves the open message intact. Inline replies keep the cursor in place after you enter text with an input method editor (IME). Composer pop-outs can finish loading their styles if another window clears the shared stylesheet cache during startup.
 - **[Manual updates](docs/fork/personal-release.md).** This fork disables the official updater. Build and install a new version to update it.
-- **[Isolated Playwright tests](CONTRIBUTING.md#playwright-tests).** The tests use temporary profiles with synthetic accounts, folders and messages. They can also run against the packaged app.
+- **[Isolated Playwright tests](CONTRIBUTING.md#playwright-tests).** The tests use temporary profiles with synthetic accounts, folders and messages. They can also run against the packaged app. Playwright and Jasmine keep Electron crash reports in the test launch profile and disable uploads.
 
 ## About Mailspring
 

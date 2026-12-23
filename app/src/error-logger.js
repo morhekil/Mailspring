@@ -33,7 +33,7 @@ module.exports = ErrorLogger = (function () {
     this.inDevMode = args.inDevMode;
     this.resourcePath = args.resourcePath;
 
-    this._startCrashReporter();
+    this._startCrashReporter(args.crashDumpsPath);
 
     this._extendErrorObject();
 
@@ -155,16 +155,24 @@ module.exports = ErrorLogger = (function () {
   ////////////////////////// PRIVATE METHODS //////////////////////////
   /////////////////////////////////////////////////////////////////////
 
-  ErrorLogger.prototype._startCrashReporter = function (args) {
+  ErrorLogger.prototype._startCrashReporter = function (crashDumpsPath) {
     if (process.type === 'renderer') {
       return;
+    }
+    if (crashDumpsPath) {
+      require('fs').mkdirSync(crashDumpsPath, { recursive: true });
+      // Electron otherwise applies this environment override when the reporter starts.
+      delete process.env.BREAKPAD_DUMP_LOCATION;
+      app.setPath('crashDumps', crashDumpsPath);
     }
     require('electron').crashReporter.start({
       productName: 'Mailspring',
       companyName: 'Mailspring',
-      submitURL: `https://id.getmailspring.com/report-crash?ver=${appVersion}&platform=${process.platform}`,
-      uploadToServer: true,
-      autoSubmit: true,
+      submitURL: crashDumpsPath
+        ? undefined
+        : `https://id.getmailspring.com/report-crash?ver=${appVersion}&platform=${process.platform}`,
+      uploadToServer: !crashDumpsPath,
+      autoSubmit: !crashDumpsPath,
       extra: {
         ver: appVersion,
         platform: process.platform,
