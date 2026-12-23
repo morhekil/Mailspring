@@ -4,7 +4,7 @@ status: in-progress
 created_at: 2026-12-22T23:45:44+11:00
 ---
 
-[T10.4](../plans/markdown-inline-editor.md#t10-performance) allows 50 ms at p95 from a key to the next frame, and no task over 100 ms. The standalone editor meets it. The composer still misses it on some runs. The first two sets were measured on 2026-12-23 on an Apple M1 Max, in the hidden dev app, with the CPU 33 to 48% idle on average.
+[T10.4](../plans/markdown-inline-editor.md#t10-performance) requires p95 below 50 ms from a key to the next frame and no task over 100 ms. The standalone editor meets it. The composer still misses it on some runs. The first two sets were measured on 2026-12-23 on an Apple M1 Max, in the hidden dev app, with the CPU 33 to 48% idle on average.
 
 | p95 to the next frame | Start | Middle | End | Passed |
 |---|---|---|---|---|
@@ -44,6 +44,78 @@ Per key, the profile before the fixes showed parsing at 9 ms, setting the select
 ## Scrolling (T10.3, standalone)
 
 2 of 10 runs had a task over 100 ms, and 1 of 10 for `9320e3cd6`. In traces of both builds the main thread waited in `ScrollLayer` and used 11 to 15 ms of CPU. What it waited for is not known.
+
+## Rerun on `5ff1556f5`
+
+On 2026-12-23 an Apple M1 Max with macOS 26.6.2 ran each gate serially with tracing off. The
+composer used hidden non-focusable Electron 45.6.1 windows, fresh synthetic profiles, local
+Crashpad, loopback mail settings and the pinned engine `4b0662f61`. An initial launcher attempt
+failed all ten cases at fixture migration through a symlink. The rerun used a launcher that invoked
+the supplied executable at its original path beside its ICU data. CPU idle averaged 37.9% in the
+composer rerun. Other test workers held their workloads for the timing window.
+
+| Run | Start p95 (ms) | Middle p95 (ms) | End p95 (ms) | Longest reported task (ms) |
+|---|---:|---:|---:|---:|
+| 1 | 50.6 | 36.8 | 36.2 | None |
+| 2 | 47.6 | 37.9 | 32.9 | None |
+| 3 | 47.9 | 43.1 | 34.1 | None |
+| 4 | 50.0 | 46.2 | 37.6 | None |
+| 5 | 45.0 | 48.2 | 35.2 | None |
+| 6 | 49.0 | 37.6 | 29.6 | None |
+| 7 | 42.5 | 36.9 | 30.7 | None |
+| 8 | 46.7 | 42.7 | 33.3 | 55 |
+| 9 | 51.0 | 40.4 | 39.1 | 52 |
+| 10 | 49.0 | 36.2 | 33.1 | None |
+
+T10.4 passed 7 of 10. The three misses occurred at the start. T10.3 passed 10 of 10 in headless
+Chromium 147.0.7727.15. Runs 3, 4 and 9 reported one long task each, at 60, 56 and 83 ms.
+The other seven reported none.
+
+A separate CDP trace at the start of the draft measured 63.9 ms to frame one. The key spent
+51.3 ms in `beforeinput`, including 5.8 ms synchronizing the selection and 6.1 ms in V8 minor GC.
+The eleventh key spent 70.6 ms in `beforeinput` with 33.2 ms of renderer CPU. The thirty-eighth
+spent 13.7 ms synchronizing the selection, with 7.2 ms of CPU. The trace reproduces both
+synchronous editor cost and time off the renderer thread in slow frames. The older spelling
+and hit-test spikes above did not appear in these traced frames.
+
+The [composer unit spec](../app/spec/components/composer-editor/composer-editor-markdown-spec.tsx#L69-L116)
+checks one parse, synchronous HTML and source updates, and spellcheck configuration on short input.
+The [reply typing smoke](../playwright/tests/compose-markdown-typing.spec.ts#L90-L114) times input above a
+long quote. The [standalone scroll smoke](../markdown-editor/tests/editor-scroll.spec.ts#L30-L60)
+checks caret visibility and scroll position in small drafts. The dedicated T10.3 and T10.4 specs
+cover the 150 KB workload.
+
+### Chunked source comparison trial
+
+The candidate compared matching source in 1,024-character chunks before checking layout nodes.
+In an interleaved Node CPU probe with parsing and initial layout outside the measurement, median
+relayout time fell from 4.11 to 3.76 ms at the start, 3.83 to 3.50 ms in the middle and 4.03 to
+3.68 ms at the end. A separate HTML escaping probe saved 0.13 ms at the median and stayed out of
+the candidate.
+
+| Run | Start p95 (ms) | Middle p95 (ms) | End p95 (ms) | Longest reported task (ms) |
+|---|---:|---:|---:|---:|
+| 1 | 49.8 | 36.2 | 31.8 | None |
+| 2 | 48.1 | 35.5 | 31.2 | None |
+| 3 | 48.3 | 34.0 | 37.4 | 62 |
+| 4 | 61.8 | 36.3 | 33.2 | 68 |
+| 5 | 50.3 | 38.8 | 32.3 | 51 |
+| 6 | 59.7 | 37.4 | 34.3 | 55 |
+| 7 | 47.0 | 43.3 | 33.8 | None |
+| 8 | 42.6 | 42.3 | 49.5 | 56 |
+| 9 | 46.1 | 38.3 | 36.6 | None |
+| 10 | 45.2 | 42.5 | 39.3 | None |
+
+The composer again passed 7 of 10 with all misses at the start. CPU idle averaged 36.7%. The
+candidate passed 491 Node tests, 145 focused Chromium tests, 33 Jasmine specs and six Electron
+smokes covering spelling, old drafts and sent spacing. Strict Playwright, standalone and app
+typechecks passed. The layout change was discarded after the composer gate failed.
+
+Standalone scrolling repeated 9 of 10. Runs 2, 5 and 8 reported longest tasks of 84, 156 and
+55 ms. The scroll test mounts the draft and scrolls without an edit, so it never calls the changed
+relayout path. The wait behind the 156 ms task remains unidentified.
+
+Raw logs, load samples and the separate CDP trace are in `/private/tmp/ms-typing-perf.5ff1556f5`.
 
 ## Done when
 

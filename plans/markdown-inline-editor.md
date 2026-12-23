@@ -132,6 +132,12 @@ runs passed 5 of 10 times with the two composer fixes and 0 of 6 without them. T
 less busy in the [latest ten runs](../.tasks/20261222T2345-check-long-draft-typing-latency.md#t104-after-group-containment),
 so the change in pass rate cannot be attributed to containment alone.
 
+On `5ff1556f5`, headless Chromium passed T10.3 in ten serial runs. The longest reported task was
+83 ms. The hidden dev composer passed T10.4 in seven of ten serial runs. The three misses occurred
+at the start of the draft, at 50.0, 50.6 and 51.0 ms p95. The longest reported task was 55 ms. The
+[run log and diagnostic trace summary](../.tasks/20261222T2345-check-long-draft-typing-latency.md#rerun-on-5ff1556f5)
+record the environment and each result.
+
 Not done: a reliable T10.4 in the composer ([open task](../.tasks/20261222T2345-check-long-draft-typing-latency.md)),
 timings in the packaged app, manual platform checks and external sends (M3).
 
