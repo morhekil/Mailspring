@@ -69,3 +69,25 @@ python -m pytest test/test_mail_transfer.py --servers fake -n 0 --basetemp "$wor
 ```
 
 Verified with app `adbdc5e02`, engine `4b0662f61`, macOS 26.6.2, and Xcode 27.3 (27C47). Both slices linked the same system library as the reference executable. On arm64, the recent HTML and baseline initial-sync scenarios passed, along with all seven transfer cases covering folder and Gmail label placement, MIME readback, and interrupted imports.
+
+## Microsoft calendar refresh smoke
+
+From the engine checkout, run the focused scenario with the same synthetic home and Release executable as above.
+
+```sh
+HOME="$work/home" HARNESS_RUNS_DIR="$work/calendar-refresh" \
+  python test/run.py test/scenarios/graph-calendars-refresh-requested-during-pass.yaml \
+  --mailsync "$work/app/mailsync" --keep
+```
+
+The loopback Graph server records the first calendar listing and delays its reply. The harness sends the second refresh after observing that request, waits for the engine to handle the command, and checks that no pass has completed yet. It then checks for exactly three completed passes – two manual and one periodic – and verifies that the engine is still running. Commands sent before the first pass starts can share that pass.
+
+## Remote search retry smoke
+
+```sh
+HOME="$work/home" HARNESS_RUNS_DIR="$work/search-retry" \
+  python test/run.py test/scenarios/search-remote-noop-refused.yaml \
+  --mailsync "$work/app/mailsync" --keep
+```
+
+The first search selects the inbox on the search connection. The loopback IMAP server rejects the NOOP that precedes the second search on that connection. Mailsync retries on a fresh connection. After receiving the second result, the harness cancels the finished search and waits for the acknowledgement to flush the log. It checks that both searches found two matches and that Mailsync logged exactly one retry.
