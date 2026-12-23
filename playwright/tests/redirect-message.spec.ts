@@ -5,6 +5,9 @@ import Database from 'better-sqlite3';
 import type { Menu } from 'electron';
 import { clickSidebarFolder, closeApp, launchApp, prepareTestConfigDir, threads } from '../helpers';
 
+type ReaderWindow = typeof window & {
+  AppEnv: { config: { set(key: string, value: string | boolean): void } };
+};
 type TestAccount = { id: string };
 type CapturedTask = { status: string; toJSON(): object };
 
@@ -121,9 +124,10 @@ test('Redirect from a message row confirms and sends the original without a comp
     const dialog = mainWindow.getByRole('dialog', { name: 'Redirect message' });
     const selectRedirect = async () => {
       const opened = await app.evaluate(({ BrowserWindow }) => {
-        const { redirectMenu } = globalThis as typeof globalThis & { redirectMenu: Menu };
-        const item = redirectMenu.items.find((entry) => entry.label === 'Redirect');
+        const menus = globalThis as typeof globalThis & { redirectMenu?: Menu };
+        const item = menus.redirectMenu?.items.find((entry) => entry.label === 'Redirect');
         if (!item) return false;
+        delete menus.redirectMenu;
         item.click({}, BrowserWindow.getAllWindows()[0], {});
         return true;
       });
@@ -131,9 +135,6 @@ test('Redirect from a message row confirms and sends the original without a comp
       await expect(dialog).toBeVisible();
     };
     const openRowRedirect = async (row: Locator) => {
-      await app.evaluate(() => {
-        Object.assign(globalThis, { redirectMenu: undefined });
-      });
       await row.click({ button: 'right' });
       await expect
         .poll(() =>
@@ -147,9 +148,29 @@ test('Redirect from a message row confirms and sends the original without a comp
       await expect(dialog.getByText(subject, { exact: true })).toBeVisible();
     };
 
+    for (const theme of ['ui-dark', 'ui-light']) {
+      await mainWindow.evaluate(
+        (name) => (window as ReaderWindow).AppEnv.config.set('core.theme', name),
+        theme
+      );
+      await expect(mainWindow.locator('#message-list iframe').first()).toHaveCSS(
+        'color-scheme',
+        theme === 'ui-dark' ? 'dark' : 'light'
+      );
+      const icon = await more.screenshot({ path: testInfo.outputPath(`${theme}-actions.png`) });
+      const blank = await more.screenshot({
+        style: '.message-actions-ellipsis img { opacity: 0 }',
+      });
+      expect.soft(icon.equals(blank), `blank actions button in ${theme}`).toBe(false);
+    }
+
+    const to = dialog.getByRole('textbox', { name: 'To', exact: true });
+    await more.click();
+    await selectRedirect();
+    await to.press('Escape');
+    await expect(dialog).toHaveCount(0);
     await more.press('Enter');
     await selectRedirect();
-    const to = dialog.getByRole('textbox', { name: 'To', exact: true });
     const from = dialog.getByRole('combobox', { name: 'From', exact: true });
     const send = dialog.getByRole('button', { name: 'Send redirect' });
     await expect(from).toHaveValue('mail1');
@@ -225,7 +246,7 @@ test('Redirect from a message row confirms and sends the original without a comp
     );
 
     await mainWindow.evaluate(() => {
-      AppEnv.config.set('core.reading.groupByConversation', true);
+      (window as ReaderWindow).AppEnv.config.set('core.reading.groupByConversation', true);
     });
     await expect(originalRow).toHaveCount(0);
     await openRowRedirect(mainWindow.locator('#list-item-thread-000001'));
