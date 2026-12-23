@@ -129,7 +129,7 @@ describe('MailboxPerspective', function mailboxPerspective() {
         [row],
         'a1'
       );
-      expect(tasks.length).toBe(1);
+      expect(Array.isArray(tasks) && tasks.length).toBe(1);
       expect(tasks[0].sourceFolderIds).toEqual(['s']);
       expect(tasks[0].messageIds).toEqual(['m']);
     });
