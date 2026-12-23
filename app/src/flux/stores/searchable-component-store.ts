@@ -4,7 +4,6 @@ import DOMUtils from '../../dom-utils';
 import * as Actions from '../actions';
 import { MAX_MATCHES, CHAR_THRESHOLD } from '../../searchable-components/search-constants';
 import FocusedContentStore from './focused-content-store';
-import { Thread } from '../models/thread';
 
 class SearchableComponentStore extends MailspringStore {
   currentMatch = null;
@@ -18,21 +17,21 @@ class SearchableComponentStore extends MailspringStore {
   searchTerm = null;
   searchRegions: { [key: string]: HTMLElement } = {};
 
-  _lastThread?: Thread;
+  _lastThreadId?: string;
 
   constructor() {
     super();
 
-    this._lastThread = FocusedContentStore.focused('thread');
+    this._lastThreadId = FocusedContentStore.focused('thread')?.id;
 
     this.listenTo(Actions.findInThread, this._findInThread);
     this.listenTo(Actions.nextSearchResult, this._nextSearchResult);
     this.listenTo(Actions.previousSearchResult, this._previousSearchResult);
     this.listenTo(FocusedContentStore, () => {
-      const newThread = FocusedContentStore.focused('thread');
-      if (newThread !== this._lastThread) {
+      const threadId = FocusedContentStore.focused('thread')?.id;
+      if (threadId !== this._lastThreadId) {
         this._findInThread(null);
-        this._lastThread = newThread;
+        this._lastThreadId = threadId;
       }
     });
   }

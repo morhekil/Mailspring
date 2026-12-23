@@ -552,13 +552,14 @@ Key finding: The toast auto-dismisses after 3 seconds. Tests must click the Undo
 
 Tests implemented:
 - `Cmd+F` opens find bar (`.find-in-thread.enabled`), type a search term → match counter shows "X of Y", `Escape` closes bar
+- A read-status update for the selected message keeps the find field visible and focused in the individual-message view.
 - Next/Previous buttons navigate between matches (index advances and returns)
 
 Key findings:
 - Search requires minimum 2 characters (`CHAR_THRESHOLD = 2` in search-constants.ts)
 - Match highlights (`.search-match` elements) are rendered inside React virtual DOM components via `SearchableComponentMaker`, not as direct children of the main window. Verify results via the `.selection-progress` counter text ("X of Y") rather than querying for `.search-match` DOM elements.
 - When only 1 match exists, clicking Next wraps around and the counter stays "1 of 1" — tests must handle this gracefully.
-- Use `input.fill('term')` rather than `keyboard.type()` since the input receives focus automatically when the find bar opens.
+- Assert that the find input has focus before typing through the keyboard. The synthetic message contains one match for `original message`.
 
 **5. Composer field navigation and tokens** — DONE (added to `compose.spec.ts`)
 
