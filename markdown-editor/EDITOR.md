@@ -56,9 +56,12 @@ marker and drops the generated number. Unordered bullet glyphs stay hidden from 
 
 1. The editor cancels the browser's own edit when `beforeinput` is cancelable.
 2. A command turns the key into an `Edit`: a range of the source, its new text and the selection.
-3. `parse` reads the new source and `layout.ts` describes the elements to show for it.
+3. `parse` reads the new source and `layout.ts` describes the elements to show for it. The editor
+   reuses relative inline nodes for unchanged block text and assigns fresh source offsets. Text
+   with square-bracket syntax is parsed against the current draft's reference definitions.
 4. `view.ts` changes the DOM nodes that differ. The others stay, with their spelling marks.
-5. The editor sets the selection, scrolls to the cursor and calls `onChange`.
+5. The editor sets the selection, scrolls to the cursor and calls `onChange`. It reuses the caret's
+   rectangle across ancestors until a scroll moves it.
 
 Moving the cursor only adds or removes the class `md-on`, which shows the Markdown around it. Quote
 markers never show, because the borders stand for them. So `outsideQuoteMarkers` keeps the cursor and the

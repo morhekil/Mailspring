@@ -159,7 +159,7 @@ Measured on an Apple M1 Max with macOS 26.6.2 and headless Chromium 147.0.7727.1
 
 The 15.8 ms median increase at `9a34b56d0` comes from the blank-line stylesheet change. At the start of a draft, Enter inserts a line that takes up vertical space and moves the blocks below it. Separate measurements inside the key handler put median parsing at 7.4–7.7 ms, DOM updates at 4.1–4.2 ms, and selection and scroll at 0.3–0.5 ms each across the baseline, integrated editor and out-of-flow control. The slower build spends the extra time getting the changed layout to the next frame.
 
-`4355ac891` simplified the spacing so each blank line has the same height, and integration added layout containment for most groups. Taking blank lines out of flow recovered the baseline timing and removed the line's space. The editor keeps that space so the caret moves down on Enter and the line stays visible when the caret moves away. That spacing also matches the email. Printable-key latency in the composer has its own [open task](../.tasks/20261222T2345-check-long-draft-typing-latency.md).
+`4355ac891` simplified the spacing so each blank line has the same height, and integration added layout containment for most groups. Taking blank lines out of flow recovered the baseline timing and removed the line's space. The editor keeps that space so the caret moves down on Enter and the line stays visible when the caret moves away. That spacing also matches the email. The [composer typing and standalone scrolling results](../docs/fork/markdown-compose-performance.md) cover the printable-key and scrolling checks.
 
 ## Modules
 

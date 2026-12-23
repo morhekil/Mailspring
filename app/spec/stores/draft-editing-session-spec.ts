@@ -19,6 +19,8 @@ import { Contact } from '../../src/flux/models/contact';
 import { DestroyDraftTask } from '../../src/flux/tasks/destroy-draft-task';
 import { SendDraftTask } from '../../src/flux/tasks/send-draft-task';
 import { SyncbackDraftTask } from '../../src/flux/tasks/syncback-draft-task';
+import { parse } from '../../../markdown-editor/parser.ts';
+import * as markdownBody from '../../src/components/composer-editor/markdown-body';
 import {
   replaceMarkdownBody,
   splitMarkdownBody,
@@ -623,8 +625,7 @@ describe('Markdown draft recovery', () => {
       '<p style="margin:1em 0">three</p>\n</div>';
     const suffix = '<br/><signature id="a"><div>Team</div></signature><blockquote>Q</blockquote>';
 
-    const type = (text: string) =>
-      session.setMarkdownSource(text, replaceMarkdownBody(text, session.draft().body));
+    const type = (text: string) => session.setMarkdownDocument(parse(text));
     const receive = (body: string) =>
       session._onDraftChanged({
         type: 'persist',
@@ -683,6 +684,30 @@ describe('Markdown draft recovery', () => {
     it('keeps the saved HTML when only the signature changes', () => {
       const signed = suffix.replace('Team', 'New');
       session.setMarkdownSource(oldSource, oldAuthored + signed);
+      expect(session.draft().body).toBe(oldAuthored + signed);
+    });
+
+    it('publishes current HTML and generated content without rescanning the rendered body on edits', () => {
+      const split = spyOn(markdownBody, 'splitMarkdownBody').andCallThrough();
+      expect(session.markdownBodyParts()).toEqual([oldAuthored, suffix]);
+      split.reset();
+
+      for (const word of ['First', 'Second']) {
+        const text = `**${word}**\n\n`;
+        session.setMarkdownDocument(parse(text));
+        const [authored, generated] = session.markdownBodyParts();
+        expect(session.markdownSource).toBe(text);
+        expect(authored).toContain(`<strong>${word}</strong>`);
+        expect(authored).toContain('<div><br></div>');
+        expect(generated).toBe(suffix);
+        expect(session.draft().body).toBe(authored + suffix);
+      }
+      expect(split).not.toHaveBeenCalled();
+
+      const signed = suffix.replace('Team', 'New');
+      session.setMarkdownSource(session.markdownSource, session.markdownBodyParts()[0] + signed);
+      session.setMarkdownDocument(parse(oldSource));
+      expect(session.markdownBodyParts()).toEqual([oldAuthored, signed]);
       expect(session.draft().body).toBe(oldAuthored + signed);
     });
 

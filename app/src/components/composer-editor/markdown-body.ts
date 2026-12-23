@@ -1,12 +1,16 @@
 import { renderEmail } from '../../../../markdown-editor/email.ts';
 import { parse, type MarkdownDocument } from '../../../../markdown-editor/parser.ts';
 
-export function renderMarkdown(markdown: string | MarkdownDocument): string {
-  return renderEmail(typeof markdown === 'string' ? parse(markdown) : markdown);
-}
-
 export const MARKDOWN_BODY_START = '<div class="mailspring-markdown-body">';
 const authoredEnd = '</div>';
+
+export function renderAuthoredMarkdown(
+  markdown: string | MarkdownDocument,
+  render = renderEmail
+): string {
+  const rendered = render(typeof markdown === 'string' ? parse(markdown) : markdown);
+  return rendered ? `${MARKDOWN_BODY_START}${rendered}${authoredEnd}` : '';
+}
 
 export function splitMarkdownBody(body: string): [string, string] {
   if (!body.startsWith(MARKDOWN_BODY_START)) return ['', body];
@@ -24,8 +28,7 @@ export function splitMarkdownBody(body: string): [string, string] {
 
 export function replaceMarkdownBody(markdown: string | MarkdownDocument, body: string): string {
   const [, generated] = splitMarkdownBody(body);
-  const rendered = renderMarkdown(markdown);
-  return rendered ? `${MARKDOWN_BODY_START}${rendered}${authoredEnd}${generated}` : generated;
+  return renderAuthoredMarkdown(markdown) + generated;
 }
 
 export function markdownSignatureSpacing(generated: string): string {

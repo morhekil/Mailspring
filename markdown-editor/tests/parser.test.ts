@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { outline } from './outline.ts';
+import * as inline from '../inline.ts';
+import { parse } from '../parser.ts';
 
 function parses(name: string, fixtures: Record<string, string>) {
   test(name, () => {
@@ -9,6 +11,24 @@ function parses(name: string, fixtures: Record<string, string>) {
     }
   });
 }
+
+test('consecutive parses keep fresh offsets and references while reusing inline text', () => {
+  const cache = new inline.InlineParseCache();
+  const body =
+    '## **Heading**\n\n> Two *quote*\n> lines.\n\n👩‍👧 &amp; `code` <https://example.test>\n\n' +
+    '[read][docs]\n\n| a | b |\n|---|---|\n| x | `y` |\n\n';
+  const scratch = `${body}[docs]: https://example.test/first`;
+  const original = parse(scratch, cache);
+  const drafts = [
+    scratch,
+    `An extra **line**.\n\n${body}[docs]: https://example.test/new`,
+    body,
+    `*x*\r\n\r\n${body}`,
+    scratch,
+  ];
+  for (const source of drafts) assert.deepEqual(parse(source, cache), parse(source));
+  assert.deepEqual(original, parse(scratch));
+});
 
 parses('keeps every character of paragraphs and blank lines', {
   '': '',
