@@ -18,6 +18,8 @@ A single line break is a line break in the sent message, including in hard-wrapp
 
 Each edit updates the draft source and HTML before the key handler returns. The draft session keeps the boundary between authored HTML and the signature or quote when it builds the body. The composer and signature picker reuse that boundary. A body received from outside the edit uses its own boundary.
 
+The renderer reuses HTML from unchanged top-level paragraphs and headings. It renders square-bracket syntax against the current draft's reference definitions on every edit.
+
 The renderer supports paragraphs, headings, emphasis, lists, blockquotes, inline and fenced code, tables, strikethrough and explicit links. Raw HTML and image syntax stay as typed. Links accept HTTP, HTTPS and mailto destinations. [The parser notes](../../markdown-editor/PARSER.md) list the details.
 
 Unindented text after a list item becomes a paragraph. If the next marker uses the expected number and delimiter, numbering resumes below the paragraph in both the editor and the outgoing HTML. [List continuation examples](../../markdown-editor/README.md#how-lists-continue) show which lines belong to an item.

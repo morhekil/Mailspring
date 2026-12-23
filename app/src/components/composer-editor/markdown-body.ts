@@ -4,8 +4,11 @@ import { parse, type MarkdownDocument } from '../../../../markdown-editor/parser
 export const MARKDOWN_BODY_START = '<div class="mailspring-markdown-body">';
 const authoredEnd = '</div>';
 
-export function renderAuthoredMarkdown(markdown: string | MarkdownDocument): string {
-  const rendered = renderEmail(typeof markdown === 'string' ? parse(markdown) : markdown);
+export function renderAuthoredMarkdown(
+  markdown: string | MarkdownDocument,
+  render = renderEmail
+): string {
+  const rendered = render(typeof markdown === 'string' ? parse(markdown) : markdown);
   return rendered ? `${MARKDOWN_BODY_START}${rendered}${authoredEnd}` : '';
 }
 

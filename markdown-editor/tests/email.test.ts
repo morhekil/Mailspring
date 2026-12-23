@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderEmail } from '../email.ts';
+import * as email from '../email.ts';
 import { parse } from '../parser.ts';
 
 const p = '<p style="margin:0">';
@@ -13,6 +14,34 @@ function sends(name: string, fixtures: Record<string, string>) {
     }
   });
 }
+
+test('renders unchanged prose once and refreshes links and terminal code on each edit', () => {
+  const render = email.createEmailRenderer();
+  const prose = '**An ordinary paragraph**';
+  const previous = parse(
+    `${prose}\n\n[Read][doc]\n\n[doc]: https://example.test/old\n\n~~~\ncode\n`
+  );
+  assert.equal(render(previous), renderEmail(previous));
+
+  const next = parse(
+    `New heading\n===\n\n${prose}\n\n[Read][doc]\n\n[doc]: https://example.test/new\n\n~~~\ncode`
+  );
+  const expected = renderEmail(next);
+  const paragraph = next.children.find((node) => next.source.slice(node.from, node.to) === prose);
+  assert.ok(paragraph && 'children' in paragraph);
+  const children = paragraph.children;
+  let reads = 0;
+  Object.defineProperty(paragraph, 'children', {
+    get: () => {
+      reads++;
+      return children;
+    },
+  });
+
+  assert.equal(render(next), expected);
+  assert.equal(reads, 0);
+  assert.match(expected, /href="https:\/\/example.test\/new"/);
+});
 
 sends('nothing for an empty draft', { '': '' });
 

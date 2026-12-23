@@ -15,18 +15,44 @@ const noMargin = 'margin:0';
 // Mail clients drop an element without content, but not a line break.
 const emptyLine = '<div><br></div>\n';
 
+type ProseCache = {
+  previous: Map<string, string>;
+  current: Map<string, string>;
+};
+
+/** Reuses rendered prose from the previous edit in one draft session. */
+export function createEmailRenderer() {
+  let previous = new Map<string, string>();
+  return (document: MarkdownDocument) => {
+    const current = new Map<string, string>();
+    const html = render(document, { previous, current });
+    previous = current;
+    return html;
+  };
+}
+
 /** Renders the HTML fragment a writer sends. The host adds its wrapper, signature and quote. */
 export function renderEmail(document: MarkdownDocument): string {
+  return render(document);
+}
+
+function render(document: MarkdownDocument, cache?: ProseCache): string {
   const { source } = document;
   const endsInLineEnding = /[\r\n]$/.test(source);
 
-  const blocks = (nodes: MarkdownNode[]): string =>
-    withEmptyLines(nodes)
-      .map((node) => (typeof node === 'string' ? node : element(node)))
-      .join('');
+  const blocks = (nodes: MarkdownNode[], topLevel = false): string => {
+    let html = '';
+    for (const node of withEmptyLines(nodes)) {
+      html += typeof node === 'string' ? node : element(node, topLevel);
+    }
+    return html;
+  };
 
-  const content = (nodes: MarkdownNode[]): string =>
-    nodes.map((node) => ('children' in node ? element(node) : leaf(node))).join('');
+  const content = (nodes: MarkdownNode[]): string => {
+    let html = '';
+    for (const node of nodes) html += 'children' in node ? element(node) : leaf(node);
+    return html;
+  };
 
   const leaf = ({ kind, from, to, value }: MarkdownLeaf): string => {
     if (kind === 'text') return escapeHtml(value ?? source.slice(from, to));
@@ -93,12 +119,20 @@ export function renderEmail(document: MarkdownDocument): string {
     return `<pre style="${noMargin};white-space:pre-wrap"><code${name}>${text}${lastEnding}</code></pre>\n`;
   };
 
-  const element = (node: MarkdownElement): string => {
+  const element = (node: MarkdownElement, topLevel = false): string => {
     switch (node.kind) {
       case 'paragraph':
-        return `<p style="${noMargin}">${content(node.children)}</p>\n`;
-      case 'heading':
-        return `<h${node.level} style="${noMargin}">${content(node.children)}</h${node.level}>\n`;
+      case 'heading': {
+        const tag = node.kind === 'paragraph' ? 'p' : `h${node.level}`;
+        const text = topLevel && cache ? source.slice(node.from, node.to) : '';
+        // A reference can resolve differently after an edit elsewhere in the draft.
+        const key = text && !text.includes('[') ? `${tag}\0${text}` : '';
+        const html =
+          (key && cache?.previous.get(key)) ||
+          `<${tag} style="${noMargin}">${content(node.children)}</${tag}>\n`;
+        if (key) cache?.current.set(key, html);
+        return html;
+      }
       case 'blockquote': {
         const style = `${noMargin};padding:0 0 0 1em;border-left:2px solid #ccc`;
         const html = blocks(node.children);
@@ -140,7 +174,7 @@ export function renderEmail(document: MarkdownDocument): string {
 
   const { children, to } = document;
   const endsInEmptyLine = endsInLineEnding && children.at(-1)?.kind !== 'codeBlock';
-  return blocks(endsInEmptyLine ? [...children, { kind: 'blank', from: to, to }] : children);
+  return blocks(endsInEmptyLine ? [...children, { kind: 'blank', from: to, to }] : children, true);
 }
 
 /**

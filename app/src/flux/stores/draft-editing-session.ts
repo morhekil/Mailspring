@@ -25,6 +25,7 @@ import {
   splitMarkdownBody,
 } from '../../components/composer-editor/markdown-body';
 import type { MarkdownDocument } from '../../../../markdown-editor/parser.ts';
+import { createEmailRenderer } from '../../../../markdown-editor/email.ts';
 
 export type MessageWithEditorState = Message & { bodyEditorState: any };
 
@@ -216,6 +217,7 @@ export class DraftEditingSession extends MailspringStore {
   private _markdownChanged = false;
   private _savedMarkdown: { source: string; authored: string } | null = null;
   private _markdownBody: { body: string; parts: readonly [string, string] } | null = null;
+  private _renderEmail = createEmailRenderer();
   changes = new DraftChangeSet({
     onAddChanges: (changes) => this.changeSetApplyChanges(changes),
     onCommit: () => this.changeSetCommit(), // for specs
@@ -603,7 +605,7 @@ export class DraftEditingSession extends MailspringStore {
     const authored =
       source === this._savedMarkdown?.source
         ? this._savedMarkdown.authored
-        : renderAuthoredMarkdown(markdown);
+        : renderAuthoredMarkdown(markdown, this._renderEmail);
     const body = authored + generated;
     // The view reads the boundary during the synchronous notification from changes.add.
     this._markdownBody = { body, parts: [authored, generated] };
