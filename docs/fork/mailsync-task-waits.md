@@ -16,6 +16,8 @@ Mailspring leaves unsaved draft edits in the open composer when a save is interr
 
 With Undo Send off, **Send** waits for Mailsync to confirm that it saved the send task before closing a pop-out. If submission is lost or unconfirmed, Mailspring clears the sending indicator and leaves the draft and its attachments available. A lost submission can be sent again from the draft. Check Sent before trying again after an unconfirmed submission. Mailspring never creates a second send task automatically.
 
+Mailsync saves a marker before starting remote delivery. If it restarts before saving confirmation, it completes the original task with `send-delivery-uncertain` and skips the SMTP or Graph submission. Mailspring restores the draft and keeps its attachments available. Check Sent before retrying. A server can accept delivery before a Sent copy exists. Mailsync saves confirmation in the same SQLite transaction that removes the local draft. A restarted task can report success once that transaction has committed.
+
 Interrupted cross-account moves stop at the failed step. Repeat the same move after checking the source and destination. Mailspring uses the existing transfer checkpoints to verify copies already made. [Cross-account message transfers](move-between-accounts.md)
 
 General tasks are never requeued by this check. Send Later [recovers the latest schedule metadata](scheduled-delivery.md) from the current draft and holds delivery of that draft until the schedule is saved. It uses the saved schedule for other drafts.
@@ -28,7 +30,9 @@ On macOS 26.6.2 with Electron 45.6.1 and Mailsync `4b0662f61`, the `ac7c0cd94` b
 
 The [immediate Send smoke](../../playwright/tests/immediate-send-interruption.spec.ts) closes one child before the handshake and replaces another after Send reaches its stdin. In both cases it checks the feedback, the sending indicator, the open composer, the saved draft and the attachment bytes. The loopback server receives no mail after either interruption. An explicit second click after the confirmed loss delivers one message with the attachment and a matching Sent copy.
 
-Run this smoke with Python 3, the pinned engine and ICU data, and the engine checkout's `mailsync/test/fakeimap` fixture. Use a separate output directory and a background Electron launch.
+The remote cases stop the child after the delivery marker is durable. The first stops before SMTP accepts the message. The second stops after SMTP confirms acceptance and files its Sent copy, while the engine looks up that copy over IMAP. Both read back the original terminal task, the restored composer, the draft and the attachment bytes. The first leaves the SMTP queue and Sent empty. The second leaves exactly one message in each, with the original attachment bytes.
+
+Run this smoke with Python 3, the pinned engine and ICU data, and the engine checkout's `mailsync/test/fakeimap` fixture. A Release engine requires `mailspring` in its executable path. Use a separate output directory and a background Electron launch.
 
 ```sh
 scratch=$(mktemp -d)

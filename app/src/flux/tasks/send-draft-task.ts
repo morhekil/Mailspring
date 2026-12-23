@@ -189,7 +189,14 @@ export class SendDraftTask extends Task {
     let errorMessage = null;
     let errorDetail = null;
 
-    if (key === 'no-sent-folder') {
+    if (key === 'send-delivery-uncertain') {
+      errorMessage =
+        this.source === REDIRECT_SOURCE
+          ? localized('Delivery could not be confirmed. Check Sent before trying again.')
+          : localized(
+              'Delivery could not be confirmed. Your draft is still available. Check Sent before trying again.'
+            );
+    } else if (key === 'no-sent-folder') {
       errorMessage = localized(
         'Your `Sent Mail` folder could not be automatically detected. Visit Preferences > Accounts to choose a Sent folder and then try again.'
       );
@@ -255,7 +262,9 @@ export class SendDraftTask extends Task {
     if (this.source === REDIRECT_SOURCE) {
       const AttachmentStore: typeof import('../stores/attachment-store').default =
         require('../stores/attachment-store').default;
-      AttachmentStore.deleteFilesOwnedByDraft(this.draft.files);
+      if (key !== 'send-delivery-uncertain') {
+        AttachmentStore.deleteFilesOwnedByDraft(this.draft.files);
+      }
       AppEnv.showErrorDialog(errorMessage, { detail: errorDetail });
       return;
     }

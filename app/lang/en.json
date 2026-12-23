@@ -490,6 +490,8 @@
   "Deleting draft": "Deleting draft",
   "Deleting event...": "Deleting event...",
   "Deleting folders and labels cannot be undone and it may take a few minutes for changes to sync to Mailspring.": "Deleting folders and labels cannot be undone and it may take a few minutes for changes to sync to Mailspring.",
+  "Delivery could not be confirmed. Check Sent before trying again.": "Delivery could not be confirmed. Check Sent before trying again.",
+  "Delivery could not be confirmed. Your draft is still available. Check Sent before trying again.": "Delivery could not be confirmed. Your draft is still available. Check Sent before trying again.",
   "Describe a new way to see your mail, like a package tracker or a chart of your receipts, and Mailspring builds it as a View. Views run privately on your computer.": "Describe a new way to see your mail, like a package tracker or a chart of your receipts, and Mailspring builds it as a View. Views run privately on your computer.",
   "Describe a plugin, like a package tracker, a CRM sidebar, or a chart of your receipts, and Mailspring builds it. Views run privately on your computer.": "Describe a plugin, like a package tracker, a CRM sidebar, or a chart of your receipts, and Mailspring builds it. Views run privately on your computer.",
   "Describe your View and share example emails. Mailspring's cloud AI builds it with you.": "Describe your View and share example emails. Mailspring's cloud AI builds it with you.",

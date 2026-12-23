@@ -19,6 +19,7 @@ type DraftSession = {
 };
 type Command = { task?: QueuedTask };
 type Trace = { queued: string[]; written: string[] };
+type Interruption = 'lost' | 'unconfirmed' | 'pre-acceptance' | 'post-acceptance';
 type Bridge = {
   clients(): Record<string, Client>;
   forceRelaunchClient(account: Account): Promise<void>;
@@ -27,7 +28,7 @@ type Bridge = {
 declare const window: Window & {
   AppEnv: {
     getLoadSettings(): { resourcePath: string };
-    getWindowProps(): { headerMessageId: string };
+    getWindowProps(): { headerMessageId: string; errorMessage?: string };
     mailsyncBridge: Bridge;
     showErrorDialog(message: string): void;
   };
@@ -64,7 +65,7 @@ async function pid(page: Page, ready: boolean) {
   }, ready);
 }
 
-async function armFault(page: Page, mode: 'lost' | 'unconfirmed') {
+async function armFault(page: Page, mode: Interruption) {
   await page.evaluate(async (mode) => {
     const app = window;
     const bridge = app.AppEnv.mailsyncBridge;
@@ -97,6 +98,11 @@ async function armFault(page: Page, mode: 'lost' | 'unconfirmed') {
         watch(this._proc);
       };
       await bridge.forceRelaunchClient(account);
+    } else if (mode !== 'unconfirmed') {
+      const child = bridge.clients()[account.id]._proc;
+      if (!child) throw new Error('Missing Mailsync child');
+      app.interruptedChild = child;
+      watch(child);
     }
     const send = bridge.sendMessageToAccount.bind(bridge);
     bridge.sendMessageToAccount = (id, command) => {
@@ -115,7 +121,7 @@ async function armFault(page: Page, mode: 'lost' | 'unconfirmed') {
   }, mode);
 }
 
-for (const mode of ['lost', 'unconfirmed'] as const) {
+for (const mode of ['lost', 'unconfirmed', 'pre-acceptance', 'post-acceptance'] as const) {
   test(`immediate Send keeps the draft when submission is ${mode}`, async ({}, testInfo) => {
     test.skip(process.platform === 'win32', 'Requires POSIX child process signals');
     test.setTimeout(90_000);
@@ -123,7 +129,7 @@ for (const mode of ['lost', 'unconfirmed'] as const) {
     fs.mkdirSync(directory, { recursive: true });
     const server = spawn(
       'python3',
-      [path.join(REPO_ROOT, 'playwright/fixtures/immediate-send-server.py'), directory],
+      [path.join(REPO_ROOT, 'playwright/fixtures/immediate-send-server.py'), directory, mode],
       {
         env: { ...process.env, PYTHONPATH: path.join(REPO_ROOT, 'mailsync/test') },
       }
@@ -139,6 +145,7 @@ for (const mode of ['lost', 'unconfirmed'] as const) {
       const mailFile = path.join(directory, 'mail.json');
       const mail = () =>
         readJson<{
+          attempts: number;
           smtp: { id: string; subject: string; files: Record<string, string> }[];
           sent: string[];
         }>(mailFile);
@@ -224,6 +231,7 @@ for (const mode of ['lost', 'unconfirmed'] as const) {
       await expect.poll(persistedDraft).toEqual({ subject, recipient: 'account1@example.test' });
       const send = composer.locator('.btn-send').first();
       const trace = () => main.evaluate(() => window.sendTrace);
+      const inRemotePhase = mode === 'pre-acceptance' || mode === 'post-acceptance';
 
       const originalPid = await pid(main, true);
       await armFault(main, mode);
@@ -233,26 +241,78 @@ for (const mode of ['lost', 'unconfirmed'] as const) {
       }
       await send.click();
       await expect.poll(async () => (await trace()).queued.length).toBe(1);
-      await expect(editor).toHaveAttribute('contenteditable', 'false');
-      await expect
-        .poll(() => composer.evaluate((id) => window.$m.DraftStore.isSendingDraft(id), saved.id))
-        .toBe(true);
       const before = await trace();
       expect(before.written).toEqual(mode === 'lost' ? [] : before.queued);
+      const taskRow = () => {
+        const db = openTestDB(configDir);
+        try {
+          return db
+            .prepare(
+              `SELECT status, json_extract(data, '$._performRemoteRan') AS started,
+               json_extract(data, '$.error.key') AS error FROM Task WHERE id = ?`
+            )
+            .get(before.queued[0]);
+        } finally {
+          db.close();
+        }
+      };
+      const messageId = `<${saved.id}>`;
+      const expectedMail =
+        mode === 'post-acceptance'
+          ? {
+              attempts: 1,
+              smtp: [{ id: messageId, subject, files: { [filename]: contents } }],
+              sent: [messageId],
+            }
+          : { attempts: 1, smtp: [], sent: [] };
+      if (inRemotePhase) {
+        await expect.poll(() => fs.existsSync(path.join(directory, 'delivery-paused'))).toBe(true);
+        await expect.poll(taskRow).toEqual({ status: 'remote', started: 1, error: null });
+        await expect.poll(mail).toEqual(expectedMail);
+        await expect.poll(() => composer.isClosed()).toBe(true);
+      } else {
+        await expect(editor).toHaveAttribute('contenteditable', 'false');
+        await expect
+          .poll(() => composer.evaluate((id) => window.$m.DraftStore.isSendingDraft(id), saved.id))
+          .toBe(true);
+      }
       const interruptedPid = await pid(main, false);
       expect(interruptedPid).toBeGreaterThan(0);
-      expect(interruptedPid === originalPid).toBe(mode === 'unconfirmed');
+      expect(interruptedPid === originalPid).toBe(mode !== 'lost');
 
       await main.evaluate(async (mode) => {
         const app = window;
         const child = app.interruptedChild;
         if (!child) throw new Error('Missing interrupted Mailsync process');
-        if (mode === 'unconfirmed') {
+        if (mode !== 'lost') {
           await app.AppEnv.mailsyncBridge.forceRelaunchClient(app.$m.AccountStore.accounts()[0]);
         }
         child.stdout.resume();
         if (!child.kill('SIGKILL')) throw new Error('Could not terminate interrupted Mailsync');
       }, mode);
+      if (inRemotePhase) {
+        await expect.poll(taskRow).toEqual({
+          status: 'complete',
+          started: 1,
+          error: 'send-delivery-uncertain',
+        });
+        const restored = await waitForPopout(electronApp, main);
+        expect(
+          await restored.evaluate(() => window.AppEnv.getWindowProps().errorMessage)
+        ).toContain('Check Sent before trying again');
+        await expect(markdownEditor(restored)).toHaveAttribute('contenteditable', 'true');
+        await expect(markdownEditor(restored)).toContainText('Synthetic message body.');
+        await expect(restored.getByText(filename, { exact: true })).toBeVisible();
+        expect(fs.readFileSync(saved.file, 'utf8')).toBe(contents);
+        expect(persistedDraft()).toEqual({ subject, recipient: 'account1@example.test' });
+        expect(await trace()).toEqual(before);
+        expect(mail()).toEqual(expectedMail);
+        await testInfo.attach('send-trace', {
+          body: JSON.stringify({ before, after: await trace(), terminal: taskRow(), mail: mail() }),
+          contentType: 'application/json',
+        });
+        return;
+      }
       await expect
         .poll(() => composer.evaluate(() => window.sendFeedback))
         .toContain(
@@ -272,25 +332,20 @@ for (const mode of ['lost', 'unconfirmed'] as const) {
           return current > 0 && current !== interruptedPid;
         })
         .toBe(true);
-      const db = openTestDB(configDir);
-      try {
-        expect(
-          db.prepare('SELECT id FROM Task WHERE id = ?').get(before.queued[0])
-        ).toBeUndefined();
-      } finally {
-        db.close();
-      }
+      expect(taskRow()).toBeUndefined();
       expect(await trace()).toEqual(before);
-      expect(mail()).toEqual({ smtp: [], sent: [] });
+      expect(mail()).toEqual({ attempts: 0, smtp: [], sent: [] });
 
       if (mode === 'lost') {
         await send.click();
         await expect.poll(async () => (await trace()).queued.length).toBe(2);
         await expect.poll(() => composer.isClosed()).toBe(true);
         await expect.poll(() => mail().sent.length).toBe(1);
-        const { smtp, sent } = mail();
+        const { attempts, smtp, sent } = mail();
+        expect(attempts).toBe(1);
         expect(smtp).toEqual([{ id: sent[0], subject, files: { [filename]: contents } }]);
         await expect.poll(persistedDraft).toBeUndefined();
+        await expect.poll(() => fs.existsSync(saved.file)).toBe(false);
       }
       await testInfo.attach('send-trace', {
         body: JSON.stringify({ before, after: await trace(), mail: mail() }),
