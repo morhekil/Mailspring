@@ -1,8 +1,8 @@
-import { execFile } from 'child_process';
 import path from 'path';
 import { File } from 'mailspring-exports';
 import { ipcRenderer } from 'electron';
 import { developerToolsAvailable } from '../developer-tools';
+import { PreviewTimeout, ThumbnailWidth } from './thumbnail-settings';
 
 // Generate token via IPC to ensure it's stored in the main process
 async function generatePreviewToken(previewPath: string): Promise<string> {
@@ -40,9 +40,6 @@ const captureQueue = [];
 const filesRoot = __dirname.replace('app.asar', 'app.asar.unpacked');
 
 const FileSizeLimit = 5 * 1024 * 1024;
-const ThumbnailWidth = 320 * (11 / 8.5);
-// Budget for generating a single thumbnail, shared by both strategies.
-const PreviewTimeout = 5000;
 const QuicklookIsAvailable = process.platform === 'darwin';
 const PDFJSRoot = path.join(filesRoot, 'pdfjs-4.3.136');
 
@@ -300,7 +297,11 @@ export async function generatePreview({
   const strategy = strategyForPreviewing(file.displayExtension());
 
   if (strategy === 'quicklook') {
-    return await _generateQuicklookPreview({ filePath });
+    return await ipcRenderer.invoke(
+      'quickpreview:generateQuicklookThumbnail',
+      filePath,
+      window.devicePixelRatio
+    );
   } else if (strategy) {
     return await _generateCrossplatformPreview({ file, filePath, previewPath, strategy });
   } else {
@@ -450,51 +451,4 @@ async function _generateNextCrossplatformPreview() {
   };
 
   captureWindow.once('page-title-updated', onRendererSuccess);
-}
-
-async function _generateQuicklookPreview({ filePath }: { filePath: string }) {
-  const dirQuoted = path.dirname(filePath).replace(/"/g, '\\"');
-  const pathQuoted = filePath.replace(/"/g, '\\"');
-
-  return new Promise((resolve) => {
-    const cmd = '/usr/bin/qlmanage';
-    const args = [
-      '-t',
-      '-f',
-      `${window.devicePixelRatio}`,
-      '-s',
-      `${ThumbnailWidth}`,
-      '-o',
-      dirQuoted,
-      pathQuoted,
-    ];
-
-    // qlmanage can hang indefinitely rather than failing -- an attachment saved
-    // without an extension is enough to do it, and Mailspring writes those out
-    // as "noname". Without a timeout the callback never fires and the child is
-    // never reaped, so each one leaks holding a pkd connection open; enough of
-    // them exhausts pkd's thread pool and every app that builds a Share menu
-    // then deadlocks on a synchronous XPC call to it.
-    // SIGKILL rather than the default SIGTERM: qlmanage handles SIGTERM and
-    // exits 0, so the timeout would look like a success and we would report a
-    // thumbnail that was never written.
-    execFile(
-      cmd,
-      args,
-      { timeout: PreviewTimeout, killSignal: 'SIGKILL' },
-      (error, stdout, stderr) => {
-        // Note: sometimes qlmanage outputs to stderr but still successfully
-        // produces a thumbnail. It complains about bad plugins pretty often.
-        if (
-          error ||
-          stdout.match(/No thumbnail created/i) ||
-          (stderr && !stdout.includes('produced one thumbnail'))
-        ) {
-          resolve(false);
-        } else {
-          resolve(true);
-        }
-      }
-    );
-  });
 }

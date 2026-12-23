@@ -1,6 +1,8 @@
-import { IpcMain, IpcMainInvokeEvent } from 'electron/main';
+import { App, IpcMain, IpcMainInvokeEvent } from 'electron/main';
+import { ChildProcess, execFile } from 'child_process';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import { PreviewTimeout, ThumbnailWidth } from '../quickpreview/thumbnail-settings';
 import { handleFromMailspringWindows } from './trusted-ipc';
 
 const fs = require('fs');
@@ -145,7 +147,7 @@ const finishCapture = async (event: IpcMainInvokeEvent, previewToken: string) =>
   fs.writeFileSync(resolvedPath, img.toPNG());
 };
 
-export function registerQuickpreviewIPCHandlers(ipcMain: IpcMain) {
+export function registerQuickpreviewIPCHandlers(ipcMain: IpcMain, app: Pick<App, 'once'>) {
   ipcMain.handle('quickpreview:previewFileAsString', previewFileAsString);
   ipcMain.handle('quickpreview:previewFileAsBuffer', previewFileAsBuffer);
   ipcMain.handle('quickpreview:previewFileAsMammothHTML', previewFileAsMammothHTML);
@@ -159,4 +161,44 @@ export function registerQuickpreviewIPCHandlers(ipcMain: IpcMain) {
   handleFromMailspringWindows(ipcMain, 'quickpreview:cleanupToken', (_, token: string) => {
     cleanupPreviewToken(token);
   });
+
+  const thumbnailWorkers = new Set<ChildProcess>();
+  app.once('will-quit', () => {
+    for (const worker of thumbnailWorkers) worker.kill('SIGKILL');
+  });
+  handleFromMailspringWindows(
+    ipcMain,
+    'quickpreview:generateQuicklookThumbnail',
+    (_, filePath: string, scale: number) => {
+      if (process.platform !== 'darwin' || !Number.isFinite(scale) || scale <= 0) return false;
+      const attachment = checkPathIsWithinFiles(filePath);
+      const args = [
+        '-t',
+        '-f',
+        `${scale}`,
+        '-s',
+        `${ThumbnailWidth}`,
+        '-o',
+        path.dirname(attachment),
+        attachment,
+      ];
+      return new Promise<boolean>((resolve) => {
+        // qlmanage can hang on extensionless files and reports success if stopped with SIGTERM.
+        const worker = execFile(
+          '/usr/bin/qlmanage',
+          args,
+          { timeout: PreviewTimeout, killSignal: 'SIGKILL' },
+          (error, stdout, stderr) => {
+            resolve(
+              !error &&
+                !/No thumbnail created/i.test(stdout) &&
+                (!stderr || stdout.includes('produced one thumbnail'))
+            );
+          }
+        );
+        thumbnailWorkers.add(worker);
+        worker.once('close', () => thumbnailWorkers.delete(worker));
+      });
+    }
+  );
 }
