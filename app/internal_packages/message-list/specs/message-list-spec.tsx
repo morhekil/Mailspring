@@ -2,7 +2,14 @@ import React from 'react';
 import ReactDOM from 'react-dom';
 import ReactTestUtils from 'react-dom/test-utils';
 
-import { Thread, Contact, Message, MessageStore, MailspringTestUtils } from 'mailspring-exports';
+import {
+  Thread,
+  Contact,
+  DraftStore,
+  Message,
+  MessageStore,
+  MailspringTestUtils,
+} from 'mailspring-exports';
 
 import MessageParticipants from '../lib/message-participants';
 import MessageItemContainer from '../lib/message-item-container';
@@ -151,8 +158,7 @@ const testThread = new Thread({
 
 describe('MessageList', function () {
   beforeEach(function () {
-    MessageStore._items = [];
-    (MessageStore as any)._threadId = null;
+    MessageStore._setStoreDefaults();
     spyOn(MessageStore, 'itemsLoading').andCallFake(() => false);
 
     this.messageList = ReactTestUtils.renderIntoDocument(<MessageList />);
@@ -170,6 +176,51 @@ describe('MessageList', function () {
     );
 
     expect(items.length).toBe(0);
+  });
+
+  it('shows a sending reply newest until it becomes a sent message and returns failed drafts', function () {
+    const original = new Message({ ...m1, headerMessageId: 'older@example.test' });
+    const reply = new Message({
+      ...draftMessages[0],
+      replyToHeaderMessageId: original.headerMessageId,
+    });
+    const { headerMessageId } = reply;
+    let sending = false;
+    spyOn(DraftStore, 'isSendingDraft').andCallFake((id) => id === headerMessageId && sending);
+    const renderedMessages = () =>
+      ReactTestUtils.scryRenderedComponentsWithType(this.messageList, MessageItemContainer).map(
+        (item) => item.props.message.id
+      );
+
+    MessageStore._thread = testThread;
+    MessageStore._items = [original, reply, m2];
+    MessageStore._expandItemsToDefault();
+    MessageStore.trigger();
+    expect(renderedMessages()).toEqual([original.id, reply.id, m2.id]);
+
+    sending = true;
+    DraftStore.trigger({ headerMessageId });
+    expect(renderedMessages()).toEqual([original.id, m2.id, reply.id]);
+    expect(reply.replyToHeaderMessageId).toBe(original.headerMessageId);
+
+    sending = false;
+    DraftStore.trigger({ headerMessageId });
+    expect(renderedMessages()).toEqual([original.id, reply.id, m2.id]);
+
+    sending = true;
+    DraftStore.trigger({ headerMessageId });
+    sending = false;
+    DraftStore._onSendDraftSuccess({ headerMessageId });
+    expect(renderedMessages()).toEqual([original.id, m2.id, reply.id]);
+    const list = ReactDOM.findDOMNode(this.messageList) as HTMLElement;
+    expect(list.querySelectorAll('.message-header.pending').length).toBe(1);
+
+    const sent = new Message({ ...reply, id: 'sent', draft: false });
+    MessageStore._items = [original, m2, sent];
+    MessageStore._expandItemsToDefault();
+    MessageStore.trigger();
+    expect(renderedMessages()).toEqual([original.id, m2.id, sent.id]);
+    expect(list.querySelectorAll('.message-header.pending').length).toBe(0);
   });
 
   describe('Populated Message list', function () {

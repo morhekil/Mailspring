@@ -74,15 +74,15 @@ export default class MessageItemContainer extends React.Component<
     });
   }
 
-  _onSendingStateChanged = ({ headerMessageId }) => {
-    if (headerMessageId === this.props.message.headerMessageId) {
+  _onSendingStateChanged = ({ headerMessageId, deliverySucceeded }) => {
+    if (!deliverySucceeded && headerMessageId === this.props.message.headerMessageId) {
       this.setState(this._getStateFromStores());
     }
   };
 
   _getStateFromStores(props = this.props) {
     return {
-      isSending: DraftStore.isSendingDraft(props.message.headerMessageId),
+      isSending: !!props.message.draft && DraftStore.isSendingDraft(props.message.headerMessageId),
     };
   }
 
