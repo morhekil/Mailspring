@@ -152,7 +152,7 @@ describe('MovePickerPopover', function () {
     expect(ids).not.toContain(this.inboxCategory.id);
   });
 
-  it('finds nested destinations by account and path even when the folder names match', function () {
+  it('matches folder paths and ignores account labels, names and addresses', function () {
     setupFor.call(this);
     const foreign = new Label({
       id: 'foreign-2026',
@@ -164,12 +164,18 @@ describe('MovePickerPopover', function () {
       path: 'Clients/Travel/2026',
       accountId: TEST_ACCOUNT_ID,
     });
-    const observable = MailspringTestUtils.mockObservable([local, foreign], {});
+    const redstar = new Folder({
+      id: 'redstar',
+      path: 'INBOX/redstar',
+      accountId: TEST_ACCOUNT_ID,
+    });
+    const observable = MailspringTestUtils.mockObservable([local, foreign, redstar], {});
     (observable as any).sort = () => observable;
     (Categories.forAccount as any).andReturn(observable);
     spyOn(AccountStore, 'accountForId').andCallFake((id) => ({
       label: id === 'foreign' ? 'Work Mail' : 'Personal Mail',
-      emailAddress: `${id}@example.test`,
+      name: 'Example Person',
+      emailAddress: `${id}@redstarpoker.test`,
     }));
     spyOn(CategoryStore, 'getTrashCategory').andReturn(
       new Folder({ role: 'trash', path: 'Trash' })
@@ -183,8 +189,16 @@ describe('MovePickerPopover', function () {
     expect(view.textContent).not.toContain('Personal Mail');
     expect(view.querySelector('.move-destination-account').textContent).toBe('Work Mail');
     const input = view.querySelector('input');
-    ReactTestUtils.Simulate.change(input, { target: { value: 'Work Clients 2026' } } as any);
-    expect(view.textContent).toContain('Clients/Travel/2026');
+    const search = (value: string) => {
+      ReactTestUtils.Simulate.change(input, { target: { value } } as any);
+      return Array.from(view.querySelectorAll('.category-item:not(.category-create-new)')).map(
+        (row) => row.textContent
+      );
+    };
+    expect(search('redstar')).toEqual(['INBOX/redstar']);
+    expect(search('Work')).toEqual([]);
+    expect(search('Person')).toEqual([]);
+    expect(search('Clients 2026').length).toBe(2);
     expect(view.textContent).toContain('Work Mail');
     expect(view.textContent).not.toContain('Personal Mail');
   });
