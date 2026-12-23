@@ -14,6 +14,7 @@ import {
   InjectedComponentSet,
   InjectedComponent,
 } from 'mailspring-component-kit';
+import { MARKDOWN_BODY_START } from '../../../src/components/composer-editor/markdown-body';
 
 import MessageParticipants from './message-participants';
 import MessageItemBody from './message-item-body';
@@ -146,7 +147,7 @@ export default class MessageItem extends React.Component<MessageItemProps, Messa
     );
   }
 
-  _renderAttachments() {
+  _renderAttachments(markdown: boolean) {
     const { files = [], body, id } = this.props.message;
     const { filePreviewPaths, downloads } = this.state;
     let attachedFiles = files.filter(
@@ -162,7 +163,7 @@ export default class MessageItem extends React.Component<MessageItemProps, Messa
     }
 
     return (
-      <div>
+      <div className={markdown ? 'markdown-message-attachments' : undefined}>
         {files.length > 1 ? this._renderDownloadAllButton() : null}
         {attachedFiles.length > 0 && (
           <div className="attachments-area">
@@ -369,10 +370,10 @@ export default class MessageItem extends React.Component<MessageItemProps, Messa
   }
 
   _renderFull() {
-    const senderName =
-      this.props.message.from && this.props.message.from[0]
-        ? this.props.message.from[0].displayName()
-        : localized('Unknown');
+    const { message } = this.props;
+    const markdown = !!message.body?.startsWith(MARKDOWN_BODY_START);
+    const attachments = this._renderAttachments(markdown);
+    const senderName = message.from?.[0]?.displayName() ?? localized('Unknown');
     return (
       <article
         className={this.props.className}
@@ -381,8 +382,12 @@ export default class MessageItem extends React.Component<MessageItemProps, Messa
         <div className="message-item-white-wrap">
           <div className="message-item-area">
             {this._renderHeader()}
-            <MessageItemBody message={this.props.message} downloads={this.state.downloads} />
-            {this._renderAttachments()}
+            <MessageItemBody
+              message={message}
+              downloads={this.state.downloads}
+              attachments={markdown && attachments}
+            />
+            {!markdown && attachments}
             {this._renderFooterStatus()}
           </div>
         </div>

@@ -11,6 +11,7 @@ import {
 } from 'mailspring-exports';
 import { adjustImages } from './adjust-images';
 import EmailFrameStylesStore from './email-frame-styles-store';
+import { MARKDOWN_BODY_START } from '../../../src/components/composer-editor/markdown-body';
 import {
   backgroundColorBehind,
   hasMostlyLightText,
@@ -224,6 +225,15 @@ export default class EmailFrame extends React.Component<EmailFrameProps> {
       }
       width = doc.body.scrollWidth;
       height = doc.body.scrollHeight;
+    }
+
+    // Match the composer's subpixel line heights while keeping any scroll overflow.
+    const contentHeight = entry.contentRect.height;
+    if (
+      this.props.message.body?.startsWith(MARKDOWN_BODY_START) &&
+      Math.abs(contentHeight - height) < 1
+    ) {
+      height = contentHeight;
     }
 
     if (width > iframeEl.clientWidth) {

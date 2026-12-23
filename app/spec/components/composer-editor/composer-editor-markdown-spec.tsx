@@ -222,6 +222,19 @@ describe('ComposerEditorMarkdown', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('shows the same automatic signature gap as the sent message', () => {
+    render(
+      'Hello\n\n',
+      '<div class="mailspring-markdown-body"><p>Hello</p><div><br></div></div>' +
+        '<br><br><signature id="sample">Signature</signature>'
+    );
+    const frame = host.querySelector('iframe');
+    waitsFor(() => !!frame?.contentDocument?.querySelector('signature'), 'generated signature');
+    runs(() => {
+      expect(frame.contentDocument.querySelectorAll('br').length).toBe(1);
+    });
+  });
+
   it('keeps the generated quote in a script-free frame when authored HTML changes', () => {
     render('Hello');
     expect(host.querySelector('iframe')).toBeNull();

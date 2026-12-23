@@ -5,11 +5,11 @@ export function renderMarkdown(markdown: string | MarkdownDocument): string {
   return renderEmail(typeof markdown === 'string' ? parse(markdown) : markdown);
 }
 
-const authoredStart = '<div class="mailspring-markdown-body">';
+export const MARKDOWN_BODY_START = '<div class="mailspring-markdown-body">';
 const authoredEnd = '</div>';
 
 export function splitMarkdownBody(body: string): [string, string] {
-  if (!body.startsWith(authoredStart)) return ['', body];
+  if (!body.startsWith(MARKDOWN_BODY_START)) return ['', body];
   // Authored HTML has a div for each blank line. The renderer escapes any div that a writer types.
   let depth = 0;
   for (const { 0: tag, index } of body.matchAll(/<\/?div\b/g)) {
@@ -25,5 +25,10 @@ export function splitMarkdownBody(body: string): [string, string] {
 export function replaceMarkdownBody(markdown: string | MarkdownDocument, body: string): string {
   const [, generated] = splitMarkdownBody(body);
   const rendered = renderMarkdown(markdown);
-  return rendered ? `${authoredStart}${rendered}${authoredEnd}${generated}` : generated;
+  return rendered ? `${MARKDOWN_BODY_START}${rendered}${authoredEnd}${generated}` : generated;
+}
+
+export function markdownSignatureSpacing(generated: string): string {
+  // The authored block ends the last line, so one break leaves one blank line.
+  return generated.replace(/^(?:\s*<br\s*\/?>){2,}\s*(?=<signature\b)/i, '<br>');
 }

@@ -42,6 +42,7 @@ class ConditionalQuotedTextControl extends React.Component<{ body: string; onCli
 interface MessageItemBodyProps {
   message: Message;
   downloads: any;
+  attachments?: React.ReactNode;
 }
 
 interface MessageItemBodyState {
@@ -200,6 +201,7 @@ export default class MessageItemBody extends React.Component<
           style={{ width: '100%' }}
         />
         {this._renderBody()}
+        {this.props.attachments}
         <ConditionalQuotedTextControl
           body={this.props.message.body || ''}
           onClick={this._onToggleQuotedText}
