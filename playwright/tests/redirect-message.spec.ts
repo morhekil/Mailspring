@@ -171,8 +171,9 @@ test('Redirect from a message row confirms and sends the original without a comp
         'color-scheme',
         theme === 'ui-dark' ? 'dark' : 'light'
       );
-      const arrow = await dropdown.boundingBox();
-      expect.soft((await more.boundingBox()).x).toBeGreaterThan(arrow.x + arrow.width);
+      const arrowRight = await dropdown.evaluate((el) => el.getBoundingClientRect().right);
+      const dotsLeft = await more.evaluate((el) => el.getBoundingClientRect().left);
+      expect.soft(dotsLeft).toBeGreaterThan(arrowRight);
       const icon = await controls.screenshot({ path: testInfo.outputPath(`${theme}-actions.png`) });
       const blank = await controls.screenshot({
         style: '.message-actions-ellipsis { visibility: hidden }',
