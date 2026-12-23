@@ -357,8 +357,8 @@ test('a stopped Mailsync process settles committed and lost tasks and recovers U
       });
       app.remoteExport = { id: task.id, file: task.filepath, outcome: 'pending' };
       TaskQueue.waitForPerformRemote(task).then(
-        (row) => (app.remoteExport.outcome = row.status),
-        (error) => (app.remoteExport.outcome = error.code)
+        (row: { status: string }) => (app.remoteExport.outcome = row.status),
+        (error: Error & { code: string }) => (app.remoteExport.outcome = error.code)
       );
       Actions.queueTask(task);
     });
