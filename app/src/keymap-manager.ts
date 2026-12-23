@@ -171,6 +171,11 @@ class KeymapFile {
 
   watch() {
     try {
+      // macOS can miss directory notifications for atomic saves. Poll the path so stat follows symlinks.
+      if (process.platform === 'darwin') {
+        fs.watchFile(this._path, { interval: 250, persistent: false }, this.load);
+        return;
+      }
       const realPath = fs.realpathSync(this._path);
       const watcher = fs.watch(path.dirname(realPath), (_eventType, filename) => {
         if (!filename || filename === path.basename(realPath)) this.load();
