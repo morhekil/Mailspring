@@ -160,6 +160,8 @@ test('Redirect from a message row confirms and sends the original without a comp
       await expect(dialog.getByText(subject, { exact: true })).toBeVisible();
     };
 
+    const controls = mainWindow.locator('.message-actions-wrap');
+    const dropdown = controls.getByRole('button', { name: 'More options' });
     for (const theme of ['ui-dark', 'ui-light']) {
       await mainWindow.evaluate(
         (name) => (window as ReaderWindow).AppEnv.config.set('core.theme', name),
@@ -169,20 +171,29 @@ test('Redirect from a message row confirms and sends the original without a comp
         'color-scheme',
         theme === 'ui-dark' ? 'dark' : 'light'
       );
-      const icon = await more.screenshot({ path: testInfo.outputPath(`${theme}-actions.png`) });
-      const blank = await more.screenshot({
-        style: '.message-actions-ellipsis img { opacity: 0 }',
+      const arrow = await dropdown.boundingBox();
+      expect.soft((await more.boundingBox()).x).toBeGreaterThan(arrow.x + arrow.width);
+      const icon = await controls.screenshot({ path: testInfo.outputPath(`${theme}-actions.png`) });
+      const blank = await controls.screenshot({
+        style: '.message-actions-ellipsis { visibility: hidden }',
       });
       expect.soft(icon.equals(blank), `blank actions button in ${theme}`).toBe(false);
     }
 
     const to = dialog.getByRole('textbox', { name: 'Redirect to', exact: true });
-    await more.click();
-    await selectRedirect();
-    await to.press('Escape');
-    await expect(dialog).toHaveCount(0);
     await more.press('Enter');
-    await selectRedirect();
+    const labels = await app.evaluate(() => {
+      const { redirectMenu } = globalThis as typeof globalThis & { redirectMenu: Menu };
+      return redirectMenu.items.map((item) => item.label);
+    });
+    expect.soft(labels).not.toContain('Redirect');
+    expect(labels).toContain('Show Original');
+    await dropdown.press('Enter');
+    const menu = controls.getByRole('menu');
+    const items = (await menu.locator('.item').allTextContents()).map((label) => label.trim());
+    expect(items.slice(-3)).toEqual(['Forward', 'Redirect', 'Show Original']);
+    await menu.screenshot({ path: testInfo.outputPath('redirect-dropdown.png') });
+    await menu.getByText('Redirect', { exact: true }).click();
     const from = dialog.getByRole('combobox', { name: 'Send through', exact: true });
     const send = dialog.getByRole('button', { name: 'Send redirect' });
     await expect(from).toHaveValue('mail1');
@@ -197,7 +208,7 @@ test('Redirect from a message row confirms and sends the original without a comp
     expect(fs.existsSync(capturePath)).toBe(false);
     await to.press('Escape');
     await expect(dialog).toHaveCount(0);
-    await expect(more).toBeFocused();
+    await expect(dropdown).toBeFocused();
 
     await threads(mainWindow).filter({ hasNotText: subject }).last().click();
     await openRowRedirect(originalRow);

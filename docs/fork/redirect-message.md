@@ -1,6 +1,6 @@
 # Redirect a message
 
-Right-click a received or sent message in the mailbox list and choose **Redirect**. If the list groups messages by conversation, the action uses the newest visible message in the conversation, skipping drafts. To choose an earlier message, expand it in the reader and click the three dots beside Reply. Choose **Redirect** from the **More message actions** menu.
+Right-click a received or sent message in the mailbox list and choose **Redirect**. If the list groups messages by conversation, the action uses the newest visible message in the conversation, skipping drafts. To choose an earlier message, expand it in the reader and open the dropdown beside Reply. Choose **Redirect** just below **Forward**.
 
 **Send through** defaults to the original account. Choose an SMTP account and enter one or more addresses under **Redirect to**, separated by commas or new lines. Review the addresses and choose **Send redirect**.
 
