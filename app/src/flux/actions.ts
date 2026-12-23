@@ -110,7 +110,7 @@ export const downloadStateChanged = create('downloadStateChanged', ActionScopeGl
   *Scope: Main Window*
   */
 export const queueTask = create('queueTask', ActionScopeMainWindow);
-export const taskQueueRefused = create('taskQueueRefused', ActionScopeGlobal);
+export const taskLocalResult = create('taskLocalResult', ActionScopeGlobal);
 
 /*
   Public: Queue multiple {Task} objects to the {TaskQueue}, which should be

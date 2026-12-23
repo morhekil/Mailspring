@@ -162,7 +162,8 @@ export class ContactDetailWithFocus extends React.Component<
     // The sync engine assigns the new contact's id during performLocal.
     TaskQueue.waitForPerformLocal(task)
       .then((t) => DatabaseStore.find<Contact>(Contact, t.contact.id).then((c) => c))
-      .then((created) => created && Actions.setFocus({ collection: 'contact', item: created }));
+      .then((created) => created && Actions.setFocus({ collection: 'contact', item: created }))
+      .catch((error) => AppEnv.showErrorDialog(error.message));
   };
 
   render() {

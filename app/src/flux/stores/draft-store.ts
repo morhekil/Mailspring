@@ -14,7 +14,7 @@ import { Thread } from '../models/thread';
 import { Contact } from '../models/contact';
 import { Message } from '../models/message';
 import * as Actions from '../actions';
-import TaskQueue from './task-queue';
+import TaskQueue, { TaskLocalError } from './task-queue';
 import MessageBodyProcessor from './message-body-processor';
 import SoundRegistry from '../../registries/sound-registry';
 import * as ExtensionRegistry from '../../registries/extension-registry';
@@ -56,16 +56,36 @@ class DraftStore extends MailspringStore {
   constructor() {
     super();
     this.listenTo(DatabaseStore, this._onDataChanged);
-    this.listenTo(Actions.composeReply, this._onComposeReply);
-    this.listenTo(Actions.composeForward, this._onComposeForward);
+    this.listenTo(Actions.composeReply, (...args: Parameters<typeof this._onComposeReply>) =>
+      this._onComposeReply(...args).catch(this._showDraftError)
+    );
+    this.listenTo(Actions.composeForward, (...args: Parameters<typeof this._onComposeForward>) =>
+      this._onComposeForward(...args).catch(this._showDraftError)
+    );
     this.listenTo(Actions.composeSendAgain, this._onComposeSendAgain);
-    this.listenTo(Actions.composeAndSendForward, this._onComposeAndSendForward);
-    this.listenTo(Actions.composePopoutDraft, this._onPopoutDraft);
-    this.listenTo(Actions.composeNewBlankDraft, this._onPopoutBlankDraft);
-    this.listenTo(Actions.composeNewDraftToRecipient, this._onPopoutNewDraftToRecipient);
+    this.listenTo(
+      Actions.composeAndSendForward,
+      (...args: Parameters<typeof this._onComposeAndSendForward>) =>
+        this._onComposeAndSendForward(...args).catch(this._showDraftError)
+    );
+    this.listenTo(Actions.composePopoutDraft, (...args: Parameters<typeof this._onPopoutDraft>) =>
+      this._onPopoutDraft(...args).catch(this._showDraftError)
+    );
+    this.listenTo(
+      Actions.composeNewBlankDraft,
+      (...args: Parameters<typeof this._onPopoutBlankDraft>) =>
+        this._onPopoutBlankDraft(...args).catch(this._showDraftError)
+    );
+    this.listenTo(
+      Actions.composeNewDraftToRecipient,
+      (...args: Parameters<typeof this._onPopoutNewDraftToRecipient>) =>
+        this._onPopoutNewDraftToRecipient(...args).catch(this._showDraftError)
+    );
     this.listenTo(Actions.draftDeliveryFailed, this._onSendDraftFailed);
     this.listenTo(Actions.draftDeliverySucceeded, this._onSendDraftSuccess);
-    this.listenTo(Actions.sendQuickReply, this._onSendQuickReply);
+    this.listenTo(Actions.sendQuickReply, (...args: Parameters<typeof this._onSendQuickReply>) =>
+      this._onSendQuickReply(...args).catch(this._showDraftError)
+    );
 
     if (AppEnv.isMainWindow()) {
       ipcRenderer.on('new-message', () => {
@@ -82,7 +102,9 @@ class DraftStore extends MailspringStore {
     AppEnv.onBeforeUnload(this._onBeforeUnload);
 
     ipcRenderer.on('mailto', this._onHandleMailtoLink);
-    ipcRenderer.on('mailfiles', this._onHandleMailFiles);
+    ipcRenderer.on('mailfiles', (event, paths) =>
+      this._onHandleMailFiles(event, paths).catch(this._showDraftError)
+    );
 
     setInterval(
       () => {
@@ -185,8 +207,12 @@ class DraftStore extends MailspringStore {
       setTimeout(() => {
         if (done) done();
       }, 700);
-      Promise.all(promises).then(() => {
+      const finish = () => {
         if (done) done();
+      };
+      Promise.all(promises).then(finish, (error) => {
+        AppEnv.reportError(error);
+        finish();
       });
       return false;
     }
@@ -221,6 +247,8 @@ class DraftStore extends MailspringStore {
     // allow draft editing sessions to update
     this.trigger(change);
   };
+
+  _showDraftError = (error: Error) => AppEnv.showErrorDialog(error.message);
 
   _onSendQuickReply = async (context: IThreadMessageModelOrId, body: string) => {
     if (AppEnv.config.get('core.sending.sounds')) {
@@ -343,7 +371,9 @@ class DraftStore extends MailspringStore {
     try {
       await TaskQueue.queueAndWaitForLocal(SendDraftTask.forRedirecting(draft));
     } catch (error) {
-      AttachmentStore.deleteFilesOwnedByDraft(draft.files);
+      if (!(error instanceof TaskLocalError && error.code === 'task-unconfirmed')) {
+        AttachmentStore.deleteFilesOwnedByDraft(draft.files);
+      }
       throw error;
     }
   }
@@ -432,7 +462,12 @@ class DraftStore extends MailspringStore {
     const task = new SyncbackDraftTask({ draft });
     Actions.queueTask(task);
 
-    await TaskQueue.waitForPerformLocal(task);
+    try {
+      await TaskQueue.waitForPerformLocal(task);
+    } catch (error) {
+      this._draftsAwaitingFirstSave.delete(draft.headerMessageId);
+      throw error;
+    }
     if (popout) {
       this._onPopoutDraft(draft.headerMessageId);
     }
@@ -740,20 +775,19 @@ class DraftStore extends MailspringStore {
 
     // ensureCorrectAccount / commit may assign this draft a new ID. To move forward
     // we need to have the final object with it's final ID.
-    draft = await DatabaseStore.findBy<Message>(Message, {
-      headerMessageId,
-      draft: true,
-    }).include(Message.attributes.body);
+    const draftQuery = { accountId: draft.accountId, headerMessageId, draft: true };
+    draft = await DatabaseStore.findBy<Message>(Message, draftQuery).include(
+      Message.attributes.body
+    );
     if (!draft) {
       // waitForPerformLocal() above resolves as soon as the SyncbackDraftTask's status
       // leaves 'local' — including when the sync engine cancels it — which can happen
       // before the draft row's own SQLite transaction has actually committed. Retry once
       // after a short delay to absorb that race before reporting a real failure.
       await new Promise((resolve) => setTimeout(resolve, 150));
-      draft = await DatabaseStore.findBy<Message>(Message, {
-        headerMessageId,
-        draft: true,
-      }).include(Message.attributes.body);
+      draft = await DatabaseStore.findBy<Message>(Message, draftQuery).include(
+        Message.attributes.body
+      );
       diagnostics.foundOnRetry = !!draft;
     }
     if (!draft) {

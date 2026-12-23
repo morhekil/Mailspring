@@ -62,7 +62,7 @@ class UndoRedoStore extends MailspringStore {
           Promise.all(tasks.map((t) => this._latestVersionOf(t, reachesEngine))).then((latest) => {
             let undoTasks: Task[];
             try {
-              undoTasks = latest.flatMap((t) => t.createUndoTasks());
+              undoTasks = latest.flatMap((t) => (t ? t.createUndoTasks() : []));
             } catch (err) {
               AppEnv.reportError(err);
               return;
@@ -99,9 +99,10 @@ class UndoRedoStore extends MailspringStore {
   // A move whose local phase selected no copy (the engine reports `undoPlacements: {}`)
   // changed nothing, so its entry and toast would offer an undo that does nothing.
   _dropBlockIfNothingToUndo(block: UndoBlock): void {
-    Promise.all(block.tasks.map((t) => TaskQueue.waitForPerformLocal(t))).then((latest) => {
+    const versions = block.tasks.map((t) => TaskQueue.waitForPerformLocal(t).catch(() => null));
+    Promise.all(versions).then((latest) => {
       try {
-        if (latest.some((t) => t.createUndoTasks().length > 0)) {
+        if (latest.some((t) => t?.createUndoTasks().length > 0)) {
           return;
         }
       } catch {
@@ -124,7 +125,7 @@ class UndoRedoStore extends MailspringStore {
       return Promise.resolve(task);
     }
     return new Promise<T>((resolve) => {
-      TaskQueue.waitForPerformLocal(task).then(resolve);
+      TaskQueue.waitForPerformLocal(task).then(resolve, () => resolve(null));
       setTimeout(() => resolve(task), LOCAL_PHASE_WAIT_MS);
       setTimeout(() => {
         if (!TaskQueue.allTasks().some((t) => t.id === task.id)) {

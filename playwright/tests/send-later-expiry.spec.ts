@@ -212,7 +212,7 @@ for (const undo of [true, false]) {
   });
 }
 
-test('an Undo written to a stopped Mailsync process survives its replacement', async () => {
+test('a stopped Mailsync process settles committed and lost tasks and recovers Undo', async () => {
   test.skip(process.platform === 'win32', 'Requires POSIX process suspension');
   const { electronApp, mainWindow, configDir } = await launchApp(profile(() => {}));
   try {
@@ -267,6 +267,13 @@ test('an Undo written to a stopped Mailsync process survives its replacement', a
         send(id, command);
         if (command.task?.pluginId === 'send-later' && command.task.value.expiration === null) {
           app.undoWritten ||= command.task.modelId;
+          if (!app.undoOutcome) {
+            app.undoOutcome = 'pending';
+            TaskQueue.waitForPerformLocal(command.task).then(
+              (task) => (app.undoOutcome = task.status),
+              (error) => (app.undoOutcome = error.code)
+            );
+          }
         }
       };
       const old = bridge.clients()[account.id];
@@ -294,12 +301,50 @@ test('an Undo written to a stopped Mailsync process survives its replacement', a
     await composer.locator('.btn-send').click();
     await expect(toast.getByText('Send now instead')).toBeVisible();
 
-    const oldPid = await mainWindow.evaluate(() => {
+    const oldPid = await mainWindow.evaluate(async () => {
+      const app = window as any;
+      const { AccountStore, Actions, DatabaseStore, Message, SyncbackMetadataTask, TaskQueue } =
+        app.$m;
+      const account = AccountStore.accounts()[0];
+      const bridge = app.AppEnv.mailsyncBridge;
+      const drafts = await DatabaseStore.findAll(Message, { accountId: account.id, draft: true });
+      const draft = drafts.find((message) => message.subject === 'Restart verification');
+      const task = SyncbackMetadataTask.forSaving({
+        model: draft,
+        pluginId: 'test-acknowledgement',
+        value: { saved: true },
+      });
+      const incoming = bridge._onIncomingMessages;
+      bridge._onIncomingMessages = (lines, unacknowledged) =>
+        incoming(
+          lines.filter((line) => !line.includes(`"id":"${task.id}"`)),
+          unacknowledged
+        );
+      app.committedTask = task.id;
+      app.committedOutcome = 'pending';
+      TaskQueue.waitForPerformLocal(task).then(
+        (row) => (app.committedOutcome = row.modelMetadataNewVersion),
+        (error) => (app.committedOutcome = error.code)
+      );
+      Actions.queueTask(task);
+      return bridge.clients()[account.id]._proc.pid;
+    });
+    await expect
+      .poll(() =>
+        mainWindow.evaluate(async () => {
+          const app = window as any;
+          const { DatabaseStore, Task } = app.$m;
+          return (await DatabaseStore.find(Task, app.committedTask))?.modelMetadataNewVersion;
+        })
+      )
+      .toBe(1);
+    expect(await mainWindow.evaluate(() => (window as any).committedOutcome)).toBe('pending');
+
+    await mainWindow.evaluate(() => {
       const app = window as any;
       const account = app.$m.AccountStore.accounts()[0];
       app.stoppedEngine = app.AppEnv.mailsyncBridge.clients()[account.id]._proc;
       app.stoppedEngine.kill('SIGSTOP');
-      return app.stoppedEngine.pid;
     });
     await toast.getByText('Undo', { exact: true }).click();
     await expect
@@ -330,6 +375,10 @@ test('an Undo written to a stopped Mailsync process survives its replacement', a
         })
       )
       .toBe(null);
+    await expect
+      .poll(() => mainWindow.evaluate(() => (window as any).undoOutcome))
+      .toBe('task-lost');
+    await expect.poll(() => mainWindow.evaluate(() => (window as any).committedOutcome)).toBe(1);
     expect(await sent(mainWindow)).toBe(0);
   } finally {
     const trace = await mainWindow.evaluate(() => (window as any).engineTrace).catch(() => null);

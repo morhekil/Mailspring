@@ -96,7 +96,7 @@ function InflatesDraftClientId(
 
     _teardownForDraft() {
       if (this.state.session) {
-        this.state.session.changes.commit();
+        this.state.session.changes.commit().catch(AppEnv.reportError);
       }
       if (this._sessionUnlisten) {
         this._sessionUnlisten();
