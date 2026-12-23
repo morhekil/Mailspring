@@ -1,3 +1,4 @@
+import { TaskLocalError } from '../../src/flux/stores/task-queue';
 import _ from 'underscore';
 import fs from 'fs';
 import os from 'os';
@@ -242,6 +243,23 @@ describe('DraftFactory', function draftFactory() {
         expect(task.draft.threadId).toBeFalsy();
         expectOwnCopiesOfFiles(task.draft.files, original.files);
         expect(original.toJSON()).toEqual(before);
+      });
+
+      it('keeps the copied files while the sending task outcome is uncertain', async () => {
+        const failure = new TaskLocalError('task-unconfirmed');
+        const queue = spyOn(TaskQueue, 'queueAndWaitForLocal').andCallFake(async () => {
+          throw failure;
+        });
+        const result = await DraftStore.redirectMessage(fakeMessageWithFiles, account.id, [
+          new Contact({ email: 'new@example.test' }),
+        ]).catch((error) => error);
+
+        expect(result).toBe(failure);
+        expect(queue.callCount).toBe(1);
+        const task = queue.mostRecentCall.args[0] as SendDraftTask;
+        for (const file of task.draft.files) {
+          expect(fs.existsSync(AttachmentStore.pathForFile(file))).toBe(true);
+        }
       });
 
       it('removes the copied files when the sending account refuses the task', async () => {

@@ -8,7 +8,7 @@ import { Label } from './flux/models/label';
 import { Contact } from './flux/models/contact';
 import CategoryStore from './flux/stores/category-store';
 import DatabaseStore from './flux/stores/database-store';
-import TaskQueue from './flux/stores/task-queue';
+import TaskQueue, { TaskLocalError } from './flux/stores/task-queue';
 
 import { ConditionMode, ConditionTemplates } from './mail-rules-templates';
 
@@ -286,6 +286,7 @@ class MailRulesProcessor {
         new Promise((resolve) => setTimeout(resolve, PERFORM_LOCAL_TIMEOUT_MS)),
       ]);
     } catch (err) {
+      if (err instanceof TaskLocalError) return;
       // Errors can occur if a mail rule specifies an invalid label or folder, etc.
       // Disable the rule. Disable the mail rule so the failure is reflected in the
       // interface.

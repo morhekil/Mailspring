@@ -139,6 +139,7 @@ export class CrashTracker {
 export default class MailsyncBridge {
   _crashTracker = new CrashTracker();
   _clients: { [accountId: string]: MailsyncProcess } = {};
+  _unacknowledgedTasks = new WeakMap<MailsyncProcess, Set<string>>();
   _resettingAccountIds = new Set<string>();
   _lastWait: number;
 
@@ -398,16 +399,25 @@ export default class MailsyncBridge {
 
     client.account = fullAccountJSON;
     client.identity = IdentityStore.identity();
+    client.once('ready', () => {
+      const isCurrent = () => this._clients[account.id] === client;
+      if (isCurrent()) Actions.mailsyncProcessReady(account.id, isCurrent);
+    });
+    const unacknowledged = new Set<string>();
+    this._unacknowledgedTasks.set(client, unacknowledged);
     client.sync();
-    client.on('deltas', this._onIncomingMessages);
-    client.on('close', ({ code, error, signal }: MailsyncProcessExit) => {
-      // Also for a client already replaced (restart, reset, relaunch): it answers nothing more.
-      Actions.mailsyncProcessExited(client);
-      if (this._clients[account.id] !== client) {
-        return;
+    client.on('deltas', (messages: string[]) => this._onIncomingMessages(messages, unacknowledged));
+    client.once('close', ({ code, error, signal }: MailsyncProcessExit) => {
+      this._unacknowledgedTasks.delete(client);
+      const replaced = this._clients[account.id] !== client;
+      for (const taskId of unacknowledged) {
+        this._settleInterruptedTask(account.id, taskId, replaced);
       }
+      // Exit listeners can queue work synchronously. Stop routing it to this client first.
+      if (!replaced) delete this._clients[account.id];
+      Actions.mailsyncProcessExited(client);
+      if (replaced) return;
 
-      delete this._clients[account.id];
       OnlineStatusStore.onSyncProcessExited(account.id);
       if (signal === 'SIGTERM') {
         return;
@@ -454,12 +464,11 @@ export default class MailsyncBridge {
       );
     }
 
-    if (
-      requireLocalAck &&
-      (!this._clients[task.accountId]?.spawned || this.isResettingCache(task.accountId))
-    ) {
-      Actions.taskQueueRefused(task.id);
-      return;
+    const client = this._clients[task.accountId];
+    if (!client?.spawned || this.isResettingCache(task.accountId)) {
+      // Callers may register their wait just after queueTask returns.
+      queueMicrotask(() => Actions.taskLocalResult(task.accountId, task.id, 'account-unavailable'));
+      if (requireLocalAck || client) return;
     }
 
     task.willBeQueued();
@@ -467,7 +476,26 @@ export default class MailsyncBridge {
     task.status = 'local';
     (task as any).origin = new Error().stack.split('\n').slice(2).join('\n');
 
+    this._unacknowledgedTasks.get(client)?.add(task.id);
     this.sendMessageToAccount(task.accountId, { type: 'queue-task', task: task });
+  }
+
+  async _settleInterruptedTask(accountId: string, taskId: string, replaced: boolean) {
+    // The engine can commit before streaming its delta. A row still in local state
+    // can have partial effects because the engine saves the task and its changes separately.
+    let row: Task;
+    try {
+      row = await DatabaseStore.findBy<Task>(Task, { accountId, id: taskId });
+    } catch (error) {
+      AppEnv.reportError(error);
+      Actions.taskLocalResult(accountId, taskId, 'task-unconfirmed');
+      return;
+    }
+    Actions.taskLocalResult(
+      accountId,
+      taskId,
+      row?.hasRunLocally() ? row : row || replaced ? 'task-unconfirmed' : 'task-lost'
+    );
   }
 
   _onQueueTasks(tasks: Task[]) {
@@ -491,7 +519,7 @@ export default class MailsyncBridge {
     }
   }
 
-  _onIncomingMessages = (msgs: string[]) => {
+  _onIncomingMessages = (msgs: string[], unacknowledged?: Set<string>) => {
     for (const msg of msgs) {
       if (msg.length === 0) {
         continue;
@@ -543,6 +571,11 @@ export default class MailsyncBridge {
       const { models, rawJSONs } = convertDeltaModels(modelJSONs, modelClass);
       if (models.length === 0) {
         continue;
+      }
+      if (type === 'persist' && unacknowledged?.size) {
+        for (const model of models) {
+          if (model instanceof Task && model.hasRunLocally()) unacknowledged.delete(model.id);
+        }
       }
       this._onIncomingChangeRecord(
         new DatabaseChangeRecord({

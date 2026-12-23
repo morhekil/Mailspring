@@ -246,6 +246,8 @@ export class MailsyncProcess extends EventEmitter {
         rs.push(`${JSON.stringify(this.account)}\n${JSON.stringify(this.identity)}\n`);
         rs.push(null);
         rs.pipe(this._proc.stdin, { end: false });
+        // The engine reads the account and identity before accepting stdin commands.
+        rs.once('end', () => this.emit('ready'));
       });
     }
   }
@@ -439,40 +441,20 @@ export class MailsyncProcess extends EventEmitter {
         }
       });
     }
-    // Note: we intentionally do not re-emit this as an 'error' event on `this`.
-    // Nothing in the codebase attaches an 'error' listener to a MailsyncProcess
-    // instance, and Node's EventEmitter throws synchronously when an 'error'
-    // event has no listeners. That throw happened inside this same 'error'
-    // callback on `_proc`, which aborted the remaining `_proc.on('error', ...)`
-    // listener below (the one that actually cleans up and reports failure via
-    // 'close') before it could run — so a transient spawn failure (e.g. EIO)
-    // both crashed the app and prevented MailsyncBridge from ever marking the
-    // account as errored or retrying.
-    this._proc.on('error', (err: Error) => {
-      console.log(`Sync worker exited with ${err}`);
+    let processError: Error = null;
+
+    // A broken stdin can precede exit. Wait for close so stdout has drained and
+    // SQLite can settle any writes before the bridge checks for committed tasks.
+    this._proc.on('error', (error) => (processError = error));
+    this._proc.stdin?.on('error', (error) => {
+      if (this._proc.exitCode === null && this._proc.signalCode === null) {
+        processError = error;
+        this._proc.kill();
+      }
     });
 
-    let cleanedUp = false;
-
-    // Handle EPIPE and other stdin errors that occur when the child process
-    // exits while we're still trying to write to it. These errors are emitted
-    // asynchronously as 'error' events on stdin rather than thrown from write(),
-    // so the try/catch in sendMessage() does not catch them.
-    if (this._proc.stdin) {
-      this._proc.stdin.on('error', (err: Error) => {
-        if (cleanedUp) return;
-        cleanedUp = true;
-        this._proc.kill();
-        this.emit('close', { code: -2, error: err, signal: null });
-      });
-    }
-
-    const onStreamCloseOrExit = (code: number, signal: string) => {
-      if (cleanedUp) {
-        return;
-      }
-
-      let error = null;
+    this._proc.once('close', (code, signal) => {
+      let error = processError;
       let lastJSON = null;
       try {
         if (outBuffer.length) {
@@ -499,19 +481,13 @@ export class MailsyncProcess extends EventEmitter {
         error = new Error(this._stripSecrets(errBuffer));
       }
 
-      cleanedUp = true;
-      this.emit('close', { code, error, signal } as MailsyncProcessExit);
-    };
-
-    this._proc.on('error', (error) => {
-      if (cleanedUp) {
-        return;
-      }
-      cleanedUp = true;
-      this.emit('close', { code: -1, error, signal: null });
+      const spawnFailure = !this._proc.pid;
+      this.emit('close', {
+        code: spawnFailure ? -1 : processError ? -2 : code,
+        error,
+        signal: processError ? null : signal,
+      } as MailsyncProcessExit);
     });
-    this._proc.on('close', onStreamCloseOrExit);
-    this._proc.on('exit', onStreamCloseOrExit);
   }
 
   sendMessage(json) {
@@ -524,11 +500,7 @@ export class MailsyncProcess extends EventEmitter {
       this._proc.stdin.write(msg, 'utf-8');
     } catch (error) {
       if (error && (error.message.includes('socket has been ended') || error.code === 'EPIPE')) {
-        // The process probably already exited and we missed it somehow,
-        // but try to kill it anyway and then force-emit a 'close' to trigger
-        // the bridge to restart us.
-        this._proc.kill();
-        this.emit('close', { code: -2, error, signal: null });
+        this._proc.stdin.emit('error', error);
       }
     }
   }

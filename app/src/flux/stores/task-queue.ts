@@ -54,6 +54,19 @@ Actions.dequeueMatchingTask({
 })
 */
 
+const LocalFailureMessages = {
+  'account-unavailable': () => localized('The account is unavailable. Please try again.'),
+  'task-lost': () => localized('Sync stopped before saving this change. Please try again.'),
+  'task-unconfirmed': () =>
+    localized('Sync stopped before confirming this change. Check the result before trying again.'),
+};
+
+export class TaskLocalError extends Error {
+  constructor(public readonly code: keyof typeof LocalFailureMessages) {
+    super(LocalFailureMessages[code]());
+  }
+}
+
 class TaskQueue extends MailspringStore {
   _queue: Task[] = [];
   _completed: Task[] = [];
@@ -64,6 +77,7 @@ class TaskQueue extends MailspringStore {
     resolve: (arg: any) => void;
     reject?: (error: Error) => void;
   }> = [];
+  _interruptedTasks = new WeakMap<Task, Task | TaskLocalError>();
   _waitingForRemote: Array<{ task: Task; resolve: (arg: any) => void }> = [];
 
   constructor() {
@@ -71,13 +85,19 @@ class TaskQueue extends MailspringStore {
     Rx.Observable.fromQuery(DatabaseStore.findAll<Task>(Task)).subscribe(
       this._onQueueChangedDebounced
     );
-    this.listenTo(Actions.taskQueueRefused, (taskId: string) => {
-      this._waitingForLocal = this._waitingForLocal.filter(({ task, reject }) => {
-        if (task.id !== taskId || !reject) return true;
-        reject(new Error(localized('The account is unavailable. Please try again.')));
-        return false;
-      });
-    });
+    this.listenTo(
+      Actions.taskLocalResult,
+      (accountId: string, id: string, result: Task | TaskLocalError['code']) => {
+        this._waitingForLocal = this._waitingForLocal.filter(({ task, resolve, reject }) => {
+          if (task.accountId !== accountId || task.id !== id) return true;
+          const outcome = typeof result === 'string' ? new TaskLocalError(result) : result;
+          this._interruptedTasks.set(task, outcome);
+          if (outcome instanceof TaskLocalError) reject?.(outcome);
+          else resolve(outcome);
+          return false;
+        });
+      }
+    );
   }
 
   _onQueueChangedDebounced = _.throttle((tasks: Task[]) => {
@@ -87,7 +107,7 @@ class TaskQueue extends MailspringStore {
     const all = [...this._queue, ...this._completed];
 
     this._waitingForLocal = this._waitingForLocal.filter(({ task, resolve }) => {
-      const match = all.find((t) => task.id === t.id);
+      const match = all.find((t) => task.id === t.id && task.accountId === t.accountId);
       if (match && match.hasRunLocally()) {
         resolve(match);
         return false;
@@ -96,7 +116,7 @@ class TaskQueue extends MailspringStore {
     });
 
     this._waitingForRemote = this._waitingForRemote.filter(({ task, resolve }) => {
-      const match = this._completed.find((t) => task.id === t.id);
+      const match = this._completed.find((t) => task.id === t.id && task.accountId === t.accountId);
       if (match) {
         resolve(match);
         return false;
@@ -147,17 +167,24 @@ class TaskQueue extends MailspringStore {
       return Promise.resolve(task);
     }
 
-    const upToDateTask = [...this._queue, ...this._completed].find((t) => t.id === task.id);
+    const upToDateTask = [...this._queue, ...this._completed].find(
+      (t) => t.id === task.id && t.accountId === task.accountId
+    );
     if (upToDateTask && upToDateTask.hasRunLocally()) {
       return Promise.resolve(upToDateTask as T);
     }
 
-    return new Promise<T>((resolve) => {
-      this._waitingForLocal.push({ task, resolve });
+    const interrupted = this._interruptedTasks.get(task);
+    if (interrupted instanceof TaskLocalError) return Promise.reject(interrupted);
+    if (interrupted) return Promise.resolve(interrupted as T);
+
+    return new Promise<T>((resolve, reject) => {
+      this._waitingForLocal.push({ task, resolve, reject });
     });
   };
 
   queueAndWaitForLocal<T extends Task>(task: T): Promise<T> {
+    this._interruptedTasks.delete(task);
     return new Promise((resolve, reject) => {
       const waiter = { task, resolve, reject };
       this._waitingForLocal.push(waiter);
@@ -171,7 +198,9 @@ class TaskQueue extends MailspringStore {
   }
 
   waitForPerformRemote = <T extends Task>(task: T) => {
-    const upToDateTask = [...this._queue, ...this._completed].find((t) => t.id === task.id);
+    const upToDateTask = [...this._queue, ...this._completed].find(
+      (t) => t.id === task.id && t.accountId === task.accountId
+    );
     if (upToDateTask && upToDateTask.status === Task.Status.Complete) {
       return Promise.resolve<T>(upToDateTask as T);
     }

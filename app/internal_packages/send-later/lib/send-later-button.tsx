@@ -113,7 +113,7 @@ class SendLaterButton extends Component<SendLaterButtonProps, SendLaterButtonSta
   saveExpiration(expiration: Date | null) {
     const { session } = this.props;
     session.changes.addPluginMetadata(PLUGIN_ID, { expiration });
-    session.changeSetCommit();
+    session.changeSetCommit({ preserveSendSchedule: true }).catch(AppEnv.reportError);
   }
 
   onClick = () => {

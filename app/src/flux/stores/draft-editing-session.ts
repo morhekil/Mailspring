@@ -15,6 +15,7 @@ import { AccountStore } from './account-store';
 import { loadMarkdownDraft, saveMarkdownDraft, removeMarkdownDraft } from './markdown-draft';
 import { DraftChangeSet } from './draft-change-set';
 import { DatabaseChangeRecord } from './database-change-record';
+import { Task } from '../tasks/task';
 import { DestroyDraftTask } from '../tasks/destroy-draft-task';
 import { Composer as ComposerExtensionRegistry } from '../../registries/extension-registry';
 import QuotedHTMLTransformer from '../../services/quoted-html-transformer';
@@ -487,7 +488,23 @@ export class DraftEditingSession extends MailspringStore {
 
       this._saveMarkdownChanges();
       Actions.queueTask(create);
-      await TaskQueue.waitForPerformLocal(create);
+      const applied = await TaskQueue.waitForPerformLocal(create);
+      const destination =
+        !applied?.error && applied?.status !== Task.Status.Cancelled
+          ? await DatabaseStore.findBy<Message>(Message, {
+              accountId: account.id,
+              headerMessageId: draft.headerMessageId,
+              draft: true,
+            })
+          : null;
+      if (!destination) {
+        throw new Error(
+          localized(
+            'Could not save the draft in the selected account. Check the account and try again.'
+          )
+        );
+      }
+      this._onDraftChanged({ type: 'persist', objects: [destination] });
       if (destroy) Actions.queueTask(destroy);
     }
 
@@ -586,14 +603,18 @@ export class DraftEditingSession extends MailspringStore {
     return saved;
   }
 
-  async changeSetCommit() {
+  async changeSetCommit(options?: { preserveSendSchedule: boolean }) {
     if (this._destroyed || !this._draft) {
       return;
     }
     const saved = this._saveMarkdownChanges();
     const task = new SyncbackDraftTask({ draft: this._draft });
-    Actions.queueTask(task);
-    await TaskQueue.waitForPerformLocal(task);
+    if (options) Actions.queueTask(task, options);
+    else Actions.queueTask(task);
+    const applied = await TaskQueue.waitForPerformLocal(task);
+    if (applied?.error || applied?.status === Task.Status.Cancelled) {
+      throw new Error(localized('Could not save the draft. Check the account and try again.'));
+    }
     return saved;
   }
 

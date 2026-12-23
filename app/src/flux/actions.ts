@@ -110,7 +110,7 @@ export const downloadStateChanged = create('downloadStateChanged', ActionScopeGl
   *Scope: Main Window*
   */
 export const queueTask = create('queueTask', ActionScopeMainWindow);
-export const taskQueueRefused = create('taskQueueRefused', ActionScopeGlobal);
+export const taskLocalResult = create('taskLocalResult', ActionScopeGlobal);
 
 /*
   Public: Queue multiple {Task} objects to the {TaskQueue}, which should be
@@ -582,6 +582,7 @@ export const searchQueryChanged = create('searchQueryChanged', ActionScopeWindow
 export const searchCompleted = create('searchCompleted', ActionScopeWindow);
 export const remoteSearchResultReceived = create('remoteSearchResultReceived', ActionScopeWindow);
 export const mailsyncProcessExited = create('mailsyncProcessExited', ActionScopeWindow);
+export const mailsyncProcessReady = create('mailsyncProcessReady', ActionScopeWindow);
 
 // Calendar
 export const focusCalendarEvent = create('focusCalendarEvent', ActionScopeWindow);
