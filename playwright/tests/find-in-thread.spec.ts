@@ -1,51 +1,58 @@
 import { test, expect, ElectronApplication, Page } from '@playwright/test';
-import { launchApp, closeApp, openThread } from '../helpers';
+import { launchApp, closeApp, openThread, prepareTestConfigDir } from '../helpers';
+
+declare const AppEnv: {
+  mailsyncBridge: { _onIncomingMessages(lines: string[]): void };
+};
 
 let electronApp: ElectronApplication;
 let mainWindow: Page;
 let configDir: string;
 
 test.beforeAll(async () => {
-  ({ electronApp, mainWindow, configDir } = await launchApp());
+  ({ electronApp, mainWindow, configDir } = await launchApp(
+    prepareTestConfigDir({ groupByConversation: false })
+  ));
 });
 
 test.afterAll(async () => {
   await closeApp(electronApp, configDir);
 });
 
-// --- Find in thread (Cmd+F) ---
-
 test('Cmd+F opens find bar, typing searches, Escape closes it', async () => {
   await openThread(mainWindow, 0);
-  await mainWindow.waitForTimeout(500);
-
-  // Press Cmd+F to open find bar
   await mainWindow.keyboard.press('Meta+f');
 
   const findBar = mainWindow.locator('.find-in-thread.enabled');
   await expect(findBar).toBeVisible({ timeout: 3_000 });
 
-  // The input should be focused and ready for typing
+  // Replay Mailsync's read update while the same conversation is still open.
+  await mainWindow.evaluate(() => {
+    const { FocusedContentStore } = require('mailspring-exports') as {
+      FocusedContentStore: {
+        focusedListItem(collection: 'thread'): { toJSON(): { v: number } };
+      };
+    };
+    const message = FocusedContentStore.focusedListItem('thread').toJSON();
+    AppEnv.mailsyncBridge._onIncomingMessages([
+      JSON.stringify({
+        type: 'persist',
+        modelClass: 'Message',
+        modelJSONs: [{ ...message, v: message.v + 1, unread: false }],
+      }),
+    ]);
+  });
+
   const input = findBar.locator('input[placeholder="Find in thread"]');
   await expect(input).toBeVisible();
+  await expect(input).toBeFocused();
 
-  // Type a search term (must be >= 2 characters for CHAR_THRESHOLD)
-  await input.fill('the');
-  await mainWindow.waitForTimeout(1_000);
+  await mainWindow.keyboard.type('original message');
+  await expect(findBar.locator('.selection-progress')).toHaveText('1 of 1');
 
-  // Verify matches were found — the selection-progress div shows "X of Y"
-  // Match highlights are rendered inside React virtual DOM components, not
-  // as direct children of the main window, so we verify via the counter.
-  const progress = findBar.locator('.selection-progress');
-  const progressText = await progress.textContent();
-  expect(progressText).toMatch(/\d+ of \d+/);
-
-  // Press Escape to close the find bar
   await mainWindow.keyboard.press('Escape');
-  await mainWindow.waitForTimeout(500);
-
-  // The find bar should no longer have the enabled class
-  await expect(mainWindow.locator('.find-in-thread.enabled')).not.toBeVisible({ timeout: 3_000 });
+  await expect(findBar).toBeHidden({ timeout: 3_000 });
+  await expect(mainWindow.locator('#message-list')).toBeVisible();
 });
 
 test('find bar next/previous buttons navigate between matches', async () => {
