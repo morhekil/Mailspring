@@ -47,7 +47,7 @@ export default class AccountContactField extends React.Component<AccountContactF
       return <span />;
     }
 
-    const label = this.props.value.toString();
+    const label = <bdi dir="ltr">{this.props.value.toString()}</bdi>;
     const multipleAccounts = this.props.accounts.length > 1;
     const hasAliases = this.props.accounts[0] && this.props.accounts[0].aliases.length > 0;
     const account = AccountStore.accountForEmail(this.props.value.email);
@@ -77,7 +77,7 @@ export default class AccountContactField extends React.Component<AccountContactF
     return this._renderAccountSpan(label, style);
   }
 
-  _renderAccountSpan = (label: string, style: React.CSSProperties) => {
+  _renderAccountSpan = (label: React.ReactNode, style: React.CSSProperties) => {
     style = {
       ...style,
       position: 'relative',
@@ -110,7 +110,7 @@ export default class AccountContactField extends React.Component<AccountContactF
     });
     return (
       <div className={className} style={style}>
-        {contact.toString()}
+        <bdi dir="ltr">{contact.toString()}</bdi>
       </div>
     );
   };
