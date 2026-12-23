@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "main": "./lib/main",
   "license": "GPL-3.0",
+  "syncInit": true,
   "engines": {
     "mailspring": "*"
   },
