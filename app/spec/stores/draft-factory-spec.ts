@@ -225,6 +225,36 @@ describe('DraftFactory', function draftFactory() {
           })
         );
       });
+
+      it('keeps the original recipients when the sending account has automatic Bcc', async () => {
+        const sender = AccountStore.accountForId(fakeMessageWithFiles.accountId);
+        const original = sender.autoaddress;
+        sender.autoaddress = { type: 'bcc', value: 'archive@example.test' };
+        try {
+          const draft = await DraftFactory.createDraftForSendAgain(fakeMessageWithFiles);
+          expect(draft.bcc).toEqual(fakeMessageWithFiles.bcc);
+        } finally {
+          sender.autoaddress = original;
+        }
+      });
+
+      it('rejects an incomplete copy and removes any attachments already copied', async () => {
+        const [available, missing] = fakeMessageWithFiles.files;
+        const originalPath = AttachmentStore.pathForFile(available);
+        fs.unlinkSync(AttachmentStore.pathForFile(missing));
+        let failure: Error;
+        try {
+          await DraftFactory.createDraftForSendAgain(fakeMessageWithFiles);
+        } catch (error) {
+          failure = error;
+        }
+        expect(failure?.message || '').toContain('Could not copy the attachments');
+        const files = fs
+          .readdirSync(AttachmentStore._filesDirectory, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile());
+        expect(files.map((entry) => entry.name)).toEqual([available.filename]);
+        expect(fs.readFileSync(originalPath, 'utf8')).toEqual(`bytes of ${available.id}`);
+      });
     });
 
     describe('createDraftForReply', () => {

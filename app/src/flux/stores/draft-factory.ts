@@ -344,24 +344,34 @@ class DraftFactory {
   }
 
   async createDraftForSendAgain(message: Message) {
-    // Shares forwarding's attachment path, so the draft owns its copies of the files.
-    const files = await AttachmentStore.copyFilesForDraft(message.files);
+    if (typeof message.body !== 'string') {
+      throw new Error(
+        localized('Wait for the original message to finish loading, then try again.')
+      );
+    }
 
     const draft = await this.createDraft({
       to: [...message.to],
-      cc: [...message.cc],
-      bcc: [...message.bcc],
       from: [...message.from],
       subject: message.subject,
-      files,
       accountId: message.accountId,
+      pristine: false,
     });
+    const files = await AttachmentStore.copyFilesForDraft(message.files);
+    const copies = files.filter((file, index) => file !== message.files[index]);
+    if (copies.length !== files.length) {
+      AttachmentStore.deleteFilesOwnedByDraft(copies);
+      throw new Error(
+        localized('Could not copy the attachments. Check the original message and try again.')
+      );
+    }
 
-    // Assign these after createDraft so its new-message formatting defaults do not alter
-    // the original content. This is intentionally a new message with no reply / forward
-    // metadata or thread association.
+    // Keep the original recipients and body after applying the new-message defaults.
+    draft.cc = [...message.cc];
+    draft.bcc = [...message.bcc];
     draft.body = message.body || (message.plaintext ? '' : '<br/>');
     draft.plaintext = message.plaintext;
+    draft.files = files;
     return draft;
   }
 

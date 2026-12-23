@@ -58,6 +58,7 @@ class DraftStore extends MailspringStore {
     this.listenTo(DatabaseStore, this._onDataChanged);
     this.listenTo(Actions.composeReply, this._onComposeReply);
     this.listenTo(Actions.composeForward, this._onComposeForward);
+    this.listenTo(Actions.composeSendAgain, this._onComposeSendAgain);
     this.listenTo(Actions.composeAndSendForward, this._onComposeAndSendForward);
     this.listenTo(Actions.composePopoutDraft, this._onPopoutDraft);
     this.listenTo(Actions.composeNewBlankDraft, this._onPopoutBlankDraft);
@@ -328,6 +329,15 @@ class DraftStore extends MailspringStore {
     Actions.sendDraft(headerMessageId);
   };
 
+  _onComposeSendAgain = async (message: Message) => {
+    try {
+      const draft = await DraftFactory.createDraftForSendAgain(message);
+      await this._finalizeAndPersistNewMessage(draft, { popout: true, preserveContent: true });
+    } catch (error) {
+      AppEnv.showErrorDialog(error.message);
+    }
+  };
+
   _composeForward = async (
     {
       thread,
@@ -390,14 +400,16 @@ class DraftStore extends MailspringStore {
     return Promise.props(queries);
   }
 
-  async _finalizeAndPersistNewMessage(draft: Message, { popout }: { popout?: boolean } = {}) {
-    // Give extensions an opportunity to perform additional setup to the draft
-    ExtensionRegistry.Composer.extensions().forEach((extension) => {
-      if (!extension.prepareNewDraft) {
-        return;
-      }
-      extension.prepareNewDraft({ draft });
-    });
+  async _finalizeAndPersistNewMessage(
+    draft: Message,
+    { popout, preserveContent }: { popout?: boolean; preserveContent?: boolean } = {}
+  ) {
+    // A copied message already has its body and signature.
+    if (!preserveContent) {
+      ExtensionRegistry.Composer.extensions().forEach((extension) => {
+        extension.prepareNewDraft?.({ draft });
+      });
+    }
     DraftFactory.initializeMarkdownDraft(draft);
 
     // Optimistically create a draft session and hand it the draft so that it

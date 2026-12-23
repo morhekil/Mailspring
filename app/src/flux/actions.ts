@@ -395,8 +395,7 @@ export const composeReply = create('composeReply', ActionScopeWindow);
 export const composeForward = create('composeForward', ActionScopeWindow);
 
 /*
-  Public: Create an editable copy of a sent message and open it in a new composer
-  window. Recipients, subject, body, sender identity, and attachments are preserved.
+  Public: Pass a sent {Message} to open an editable copy in a new composer window.
 
   *Scope: Window*
   */

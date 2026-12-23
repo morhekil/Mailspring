@@ -123,6 +123,16 @@ export default class MessageControls extends React.Component<MessageControlsProp
     // Todo: refactor this so that message actions are provided
     // dynamically. Waiting to see if this will be used often.
     const menu = new SystemMenu();
+    const { message } = this.props;
+    if (!message.draft && message.categories().some((category) => category.role === 'sent')) {
+      menu.append(
+        new SystemMenuItem({
+          label: localized('Edit as New'),
+          click: () => Actions.composeSendAgain(message),
+        })
+      );
+      menu.append(new SystemMenuItem({ type: 'separator' }));
+    }
     menu.append(new SystemMenuItem({ label: localized('Log Data'), click: this._onLogData }));
     menu.append(
       new SystemMenuItem({ label: localized('Show Original'), click: this._onShowOriginal })
@@ -226,7 +236,10 @@ export default class MessageControls extends React.Component<MessageControlsProp
         />
         <div
           className="message-actions-ellipsis"
-          tabIndex={-1}
+          role="button"
+          tabIndex={0}
+          aria-label={localized('More message actions')}
+          aria-haspopup="menu"
           onClick={this._onShowActionsMenu}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {

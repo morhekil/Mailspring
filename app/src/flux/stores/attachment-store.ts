@@ -653,8 +653,7 @@ class AttachmentStore extends MailspringStore {
           }
           const targetPath = this.pathForFile(copy);
           await _fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
-          // Copy-on-write clone on APFS, btrfs and ReFS; a plain copy elsewhere.
-          await _fs.promises.copyFile(sourcePath, targetPath, _fs.constants.COPYFILE_FICLONE);
+          await this._copyToInternalPath(sourcePath, targetPath);
           return copy;
         } catch (err) {
           return original;
