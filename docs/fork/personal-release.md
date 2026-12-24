@@ -4,14 +4,16 @@ The personal app disables the official updater in its bundled manifest. Rebuild 
 
 ## Build
 
-Run from a release checkout on the architecture you plan to use. For 2.0.2, use Node 24, keep the Mailsync submodule uninitialized, and let postinstall fetch the binary at the tag's engine pin. Start packaging from a clean committed tree. The build embeds the current commit in the app version.
+Run from a clean, committed release checkout on the architecture you plan to use. Use Node 24 for 2.0.2. Initialize the Mailsync submodule before installing dependencies so postinstall skips the upstream binary download. Build the pinned engine using the [macOS engine instructions](macos-sync-engine.md) and copy the resulting `mailsync` executable and `icu-tzdata/` directory into `app/` before running the tests. Packaging embeds the source commit in the app version.
 
 ```sh
 node --version
 git status --short
 git rev-parse HEAD
 git ls-tree HEAD mailsync
+git submodule update --init --recursive
 npm ci
+# Build and copy the pinned engine and ICU data before running the checks.
 npm run lint:check
 npm run typecheck
 npm test

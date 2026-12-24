@@ -265,6 +265,7 @@ export default class ThreadListContextMenu {
         Actions.addAttachment({
           filePath,
           headerMessageId: draft.headerMessageId,
+          originalMessage: { messageId: message.id, accountId: message.accountId },
           onCreated: () => {
             EmlUtils.discardStagedEml(filePath);
             Actions.composePopoutDraft(draft.headerMessageId);

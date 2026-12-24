@@ -249,6 +249,7 @@ class MessageList extends React.Component<Record<string, unknown>, MessageListSt
     Actions.addAttachment({
       filePath: staged.filePath,
       headerMessageId: draft.headerMessageId,
+      originalMessage: { messageId: staged.message.id, accountId: staged.message.accountId },
       onCreated: () => {
         EmlUtils.discardStagedEml(staged.filePath);
         Actions.composePopoutDraft(draft.headerMessageId);

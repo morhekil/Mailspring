@@ -272,6 +272,8 @@ class DraftFactory {
         threadId: thread.id,
         accountId: message.accountId,
         replyToHeaderMessageId: message.headerMessageId,
+        originalMessageId: message.id,
+        originalMessageAccountId: message.accountId,
         replyCategoryId: this.replyCategoryId(message),
         plaintext: !html,
         body: await this.quotedReplyBody(message, html),
@@ -330,6 +332,8 @@ class DraftFactory {
         threadId: thread.id,
         accountId: message.accountId,
         forwardedHeaderMessageId: message.headerMessageId,
+        originalMessageId: message.id,
+        originalMessageAccountId: message.accountId,
         plaintext: !html,
         body: html
           ? `
@@ -452,15 +456,39 @@ class DraftFactory {
       }
     }
 
-    if (candidateDrafts.length === 0) {
+    const hasLegacyReference = (draft: Message) =>
+      !draft.originalMessageId &&
+      !draft.originalMessageAccountId &&
+      draft.accountId === message.accountId;
+
+    // Check the database for legacy references because the reader can hide sibling messages.
+    let canReuseLegacyDraft = false;
+    if (message.headerMessageId && candidateDrafts.some(hasLegacyReference)) {
+      const sources = await DatabaseStore.findAll<Message>(Message, {
+        accountId: message.accountId,
+        headerMessageId: message.headerMessageId,
+        draft: false,
+      }).limit(2);
+      canReuseLegacyDraft = sources.length === 1 && sources[0].id === message.id;
+    }
+
+    const matchingDrafts = candidateDrafts.filter(
+      (draft) =>
+        (draft.originalMessageId &&
+          draft.originalMessageId === message.id &&
+          draft.originalMessageAccountId === message.accountId) ||
+        (canReuseLegacyDraft && hasLegacyReference(draft))
+    );
+
+    if (matchingDrafts.length === 0) {
       return null;
     }
     if (behavior === 'prefer-existing') {
-      return candidateDrafts.pop();
+      return matchingDrafts.pop();
     }
     if (behavior === 'prefer-existing-if-pristine') {
       const sessions = await Promise.all(
-        candidateDrafts.map((candidateDraft) =>
+        matchingDrafts.map((candidateDraft) =>
           DraftStore.sessionForClientId(candidateDraft.headerMessageId)
         )
       );

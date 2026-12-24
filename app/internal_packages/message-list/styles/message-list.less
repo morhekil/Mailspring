@@ -391,6 +391,12 @@ body.platform-win32 {
         color: @text-color-very-subtle;
       }
 
+      .message-action-markers {
+        // An attachment icon makes the row taller than its text; stay on the text line.
+        height: 1lh;
+        margin-inline-start: 0.5em;
+      }
+
       .collapsed-attachment {
         width: 15px;
         height: 15px;
@@ -416,6 +422,10 @@ body.platform-win32 {
         color: @text-color-very-subtle;
       }
     }
+  }
+
+  .message-action-markers {
+    color: @text-color;
   }
 
   .message-item-divider {
@@ -583,6 +593,17 @@ body.platform-win32 {
       display: inline-block;
       min-width: 125px;
       cursor: default;
+    }
+    .message-action-markers {
+      // Centers the icons, which sit on the baseline, on the text beside them.
+      top: 2px;
+      position: relative;
+
+      // The time is right-aligned in its minimum width, which would strand the markers.
+      + .message-time {
+        min-width: 0;
+        margin-inline-start: 8px;
+      }
     }
     .msg-actions-tooltip {
       display: inline-block;

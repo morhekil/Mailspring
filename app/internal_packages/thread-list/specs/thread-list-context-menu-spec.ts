@@ -5,7 +5,10 @@ import {
   AccountStore,
   CategoryStore,
   DatabaseStore,
+  EmlUtils,
+  Message,
   TaskFactory,
+  TaskQueue,
 } from 'mailspring-exports';
 import ThreadListContextMenu from '../lib/thread-list-context-menu';
 
@@ -59,4 +62,34 @@ describe('ThreadListContextMenu without a perspective', function () {
     expect(args.perspective).toBe(null);
     expect(args.source).toBe('Spec');
   });
+});
+
+describe('Forward as Attachment', function () {
+  for (const individualMessage of [true, false]) {
+    it(`attaches the exact ${individualMessage ? 'message row' : 'thread representative'}`, async () => {
+      const thread = threadIn('inbox');
+      const message = new Message({ id: 'original', accountId: TEST_ACCOUNT_ID });
+      if (individualMessage) thread.listMessage = message;
+      const filePath = '/tmp/Forwarded Message.eml';
+      const staged = Promise.resolve({ message, filePath });
+      const stageMessage = spyOn(EmlUtils, 'stageMessageAsEml').andReturn(staged);
+      const stageThread = spyOn(EmlUtils, 'stageThreadAsEml').andReturn(staged);
+      spyOn(Actions, 'queueTask');
+      spyOn(TaskQueue, 'waitForPerformLocal').andReturn(Promise.resolve());
+      const attach = spyOn(Actions, 'addAttachment');
+      const menu = new ThreadListContextMenu({ threads: [thread], accountIds: [TEST_ACCOUNT_ID] });
+
+      const item = menu.forwardAsAttachmentItem();
+      if (!item || !('click' in item)) throw new Error('Expected Forward as Attachment');
+      await item.click();
+
+      const options = { filename: 'Forwarded Message.eml' };
+      if (individualMessage) expect(stageMessage).toHaveBeenCalledWith(message, options);
+      else expect(stageThread).toHaveBeenCalledWith(thread.id, options);
+      expect(attach.mostRecentCall.args[0].originalMessage).toEqual({
+        messageId: message.id,
+        accountId: message.accountId,
+      });
+    });
+  }
 });

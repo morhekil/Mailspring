@@ -478,11 +478,13 @@ class AttachmentStore extends MailspringStore {
     headerMessageId,
     filePath,
     inline = false,
+    originalMessage,
     onCreated = (file: File) => {},
   }: {
     headerMessageId: string;
     filePath: string | Promise<string>;
     inline?: boolean;
+    originalMessage?: File['originalMessage'];
     onCreated?: (file: File) => void;
   }) => {
     this._assertIdPresent(headerMessageId);
@@ -504,7 +506,9 @@ class AttachmentStore extends MailspringStore {
     // rest of the chain for this draft.
     const previous = this._pendingAddsByDraft[headerMessageId] || Promise.resolve();
     const current = previous
-      .then(() => this._addAttachmentNow({ headerMessageId, filePath, inline, onCreated }))
+      .then(() =>
+        this._addAttachmentNow({ headerMessageId, filePath, inline, originalMessage, onCreated })
+      )
       .catch((err) => {
         AppEnv.reportError(err);
         return false;
@@ -590,11 +594,13 @@ class AttachmentStore extends MailspringStore {
     headerMessageId,
     filePath: filePathOrPromise,
     inline,
+    originalMessage,
     onCreated,
   }: {
     headerMessageId: string;
     filePath: string | Promise<string>;
     inline: boolean;
+    originalMessage?: File['originalMessage'];
     onCreated: (file: File) => void;
   }): Promise<boolean> {
     try {
@@ -622,6 +628,7 @@ class AttachmentStore extends MailspringStore {
       }
 
       const file = this._newDraftFile(filename, stats.size, inline);
+      file.originalMessage = originalMessage;
       const target = this.pathForFile(file);
       await _fs.promises.mkdir(path.dirname(target), { recursive: true });
       await this._copyToInternalPath(filePath, target);

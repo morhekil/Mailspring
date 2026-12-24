@@ -2,7 +2,14 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { Actions, AttachmentStore, DraftStore, File } from 'mailspring-exports';
+import {
+  Actions,
+  AttachmentStore,
+  DraftStore,
+  File,
+  Message,
+  SendDraftTask,
+} from 'mailspring-exports';
 
 describe('AttachmentStore', function () {
   describe('_onAddAttachment', () => {
@@ -72,6 +79,39 @@ describe('AttachmentStore', function () {
         expect(this.files[0].filename).toEqual('good.png');
         expect(AppEnv.showErrorDialog).toHaveBeenCalledWith('Could not read file');
       });
+    });
+
+    it('sends source identities only for retained original attachments after reopening the draft', async () => {
+      spyOn(AttachmentStore, '_copyToInternalPath').andReturn(Promise.resolve());
+      spyOn(AttachmentStore, '_deleteFile').andReturn(Promise.resolve());
+      const add = {
+        headerMessageId: 'forwarded-draft',
+        filePath: '/tmp/Forwarded Message.eml',
+      };
+      const first = { messageId: 'message-1', accountId: TEST_ACCOUNT_ID };
+      const second = { messageId: 'message-2', accountId: 'other-source-account' };
+      await AttachmentStore._onAddAttachment({ ...add, originalMessage: first });
+      await AttachmentStore._onAddAttachment({ ...add, originalMessage: second });
+      await AttachmentStore._onAddAttachment(add);
+      const send = () => {
+        const draft = new Message({
+          headerMessageId: add.headerMessageId,
+          accountId: TEST_ACCOUNT_ID,
+          draft: true,
+          body: '',
+          files: this.files,
+        });
+        const reopened = new Message(JSON.parse(JSON.stringify(draft.toJSON())));
+        return SendDraftTask.forSending(reopened).toJSON().draft;
+      };
+
+      expect(send().originalMessages).toEqual([first, second]);
+      expect(send().fwdMsgId).toBeUndefined();
+      await AttachmentStore._onRemoveAttachment(add.headerMessageId, this.files[0]);
+      expect(send().originalMessages).toEqual([second]);
+      await AttachmentStore._onRemoveAttachment(add.headerMessageId, this.files[0]);
+      expect(send().originalMessages).toBeUndefined();
+      expect(send().files.length).toBe(1);
     });
 
     it('does not serialize adds across different drafts', () => {

@@ -114,6 +114,8 @@ export const ArrowUp = lineIcon('ArrowUp', <path d="M12 19V5M6 11l6-6 6 6" />);
 export const ArrowDown = lineIcon('ArrowDown', <path d="M12 5v14M6 13l6 6 6-6" />);
 export const ArrowLeft = lineIcon('ArrowLeft', <path d="M19 12H5M11 6l-6 6 6 6" />);
 export const ArrowRight = lineIcon('ArrowRight', <path d="M5 12h14M13 6l6 6-6 6" />);
+export const Reply = lineIcon('Reply', <path d="M4 11h9a7 7 0 0 1 7 7v1M10 5l-6 6 6 6" />);
+export const Reroute = lineIcon('Reroute', <path d="M3 19.5h3c6 0 5-10 11-10h4M16 4.5l5 5-5 5" />);
 
 // Lucide's text-cursor, align-left and briefcase.
 export const TextCursor = lineIcon(

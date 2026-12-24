@@ -17,6 +17,7 @@ import {
   Message,
 } from 'mailspring-exports';
 
+import MessageActionMarkers from '../../../src/components/message-action-markers';
 import { ThreadArchiveQuickAction, ThreadTrashQuickAction } from './thread-list-quick-actions';
 import ThreadListParticipants from './thread-list-participants';
 import ThreadListIcon from './thread-list-icon';
@@ -127,6 +128,7 @@ const c3 = new ListTabular.Column({
 
     return (
       <span className="details">
+        <MessageActionMarkers messages={messages} />
         <MailLabelSet thread={thread} />
         <span className="subject" dir="auto">
           {subject(thread.subject)}
@@ -241,6 +243,7 @@ const cNarrow = new ListTabular.Column({
               {getSnippet(thread)}&nbsp;
             </div>
             <div style={{ flex: 1, flexShrink: 1 }} />
+            <MessageActionMarkers messages={messages} />
             <MailLabelSet thread={thread} />
           </div>
         </div>

@@ -12,6 +12,18 @@
 @toolbar-background-color: #41403b;
 @light: rgb(246, 246, 246);
 
+// Dark enough for white text on any system accent, with the accent's own hue.
+@list-focused-bg: ~'oklch(from @{component-active-color} min(l, 0.5) c h)';
+
+// Text over the solid selection color stays above 4.5:1, which the list's usual dimming misses.
+.thread-list .list-item.focused,
+.thread-list.handler-split .list-item.selected {
+  .snippet,
+  .timestamp {
+    opacity: 0.86;
+  }
+}
+
 .sheet-container {
   .sheet-toolbar {
     .btn-toolbar img.content-mask,

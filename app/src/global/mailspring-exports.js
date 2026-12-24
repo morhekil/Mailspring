@@ -61,8 +61,14 @@ lazyLoad(`MailspringAPIRequest`, 'flux/mailspring-api-request');
 lazyLoad(`MailsyncProcess`, 'mailsync-process');
 // The Database
 lazyLoad(`Matcher`, 'flux/attributes/matcher');
-lazyLoadWithGetter('AndCompositeMatcher', () => require('../flux/attributes/matcher').AndCompositeMatcher);
-lazyLoadWithGetter('OrCompositeMatcher', () => require('../flux/attributes/matcher').OrCompositeMatcher);
+lazyLoadWithGetter(
+  'AndCompositeMatcher',
+  () => require('../flux/attributes/matcher').AndCompositeMatcher
+);
+lazyLoadWithGetter(
+  'OrCompositeMatcher',
+  () => require('../flux/attributes/matcher').OrCompositeMatcher
+);
 lazyLoad(`DatabaseStore`, 'flux/stores/database-store');
 lazyLoad(`QueryResultSet`, 'flux/models/query-result-set');
 lazyLoad(`QuerySubscription`, 'flux/models/query-subscription');
@@ -100,6 +106,7 @@ lazyLoadAndRegisterTask(`Task`, 'task');
 lazyLoadAndRegisterTask(`EventRSVPTask`, 'event-rsvp-task');
 lazyLoadAndRegisterTask(`RedirectMessageTask`, 'redirect-message-task');
 lazyLoadAndRegisterTask(`SendDraftTask`, 'send-draft-task');
+lazyLoadAndRegisterTask(`SyncMessageActionFlagsTask`, 'sync-message-action-flags-task');
 lazyLoadAndRegisterTask(`ChangeMailTask`, 'change-mail-task');
 lazyLoadAndRegisterTask(`DestroyDraftTask`, 'destroy-draft-task');
 lazyLoadAndRegisterTask(`ChangeLabelsTask`, 'change-labels-task');

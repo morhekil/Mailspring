@@ -99,6 +99,11 @@ export class SendDraftTask extends Task {
       task.draft.body = applyExtensionTransforms(task.draft, null);
     }
 
+    const originalMessages = task.draft.files
+      .map((file) => file.originalMessage)
+      .filter((original) => original?.messageId && original.accountId);
+    task.draft.originalMessages = originalMessages.length ? originalMessages : undefined;
+
     return task;
   }
 

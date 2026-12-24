@@ -50,6 +50,9 @@ export class File extends Model {
     localFilename: Attributes.String({
       modelKey: 'localFilename',
     }),
+    originalMessage: Attributes.Obj({
+      modelKey: 'originalMessage',
+    }),
   };
 
   public filename: string;
@@ -58,6 +61,7 @@ export class File extends Model {
   public messageId: string;
   public contentId: string;
   public localFilename: string;
+  public originalMessage?: { messageId: string; accountId: string };
 
   constructor(data: AttributeValues<typeof File.attributes>) {
     super(data);

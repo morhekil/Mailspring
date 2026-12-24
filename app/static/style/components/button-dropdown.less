@@ -104,6 +104,11 @@
           margin-right: 4px;
           vertical-align: text-bottom;
         }
+        svg {
+          // RetinaImg draws images at half zoom, which halves their margin too.
+          margin-right: 2px;
+          vertical-align: text-bottom;
+        }
         &.selected {
           background-color: inherit;
           color: @text-color;

@@ -5,6 +5,7 @@ import { localized } from '../intl';
 import _ from 'underscore';
 
 import { Task } from './tasks/task';
+import { SyncMessageActionFlagsTask } from './tasks/sync-message-action-flags-task';
 import TaskQueue from './stores/task-queue';
 import { IdentityStore } from './stores/identity-store';
 
@@ -411,7 +412,9 @@ export default class MailsyncBridge {
     const unacknowledged = new Set<string>();
     this._unacknowledgedTasks.set(client, unacknowledged);
     client.sync();
-    client.on('deltas', (messages: string[]) => this._onIncomingMessages(messages, unacknowledged));
+    client.on('deltas', (messages: string[]) =>
+      this._onIncomingMessages(messages, unacknowledged, account.id)
+    );
     client.once('close', ({ code, error, signal }: MailsyncProcessExit) => {
       this._unacknowledgedTasks.delete(client);
       const replaced = this._clients[account.id] !== client;
@@ -526,7 +529,7 @@ export default class MailsyncBridge {
     }
   }
 
-  _onIncomingMessages = (msgs: string[], unacknowledged?: Set<string>) => {
+  _onIncomingMessages = (msgs: string[], unacknowledged?: Set<string>, accountId?: string) => {
     for (const msg of msgs) {
       if (msg.length === 0) {
         continue;
@@ -579,9 +582,18 @@ export default class MailsyncBridge {
       if (models.length === 0) {
         continue;
       }
-      if (type === 'persist' && unacknowledged?.size) {
+      if (type === 'persist' && (unacknowledged?.size || modelClass === 'Task')) {
         for (const model of models) {
-          if (model instanceof Task && model.hasRunLocally()) unacknowledged.delete(model.id);
+          if (model instanceof Task && model.hasRunLocally()) unacknowledged?.delete(model.id);
+          if (
+            accountId &&
+            model instanceof SyncMessageActionFlagsTask &&
+            model.status === 'remote' &&
+            model.accountId !== accountId &&
+            !this.isResettingCache(model.accountId)
+          ) {
+            this._clients[model.accountId]?.sendMessage({ type: 'wake-workers' });
+          }
         }
       }
       this._onIncomingChangeRecord(

@@ -243,6 +243,8 @@ describe('DraftFactory', function draftFactory() {
         expect(data.aid).toBe(sender.id);
         expect(data.sender).toBe(sender.defaultMe().email);
         expect(data.recipients).toEqual(['new@example.test']);
+        expect(data.originalMessageId).toBe(fakeMessageWithFiles.id);
+        expect(data.originalMessageAccountId).toBe(fakeMessageWithFiles.accountId);
         expect(data.draft).toBeUndefined();
         expect(fs.readFileSync(data.filepath, 'utf8')).toBe('original bytes');
         task.submitted = true;
@@ -459,6 +461,20 @@ describe('DraftFactory', function draftFactory() {
           });
         });
       });
+
+      for (const type of ['reply', 'reply-all'] as const) {
+        it(`preserves the source identity from a ${type} draft through send`, async () => {
+          const draft = await DraftFactory.createDraftForReply({
+            thread: fakeThread,
+            message: fakeMessage1,
+            type,
+          });
+          const restored = new Message(draft.toJSON());
+          const task = SendDraftTask.forSending(restored);
+          expect(task.toJSON().draft.originalMessageId).toBe(fakeMessage1.id);
+          expect(task.toJSON().draft.originalMessageAccountId).toBe(fakeMessage1.accountId);
+        });
+      }
 
       it('should set the accountId and from address based on the message', () => {
         waitsForPromise(() => {
@@ -774,6 +790,11 @@ describe('DraftFactory', function draftFactory() {
         expect(this.model.replyToHeaderMessageId).toEqual(undefined);
       });
 
+      it('preserves the exact forwarded message identity through serialization', () => {
+        expect(this.model.toJSON().originalMessageId).toBe(fakeMessage1.id);
+        expect(this.model.toJSON().originalMessageAccountId).toBe(fakeMessage1.accountId);
+      });
+
       it('should sanitize the HTML', () => {
         expect(InlineStyleTransformer.run).toHaveBeenCalled();
         expect(SanitizeTransformer.run).toHaveBeenCalled();
@@ -878,6 +899,7 @@ describe('DraftFactory', function draftFactory() {
           accountId: TEST_ACCOUNT_ID,
           replyToHeaderMessageId: fakeMessage1.headerMessageId,
           threadId: fakeMessage1.threadId,
+          body: 'Existing reply',
           draft: true,
         });
         this.sessionStub = {
@@ -885,7 +907,10 @@ describe('DraftFactory', function draftFactory() {
             add: jasmine.createSpy('add'),
           },
         };
-        spyOn(DatabaseStore, 'run').andReturn(Promise.resolve([fakeMessage1, this.existingDraft]));
+        this.messages = [new Message({ ...fakeMessage1, draft: false }), this.existingDraft];
+        spyOn(DatabaseStore, 'run').andCallFake(async (query) =>
+          this.messages.filter((message) => message.matches(query.matchers()))
+        );
         spyOn(DraftStore, 'sessionForClientId').andReturn(Promise.resolve(this.sessionStub));
       });
 
@@ -913,6 +938,32 @@ describe('DraftFactory', function draftFactory() {
         await reply();
         expect((DraftFactory.createDraftForReply as jasmine.Spy).callCount).toBe(2);
       });
+
+      for (const hasExactIdentity of [true, false]) {
+        it(`starts a new reply for a same-header sibling when the existing draft ${
+          hasExactIdentity ? 'has a different source' : 'has only a header reference'
+        }`, async () => {
+          const sibling = this.messages[0].clone();
+          sibling.id = 'same-header-sibling';
+          sibling.body = 'The sibling has different content.';
+          if (hasExactIdentity) {
+            this.existingDraft.originalMessageId = fakeMessage1.id;
+            this.existingDraft.originalMessageAccountId = fakeMessage1.accountId;
+          }
+          this.messages.push(sibling);
+
+          const reply = await DraftFactory.createOrUpdateDraftForReply({
+            thread: fakeThread,
+            message: sibling,
+            type: 'reply-all',
+            behavior: 'prefer-existing',
+          });
+
+          expect(reply.headerMessageId).not.toBe(this.existingDraft.headerMessageId);
+          expect(reply.body).toContain(sibling.body);
+          expect(SendDraftTask.forSending(reply).toJSON().draft.originalMessageId).toBe(sibling.id);
+        });
+      }
 
       describe('when reply-all is passed', () => {
         it('should add missing participants', async () => {

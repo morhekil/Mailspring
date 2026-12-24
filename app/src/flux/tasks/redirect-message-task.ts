@@ -10,6 +10,8 @@ export class RedirectMessageTask extends Task {
   static attributes = {
     ...Task.attributes,
     filepath: Attributes.String({ modelKey: 'filepath' }),
+    originalMessageId: Attributes.String({ modelKey: 'originalMessageId' }),
+    originalMessageAccountId: Attributes.String({ modelKey: 'originalMessageAccountId' }),
     sender: Attributes.String({ modelKey: 'sender' }),
     recipients: Attributes.Collection({ modelKey: 'recipients' }),
     submitted: Attributes.Boolean({ modelKey: 'submitted' }),

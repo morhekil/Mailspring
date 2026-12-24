@@ -150,6 +150,18 @@
     margin-left: 1em;
   }
 
+  .message-action-markers {
+    // Above the fade behind the quick actions, which reaches this far in a short row.
+    position: relative;
+    z-index: 1;
+    margin-inline: 6px 3px;
+
+    // Together with the margin above, the same space that follows each label.
+    + .thread-injected-mail-labels:not(:empty) {
+      margin-inline-start: 3px;
+    }
+  }
+
   .draft-icon {
     margin-left: 10px;
     flex-shrink: 0;
@@ -269,12 +281,6 @@
     }
     &.thread-icon-unread {
       background-image: url(../static/images/thread-list/icon-unread-@2x.png);
-    }
-    &.thread-icon-replied {
-      background-image: url(../static/images/thread-list/icon-replied-@2x.png);
-    }
-    &.thread-icon-forwarded {
-      background-image: url(../static/images/thread-list/icon-forwarded-@2x.png);
     }
     &.thread-icon-star {
       background-size: 16px;
@@ -495,7 +501,22 @@ body.platform-win32 {
       line-height: 17px;
     }
 
+    .message-action-markers {
+      align-self: center;
+      flex-shrink: 1;
+      margin: 0;
+
+      + .thread-injected-mail-labels:empty {
+        margin-right: 0;
+      }
+      + .thread-injected-mail-labels:not(:empty) {
+        margin-inline-start: 6px;
+      }
+    }
+
     .snippet {
+      // Gives up all of its width before the action markers shrink.
+      flex-shrink: 999;
       font-size: @font-size-small;
       overflow: hidden;
       text-overflow: ellipsis;

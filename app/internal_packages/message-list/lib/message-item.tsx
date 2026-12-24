@@ -14,6 +14,7 @@ import {
   InjectedComponentSet,
   InjectedComponent,
 } from 'mailspring-component-kit';
+import MessageActionMarkers from '../../../src/components/message-action-markers';
 import { MARKDOWN_BODY_START } from '../../../src/components/composer-editor/markdown-body';
 
 import MessageParticipants from './message-participants';
@@ -215,6 +216,7 @@ export default class MessageItem extends React.Component<MessageItemProps, Messa
           <LoadingSpinner size={18} />
         </div>
         <div className="message-header-right">
+          <MessageActionMarkers messages={[message]} />
           <MessageTimestamp
             className="message-time"
             isDetailed={this.state.detailedHeaders}
@@ -331,10 +333,8 @@ export default class MessageItem extends React.Component<MessageItemProps, Messa
   }
 
   _renderCollapsed() {
-    const {
-      message: { snippet, from, files, date, draft },
-      className,
-    } = this.props;
+    const { message, className } = this.props;
+    const { snippet, from, files, date, draft } = message;
 
     const attachmentIcon = Utils.showIconForAttachments(files) ? (
       <div className="collapsed-attachment" />
@@ -359,6 +359,7 @@ export default class MessageItem extends React.Component<MessageItemProps, Messa
                 />
               </div>
             )}
+            <MessageActionMarkers messages={[message]} />
             <div className="collapsed-timestamp">
               <MessageTimestamp date={date} />
             </div>

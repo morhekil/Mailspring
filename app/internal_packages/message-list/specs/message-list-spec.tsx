@@ -3,13 +3,16 @@ import ReactDOM from 'react-dom';
 import ReactTestUtils from 'react-dom/test-utils';
 
 import {
+  Actions,
   ComponentRegistry,
+  EmlUtils,
   Thread,
   Contact,
   DraftStore,
   Message,
   MessageStore,
   MailspringTestUtils,
+  TaskQueue,
 } from 'mailspring-exports';
 
 import DraftFactory from '../../../src/flux/stores/draft-factory';
@@ -310,6 +313,25 @@ describe('MessageList', function () {
       expect(current.tabIndex).toBe(0);
       expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
       expect(this.messageList._actionMessage()).toBe(m2);
+    });
+
+    it('attaches the selected message with its exact source identity', async function () {
+      this.messageList.setState({ selectedMessageId: m2.id });
+      const filePath = '/tmp/Forwarded Message.eml';
+      spyOn(EmlUtils, 'stageMessageAsEml').andReturn(Promise.resolve({ filePath, message: m2 }));
+      spyOn(Actions, 'queueTask');
+      spyOn(TaskQueue, 'waitForPerformLocal').andReturn(Promise.resolve());
+      const attach = spyOn(Actions, 'addAttachment');
+
+      await this.messageList._onForwardAsAttachment();
+
+      expect(EmlUtils.stageMessageAsEml).toHaveBeenCalledWith(m2, {
+        filename: 'Forwarded Message.eml',
+      });
+      expect(attach.mostRecentCall.args[0].originalMessage).toEqual({
+        messageId: m2.id,
+        accountId: m2.accountId,
+      });
     });
 
     it('renders the correct number of expanded messages', function () {

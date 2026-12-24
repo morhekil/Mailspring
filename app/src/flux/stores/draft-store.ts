@@ -394,6 +394,8 @@ class DraftStore extends MailspringStore {
           sender,
           recipients: to.map((contact) => contact.email),
           filepath: staged.filePath,
+          originalMessageId: message.id,
+          originalMessageAccountId: message.accountId,
         })
       );
     } catch (error) {

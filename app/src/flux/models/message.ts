@@ -178,6 +178,12 @@ export class Message extends ModelWithMetadata {
     }),
 
     replyCategoryId: Attributes.String({ modelKey: 'replyCategoryId' }),
+    originalMessageId: Attributes.String({ modelKey: 'originalMessageId' }),
+    originalMessageAccountId: Attributes.String({ modelKey: 'originalMessageAccountId' }),
+    originalMessages: Attributes.Collection({ modelKey: 'originalMessages' }),
+    replied: Attributes.Boolean({ modelKey: 'replied' }),
+    forwarded: Attributes.Boolean({ modelKey: 'forwarded' }),
+    redirected: Attributes.Boolean({ modelKey: 'redirected' }),
 
     replyToHeaderMessageId: Attributes.String({
       jsonKey: 'rthMsgId',
@@ -225,6 +231,12 @@ export class Message extends ModelWithMetadata {
   public replyCategoryId?: string;
   public replyToHeaderMessageId: string;
   public forwardedHeaderMessageId: string;
+  public originalMessageId?: string;
+  public originalMessageAccountId?: string;
+  public originalMessages?: File['originalMessage'][];
+  public replied?: boolean;
+  public forwarded?: boolean;
+  public redirected?: boolean;
   /**
    * folderId -> PlacementFlags bits, one entry per live copy. Left undefined (and omitted
    * from `toJSON()`) on drafts the client creates, so the engine's own placement record

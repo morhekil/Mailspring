@@ -479,6 +479,10 @@ export class DraftEditingSession extends MailspringStore {
           // user enabled aren't silently reset when the draft moves between accounts.
           pluginMetadata: draft.pluginMetadata,
           headerMessageId: draft.headerMessageId,
+          replyToHeaderMessageId: draft.replyToHeaderMessageId,
+          forwardedHeaderMessageId: draft.forwardedHeaderMessageId,
+          originalMessageId: draft.originalMessageId,
+          originalMessageAccountId: draft.originalMessageAccountId,
           accountId: account.id,
           unread: false,
           starred: false,

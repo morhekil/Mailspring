@@ -12,13 +12,21 @@ import {
   Message,
   ComponentRegistry,
 } from 'mailspring-exports';
-import { RetinaImg, ButtonDropdown, Menu } from 'mailspring-component-kit';
+import { RetinaImg, ButtonDropdown, Menu, SVGIcons } from 'mailspring-component-kit';
 import { developerToolsAvailable } from '../../../src/developer-tools';
 import RedirectMessageDialog from './redirect-message-dialog';
 
 interface MessageControlsProps {
   thread: Thread;
   message: Message;
+}
+
+interface MessageControlItem {
+  name: string;
+  image?: string;
+  /** Shown instead of the image. */
+  icon?: React.ReactNode;
+  select: () => void;
 }
 
 export default class MessageControls extends React.Component<MessageControlsProps> {
@@ -49,7 +57,7 @@ export default class MessageControls extends React.Component<MessageControlsProp
       select: this._onShowOriginal,
     };
 
-    const items = [reply];
+    const items: MessageControlItem[] = [reply];
     if (this.props.message.canReplyAll()) {
       if (AppEnv.config.get('core.sending.defaultReplyType') === 'reply-all') {
         items.unshift(replyAll);
@@ -62,17 +70,17 @@ export default class MessageControls extends React.Component<MessageControlsProp
     if (!message.draft) {
       items.push({
         name: localized('Redirect'),
-        image: 'ic-dropdown-whitespace.png',
+        icon: <SVGIcons.Reroute />,
         select: () => this.setState({ redirectMessage: message }),
       });
     }
     return [...items, showOriginal];
   }
 
-  _dropdownMenu(items: Array<{ name: string; image: string; select: () => void }>) {
-    const itemContent = (item: { name: string; image: string; select: () => void }) => (
+  _dropdownMenu(items: MessageControlItem[]) {
+    const itemContent = (item: MessageControlItem) => (
       <span>
-        <RetinaImg name={item.image} mode={RetinaImg.Mode.ContentIsMask} />
+        {item.icon || <RetinaImg name={item.image} mode={RetinaImg.Mode.ContentIsMask} />}
         &nbsp;&nbsp;{item.name}&nbsp;&nbsp;
       </span>
     );

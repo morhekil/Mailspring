@@ -295,6 +295,44 @@ xdescribe('DraftEditingSession Specs', function () {
   });
 });
 
+describe('DraftEditingSession sending account', () => {
+  it('keeps the exact reply or forward source when the draft changes accounts', async () => {
+    const [original, sender] = AccountStore.accounts();
+    spyOn(AccountStore, 'accountForEmail').andReturn(sender);
+    let copy: Message;
+    spyOn(Actions, 'queueTask').andCallFake((task: SyncbackDraftTask) => {
+      if (task instanceof SyncbackDraftTask) copy = task.draft;
+    });
+    spyOn(TaskQueue, 'waitForPerformLocal').andCallFake(async (task) => task);
+    spyOn(DatabaseStore, 'findBy').andCallFake(async () => copy);
+    const originalMessage = {
+      originalMessageId: 'a-message-in-the-original-account',
+      originalMessageAccountId: original.id,
+    };
+    for (const header of ['replyToHeaderMessageId', 'forwardedHeaderMessageId']) {
+      const draft = new Message({
+        accountId: original.id,
+        headerMessageId: 'draft@example.test',
+        from: [sender.defaultMe()],
+        draft: true,
+        body: '',
+        ...originalMessage,
+        [header]: 'original@example.test',
+      });
+      const session = new DraftEditingSession(draft.headerMessageId, draft);
+      try {
+        await session.ensureCorrectAccount();
+        expect(copy.accountId).toBe(sender.id);
+        expect(copy.toJSON().originalMessageId).toBe(originalMessage.originalMessageId);
+        expect(copy.toJSON().originalMessageAccountId).toBe(original.id);
+        expect(copy[header]).toBe('original@example.test');
+      } finally {
+        session.teardown();
+      }
+    }
+  });
+});
+
 describe('DraftEditingSession.applyMountedEditorValue', () => {
   const { convertFromHTML } = require('../../src/components/composer-editor/conversion');
   let session: DraftEditingSession;

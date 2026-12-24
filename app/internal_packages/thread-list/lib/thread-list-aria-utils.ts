@@ -1,4 +1,5 @@
-import { Thread, FocusedPerspectiveStore, DateUtils, localized } from 'mailspring-exports';
+import { Message, Thread, FocusedPerspectiveStore, DateUtils, localized } from 'mailspring-exports';
+import { messageActionLabels } from '../../../src/components/message-action-markers';
 import { inboxMessageSenders } from './thread-list-participants';
 
 export function threadAriaLabel(thread: Thread): string {
@@ -22,8 +23,10 @@ export function threadAriaLabel(thread: Thread): string {
   const rawTs = isSent ? thread.lastMessageSentTimestamp : thread.lastMessageReceivedTimestamp;
   if (rawTs) parts.push(DateUtils.shortTimeString(rawTs));
 
-  const msgCount = (thread as any).__messages?.length || 0;
+  const messages: Message[] = (thread as any).__messages || [];
+  const msgCount = messages.length;
   if (msgCount > 1) parts.push(localized('%1$@ messages', msgCount));
+  parts.push(...messageActionLabels(messages));
 
   if (thread.attachmentCount > 0) parts.push(localized('has attachment'));
   if (thread.starred) parts.push(localized('starred'));

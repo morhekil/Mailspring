@@ -83,6 +83,49 @@ Tests run serially (`workers: 1`) because Electron enforces a single-instance lo
 npx playwright test --config playwright/playwright.config.ts tests/my-new-tests.spec.ts
 ```
 
+### Original-message action markers
+
+Run `message-action-markers.spec.ts` with `MAILSPRING_E2E_BACKGROUND=1` and a
+Mailsync executable built from the pinned checkout. The spec uses its own
+loopback SMTP/IMAP server and two messages in one conversation. It checks the
+original message's list and reader markers before submission acknowledgement,
+after successful Reply, Reply All, Forward and Redirect, and after restarting
+the app. Conversation grouping changes the list marker to the union of the
+messages' markers; the reader still shows each message's own state.
+
+A private development snapshot also needs the repository's `markdown-editor/`
+directory: the app imports its email renderer and parser directly from there.
+
+The rejected SMTP cases cover the draft-send and raw Redirect paths with both
+unmarked originals and an earlier successful Reply. Rejection must preserve the
+existing markers. The successful Redirect's received SMTP bytes must match the
+source MIME exactly.
+
+Rejection checks wait for the exact queued task through
+`TaskQueue.waitForPerformRemote`, then assert the persisted failure and unchanged
+SMTP count and markers. One Redirect rejection is delayed for 11 seconds to
+exercise completion beyond Playwright's default 10-second assertion timeout.
+SMTP transcripts, task state and native app logs are retained before profile cleanup.
+
+Additional loopback cases schedule a Reply through Send Later, restart before
+its due time, and verify delivery and the marker after expiry. Send and Archive
+checks the archived original's marker after restart. The cross-account case
+selects a second synthetic account in Redirect's Send through field and checks
+that the first account's original is marked without changing its MIME bytes.
+Reply and Forward's From fields are scoped to the original account. Each case
+restarts after delivery and checks for duplicate SMTP submissions.
+
+Forward as Attachment uses the original row's context menu and a hidden pop-out
+composer. Keeping the original EML must mark that source after delivery; removing
+the EML before Send must leave both originals unmarked. The SMTP fixture checks
+the embedded message's identity and body, and both cases verify
+the state after restart.
+
+The test asserts its temporary profile, local Crashpad with uploads disabled,
+and hidden, nonfocusable windows. Screenshots and `proof.json` are saved in each
+test's output directory. The JSON captions identify the delivery state, saved
+markers, accepted SMTP count and intercepted error feedback for each screenshot.
+
 ### Clipboard smoke
 
 Run `clipboard-paste.spec.ts` in a desktop session with an isolated system

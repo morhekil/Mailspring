@@ -2,14 +2,6 @@ import React from 'react';
 import { localized, Actions, TaskFactory, ExtensionRegistry } from 'mailspring-exports';
 import { ThreadWithMessagesMetadata } from './types';
 
-function nonDraftMessages(thread: ThreadWithMessagesMetadata) {
-  const msgs = thread.__messages;
-  if (!msgs || !(msgs instanceof Array)) {
-    return [];
-  }
-  return msgs.filter((m) => m.id && !m.draft);
-}
-
 function iconClassNames(thread: ThreadWithMessagesMetadata) {
   if (!thread) {
     return 'thread-icon-star-on-hover';
@@ -28,17 +20,6 @@ function iconClassNames(thread: ThreadWithMessagesMetadata) {
   }
   if (thread.unread) {
     return 'thread-icon-unread thread-icon-star-on-hover';
-  }
-
-  const msgs = nonDraftMessages(thread);
-  const last = msgs[msgs.length - 1];
-
-  if (msgs.length > 1 && (last.from[0] != null ? last.from[0].isMe() : undefined)) {
-    if (last.isForwarded()) {
-      return 'thread-icon-forwarded thread-icon-star-on-hover';
-    } else {
-      return 'thread-icon-replied thread-icon-star-on-hover';
-    }
   }
 
   return 'thread-icon-none thread-icon-star-on-hover';

@@ -11,19 +11,32 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
 
       - name: Install system dependencies
         env:
           DEBIAN_FRONTEND: noninteractive
-        # The runner image usually has all of these, and its apt mirror is sometimes unreachable.
         run: |
-          packages="xvfb libgbm1 libnss3 libasound2t64 libatk1.0-0t64 libatk-bridge2.0-0t64 libgtk-3-0t64"
-          if dpkg -s $packages > /dev/null 2>&1; then
-            echo "All present: $packages"
+          packages=(
+            xvfb libgbm1 libnss3 libasound2t64 libatk1.0-0t64 libatk-bridge2.0-0t64 libgtk-3-0t64
+            autoconf automake build-essential cmake pkg-config libtool
+            libc-ares-dev libctemplate-dev libcurl4-openssl-dev libglib2.0-dev libicu-dev
+            liblzma-dev libsasl2-dev libsasl2-modules libsasl2-modules-gssapi-mit
+            libssl-dev libtidy-dev libxml2-dev uuid-dev zlib1g-dev
+          )
+          if dpkg -s "${packages[@]}" > /dev/null 2>&1; then
+            echo "All present: ${packages[*]}"
           else
             sudo apt-get update -y -o Acquire::Retries=3
-            sudo apt-get install -y -o Acquire::Retries=3 $packages
+            sudo apt-get install -y -o Acquire::Retries=3 "${packages[@]}"
           fi
+
+      # Electron uses app/mailsync to migrate its database before Jasmine starts.
+      # The initialized submodule also keeps npm postinstall off the release bucket.
+      - name: Build pinned Mailsync
+        working-directory: mailsync
+        run: ./build.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v7

@@ -70,6 +70,28 @@ describe('MailsyncBridge account clients', function () {
     expect(bridge.clients()['acct-1']).toBeUndefined();
   });
 
+  it('wakes the original account when another account queues its action flag sync', async function () {
+    const original = account({}).clone();
+    original.id = 'acct-2';
+    accounts.push(original);
+    await bridge.ensureClients();
+    const sender = bridge.clients()['acct-1'];
+    const source = bridge.clients()[original.id];
+    const sends = spyOn(sender, 'sendMessage');
+    const wakes = spyOn(source, 'sendMessage');
+    const data = {
+      __cls: 'SyncMessageActionFlagsTask',
+      id: 'source-flag-task',
+      aid: original.id,
+      status: 'remote',
+    };
+    sender.emit('deltas', [
+      JSON.stringify({ type: 'persist', modelClass: 'Task', modelJSONs: [data] }),
+    ]);
+    expect(wakes).toHaveBeenCalledWith({ type: 'wake-workers' });
+    expect(sends).not.toHaveBeenCalled();
+  });
+
   it('leaves an account alone while its cache is being reset', async function () {
     spyOn(IdentityStore, 'identity').andReturn(null);
     let finishReset: () => void;
